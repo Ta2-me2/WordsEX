@@ -1,0 +1,29 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{ "tStartMs": 0, "dDurationMs": 100, "id": 1 },
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 2000,
+			"segs": [{ "utf8": "Hello" }, { "utf8": " there." }]
+		},
+		{ "tStartMs": 3000, "dDurationMs": 500, "segs": [{ "utf8": "\n" }] },
+		{ "tStartMs": 3500, "dDurationMs": 0, "segs": [{ "utf8": "zero length" }] },
+		{
+			"tStartMs": 4000,
+			"dDurationMs": 1500,
+			"segs": [{ "utf8": "Two\nlines" }]
+		},
+		{
+			"tStartMs": 5500,
+			"dDurationMs": 100,
+			"aAppend": 1,
+			"segs": [{ "utf8": "\n" }]
+		},
+		{
+			"tStartMs": 3600,
+			"dDurationMs": 300,
+			"segs": [{ "utf8": "Out of order" }]
+		}
+	]
+}
