@@ -9,7 +9,8 @@ const OWN_WINDOW_MS = 1500;
 // Поэтому seeking в нашу цель — наш всегда, и окно отсчитывается заново от него.
 const OWN_SEEK_TOLERANCE_MS = 250;
 // Пока перемотка не дошла, видео играет со старого места: эти кадры навигации не нужны,
-// иначе пауза встанет по старой позиции. Предохранитель — если перемотка так и не дошла.
+// иначе пауза встанет по старой позиции. Дошла — seeking или кадр рядом с целью
+// (живая проверка: seeking в цель приходит не всегда). Предохранитель — если так и не дошла.
 const SEEK_IN_FLIGHT_MAX_MS = 10_000;
 
 /**
@@ -27,18 +28,23 @@ export function createNetflixPlayer(
 	let inFlightUntil = 0;
 	let lastCommand = Number.NEGATIVE_INFINITY;
 	const externalCbs: (() => void)[] = [];
+	const atTarget = (ms: number) =>
+		pendingSeekMs !== null &&
+		Math.abs(ms - pendingSeekMs) <= OWN_SEEK_TOLERANCE_MS;
+	const landed = () => {
+		ownUntil = now() + OWN_WINDOW_MS;
+		inFlightUntil = 0;
+	};
 	const onVideoEvent = (event: Event) => {
 		const ms = video.currentTime * 1000;
-		if (
-			event.type === "seeking" &&
-			pendingSeekMs !== null &&
-			Math.abs(ms - pendingSeekMs) <= OWN_SEEK_TOLERANCE_MS
-		) {
-			ownUntil = now() + OWN_WINDOW_MS;
-			inFlightUntil = 0;
+		if (event.type === "seeking" && atTarget(ms)) return landed();
+		if (now() <= ownUntil) {
+			if (import.meta.env.DEV && event.type === "seeking")
+				console.info(
+					`[Words EX] seeking не в цель: ${Math.round(ms)} мс, цель ${pendingSeekMs}`,
+				);
 			return;
 		}
-		if (now() <= ownUntil) return;
 		pendingSeekMs = null;
 		inFlightUntil = 0;
 		if (import.meta.env.DEV)
@@ -68,7 +74,11 @@ export function createNetflixPlayer(
 		pause: () => command("pause"),
 		onFrame: (cb) =>
 			onVideoFrame(video, (mediaMs) => {
-				if (now() > inFlightUntil) cb(mediaMs);
+				if (now() <= inFlightUntil) {
+					if (!atTarget(mediaMs)) return;
+					landed();
+				}
+				cb(mediaMs);
 			}),
 		onExternal: (cb) => void externalCbs.push(cb),
 	};

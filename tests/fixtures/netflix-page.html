@@ -41,7 +41,8 @@
 		// Как живой Netflix на незагруженном месте: видео встаёт, перемотка доходит позже, потом play.
 		seek(ms) {
 			window.__apiSeeks.push(ms);
-			const go = () => { apiSeeking = true; video.currentTime = ms / 1000; };
+			// __seekLandOffsetMs: seeking приходит не в цель, а рядом (как изредка у живого Netflix).
+			const go = () => { apiSeeking = true; video.currentTime = (ms + (window.__seekLandOffsetMs || 0)) / 1000; };
 			if (!window.__seekDelayMs) return go();
 			const wasPlaying = !video.paused;
 			video.pause();

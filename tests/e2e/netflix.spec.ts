@@ -145,6 +145,25 @@ test("Netflix: перемотка на незагруженное место (2,
 	});
 });
 
+test("Netflix: seeking пришёл не в цель (−400 мс) — пауза в конце фразы всё равно ставится", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.evaluate(() => {
+			(window as unknown as { __seekLandOffsetMs: number }).__seekLandOffsetMs =
+				-400;
+		});
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.waitForTimeout(3500);
+		const { ms, paused } = await state(page);
+		expect(paused).toBe(true);
+		expect(ms).toBeGreaterThanOrEqual(5800);
+		expect(ms).toBeLessThanOrEqual(6150);
+		await expect(cueText(page)).toBeVisible();
+	});
+});
+
 test("Netflix: перемотка пользователем отменяет подсмотр", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeNetflix(context);

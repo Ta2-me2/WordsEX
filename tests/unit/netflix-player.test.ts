@@ -89,6 +89,31 @@ describe("createNetflixPlayer", () => {
 		expect(external).toHaveBeenCalledTimes(1);
 	});
 
+	it("кадры до прихода перемотки в навигацию не идут; дошла по кадру — без seeking в цель", () => {
+		vi.useFakeTimers();
+		try {
+			const { player, at, tick } = setup();
+			const frames: number[] = [];
+			player.onFrame((ms) => frames.push(ms));
+			at(9000, "timeupdate");
+			player.seek(4000);
+			vi.advanceTimersByTime(50);
+			expect(frames).toEqual([]);
+
+			// Netflix прислал seeking не в цель (внутри окна) — кадры всё ещё держим.
+			at(3500, "seeking");
+			vi.advanceTimersByTime(50);
+			expect(frames).toEqual([]);
+
+			tick(2000);
+			at(3900, "timeupdate");
+			vi.advanceTimersByTime(20);
+			expect(frames.at(-1)).toBe(3900);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("время читается с видео", () => {
 		const { player, at } = setup();
 		at(1234, "timeupdate");
