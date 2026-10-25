@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>fake netflix</title></head>
+<body>
+<div class="watch-video">
+	<video src="/e2e/video.webm" muted width="320" height="180"></video>
+	<div class="player-timedtext">native caption</div>
+</div>
+<button type="button" id="fs" onclick="document.querySelector('.watch-video').requestFullscreen()">fs</button>
+<script>
+	// Двойник плеера Netflix: ровно то, что нашла разведка 2a.
+	window.__siteKeys = [];
+	document.addEventListener("keydown", (e) => window.__siteKeys.push(e.key));
+
+	const video = document.querySelector("video");
+	// Ловушка M7375: перемотка мимо API плеера (запись video.currentTime) — ошибка.
+	// Флаг живёт в мире страницы, но событие seeking видно из любого мира.
+	window.__directSeeks = 0;
+	window.__apiSeeks = [];
+	let apiSeeking = false;
+	video.addEventListener("seeking", () => { if (!apiSeeking) window.__directSeeks++; });
+	video.addEventListener("seeked", () => { apiSeeking = false; });
+
+	const CDN = "https://ipv4-c001-e2e.1.oca.nflxvideo.net/?o=1&v=294&t=";
+	const TRACKS = [
+		{ trackId: "off", bcp47: null, displayName: "Off", trackType: "PRIMARY", rawTrackType: "SUBTITLES", isNoneTrack: true, isForcedNarrative: false, isImageBased: false },
+		{ trackId: "en", bcp47: "en", displayName: "English", trackType: "PRIMARY", rawTrackType: "SUBTITLES", isNoneTrack: false, isForcedNarrative: false, isImageBased: false },
+		{ trackId: "cc", bcp47: "en", displayName: "English", trackType: "ASSISTIVE", rawTrackType: "CLOSEDCAPTIONS", isNoneTrack: false, isForcedNarrative: false, isImageBased: false },
+		{ trackId: "ja", bcp47: "ja", displayName: "Japanese", trackType: "PRIMARY", rawTrackType: "SUBTITLES", isNoneTrack: false, isForcedNarrative: false, isImageBased: false },
+	];
+	let episode = "1001";
+	let current = TRACKS[2];
+	window.__setTrackCalls = [];
+	// Как настоящий плеер: файл субтитров качается XHR целиком.
+	const download = (track) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open("GET", CDN + episode + "-" + track.trackId);
+		xhr.send();
+	};
+	const player = {
+		// Как живой Netflix на незагруженном месте: видео встаёт, перемотка доходит позже, потом play.
+		seek(ms) {
+			window.__apiSeeks.push(ms);
+			const go = () => { apiSeeking = true; video.currentTime = ms / 1000; };
+			if (!window.__seekDelayMs) return go();
+			const wasPlaying = !video.paused;
+			video.pause();
+			setTimeout(() => { go(); if (wasPlaying) video.play(); }, window.__seekDelayMs);
+		},
+		play() { return video.play(); },
+		pause() { video.pause(); },
+		getCurrentTime() { return video.currentTime * 1000; },
+		getTimedTextTrackList() { return TRACKS; },
+		getTimedTextTrack() { return current; },
+		setTimedTextTrack(track) { window.__setTrackCalls.push(track.trackId); current = track; download(track); },
+	};
+	window.netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: {
+		getAllPlayerSessionIds: () => ["watch-e2e"],
+		getVideoPlayerBySessionId: () => player,
+	} }) } } } };
+	// Пользователь перематывает через интерфейс Netflix — тоже через API.
+	window.__userSeek = (ms) => player.seek(ms);
+	// Следующая серия: SPA-переход и загрузка её субтитров.
+	window.__nextEpisode = () => {
+		episode = "1002";
+		history.pushState({}, "", "/watch/1002");
+		setTimeout(() => download(current), 700);
+	};
+	window.addEventListener("DOMContentLoaded", () => download(current));
+</script>
+</body>
+</html>

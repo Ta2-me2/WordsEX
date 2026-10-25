@@ -1,0 +1,75 @@
+import type { PlayerControl } from "../../../core/ports";
+import { onVideoFrame } from "../frames";
+import type { PlayerOp } from "./bridge";
+
+// Netflix выполняет перемотку сам: пока плеер её доводит, `<video>` шлёт свои seeking и play
+// (живая проверка 2b: подсмотр сбрасывался сразу после показа). Всё в этом окне после нашей команды — наше.
+const OWN_WINDOW_MS = 1500;
+// Если видео ещё не загружено, перемотка доходит до `<video>` через секунды (живая проверка: до 3,5 с).
+// Поэтому seeking в нашу цель — наш всегда, и окно отсчитывается заново от него.
+const OWN_SEEK_TOLERANCE_MS = 250;
+// Пока перемотка не дошла, видео играет со старого места: эти кадры навигации не нужны,
+// иначе пауза встанет по старой позиции. Предохранитель — если перемотка так и не дошла.
+const SEEK_IN_FLIGHT_MAX_MS = 10_000;
+
+/**
+ * Управление плеером Netflix (F1). Перемотка, play и pause уходят командой в MAIN,
+ * к внутреннему API плеера: запись `video.currentTime` роняет плеер (M7375).
+ * Время и кадры читаем с `<video>` — чтение безопасно.
+ */
+export function createNetflixPlayer(
+	video: HTMLVideoElement,
+	send: (op: PlayerOp, ms?: number) => void,
+	now: () => number = Date.now,
+): PlayerControl {
+	let ownUntil = 0;
+	let pendingSeekMs: number | null = null;
+	let inFlightUntil = 0;
+	let lastCommand = Number.NEGATIVE_INFINITY;
+	const externalCbs: (() => void)[] = [];
+	const onVideoEvent = (event: Event) => {
+		const ms = video.currentTime * 1000;
+		if (
+			event.type === "seeking" &&
+			pendingSeekMs !== null &&
+			Math.abs(ms - pendingSeekMs) <= OWN_SEEK_TOLERANCE_MS
+		) {
+			ownUntil = now() + OWN_WINDOW_MS;
+			inFlightUntil = 0;
+			return;
+		}
+		if (now() <= ownUntil) return;
+		pendingSeekMs = null;
+		inFlightUntil = 0;
+		if (import.meta.env.DEV)
+			console.info(
+				`[Words EX] внешнее ${event.type} на ${Math.round(ms)} мс, через ${Math.round(now() - lastCommand)} мс после команды`,
+			);
+		for (const cb of externalCbs) cb();
+	};
+	video.addEventListener("seeking", onVideoEvent);
+	video.addEventListener("play", onVideoEvent);
+
+	const command = (op: PlayerOp, ms?: number) => {
+		lastCommand = now();
+		if (op === "seek") {
+			pendingSeekMs = ms ?? null;
+			inFlightUntil = lastCommand + SEEK_IN_FLIGHT_MAX_MS;
+		}
+		if (op !== "pause") ownUntil = lastCommand + OWN_WINDOW_MS;
+		if (ms === undefined) send(op);
+		else send(op, ms);
+	};
+
+	return {
+		currentMs: () => video.currentTime * 1000,
+		seek: (ms) => command("seek", ms),
+		play: () => command("play"),
+		pause: () => command("pause"),
+		onFrame: (cb) =>
+			onVideoFrame(video, (mediaMs) => {
+				if (now() > inFlightUntil) cb(mediaMs);
+			}),
+		onExternal: (cb) => void externalCbs.push(cb),
+	};
+}

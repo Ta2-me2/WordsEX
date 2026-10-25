@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+	fileMatches,
+	pickTrack,
+	type TextTrack,
+} from "../../src/adapters/platforms/netflix/tracks";
+
+const tracks: TextTrack[] = JSON.parse(
+	readFileSync(resolve("tests/fixtures/netflix-text-tracks.json"), "utf8"),
+);
+const en = (rawTrackType: string, extra: Partial<TextTrack> = {}) => ({
+	trackId: `${rawTrackType}-${JSON.stringify(extra)}`,
+	bcp47: "en",
+	rawTrackType,
+	isNoneTrack: false,
+	isForcedNarrative: false,
+	...extra,
+});
+
+describe("pickTrack", () => {
+	it("на списке серии — английская без CC", () => {
+		expect(pickTrack(tracks)).toMatchObject({
+			trackId: "T:2:0;1;en;0;0;3;0;",
+			rawTrackType: "SUBTITLES",
+		});
+	});
+
+	it("без английской без CC — английская CC", () => {
+		const noSubs = tracks.filter(
+			(t) => !(t.bcp47 === "en" && t.rawTrackType === "SUBTITLES"),
+		);
+		expect(pickTrack(noSubs)?.rawTrackType).toBe("CLOSEDCAPTIONS");
+	});
+
+	it("forced, «выкл.» и картинки не берёт; нет английской — null", () => {
+		expect(
+			pickTrack([
+				en("SUBTITLES", { isForcedNarrative: true }),
+				en("SUBTITLES", { isImageBased: true }),
+				en("SUBTITLES", { isNoneTrack: true }),
+			]),
+		).toBeNull();
+		expect(
+			pickTrack(tracks.filter((t) => !/^en/.test(t.bcp47 ?? ""))),
+		).toBeNull();
+		expect(pickTrack([en("SUBTITLES", { bcp47: "en-GB" })])?.bcp47).toBe(
+			"en-GB",
+		);
+	});
+});
+
+describe("fileMatches", () => {
+	const subs = en("SUBTITLES");
+	const cc = en("CLOSEDCAPTIONS");
+	it.each([
+		[subs, "en", "SUBTITLES", true],
+		[subs, "en", null, true],
+		[subs, "en", "CC", false],
+		[cc, "en", "CC", true],
+		[cc, "en", "SUBTITLES", false],
+		[subs, "ja", "SUBTITLES", false],
+	] as const)("%#", (track, lang, textType, ok) => {
+		expect(fileMatches(track, { lang, textType })).toBe(ok);
+	});
+});

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:nttm="http://www.netflix.com/ns/ttml#metadata" ttp:tickRate="10000000" xml:lang="en-US">
+<head><metadata nttm:textType="SUBTITLES"/></head>
+<body>
+<div>
+<p begin="00:00:05.000" end="00:00:06.500"><span>Clock</span> <span>time.</span></p>
+<p begin="10000000t" end="25000000t"><span>Two</span><br/><span>lines</span></p>
+<p begin="30000000t" end="40000000t"><span><span>Nested</span> <span>spans</span></span></p>
+<p begin="41000000t" end="42000000t"><span> </span></p>
+<p begin="43000000t" end="43000000t"><span>Zero length</span></p>
+<p begin="7.25s" end="8000ms">Offset units.</p>
+</div>
+</body>
+</tt>

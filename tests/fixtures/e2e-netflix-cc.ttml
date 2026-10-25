@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:nttm="http://www.netflix.com/ns/ttml#metadata" ttp:tickRate="10000000" xml:lang="en">
+<head><metadata nttm:textType="CC"/></head>
+<body><div>
+<p begin="10000000t" end="30000000t"><span>[CC] First line.</span></p>
+<p begin="40000000t" end="60000000t"><span>[CC] Second line.</span></p>
+<p begin="70000000t" end="90000000t"><span>[CC] Third line.</span></p>
+</div></body>
+</tt>

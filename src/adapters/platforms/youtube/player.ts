@@ -1,6 +1,6 @@
 import type { PlayerControl } from "../../../core/ports";
+import { onVideoFrame } from "../frames";
 
-const FRAME_FALLBACK_MS = 16;
 const OWN_SEEK_TOLERANCE_MS = 50;
 
 // На YouTube `video.currentTime` безопасен; M7375 — ограничение Netflix (CLAUDE.md).
@@ -41,18 +41,7 @@ export function createYoutubePlayer(video: HTMLVideoElement): PlayerControl {
 			});
 		},
 		pause: () => video.pause(),
-		onFrame(cb) {
-			const tick = (_now?: number, meta?: { mediaTime: number }) => {
-				cb(meta ? meta.mediaTime * 1000 : video.currentTime * 1000);
-				schedule();
-			};
-			const schedule = () => {
-				if ("requestVideoFrameCallback" in video)
-					video.requestVideoFrameCallback(tick);
-				else setTimeout(tick, FRAME_FALLBACK_MS);
-			};
-			schedule();
-		},
+		onFrame: (cb) => onVideoFrame(video, cb),
 		onExternal: (cb) => void externalCbs.push(cb),
 	};
 }

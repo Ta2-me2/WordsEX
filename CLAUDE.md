@@ -44,7 +44,7 @@ npm run e2e        # wxt build + Playwright
 - TypeScript 7.0.2.
 - Preact 11 + @preact/signals.
 - Biome 2.6.3 — линтер и форматтер.
-- Vitest 5 + `WxtVitest`.
+- Vitest 5 + `WxtVitest`; happy-dom 21 — DOM только в тестах парсеров (`// @vitest-environment happy-dom`).
 - Playwright 1.64 (встроенный Chromium).
 - Node 24 (`.nvmrc`), npm.
 - Библиотеки фич ставятся на своём этапе, не заранее: Dexie, Valibot, `@anthropic-ai/sdk`, `@google/genai`, fflate, Mediabunny.
