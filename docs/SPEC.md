@@ -400,6 +400,8 @@ README.txt   что это за файл
 
 ## 6. Стек и обоснование
 
+> Все технические решения с причинами, включая принятые при сборке каркаса, — в [DECISIONS.md](DECISIONS.md).
+
 ### Платформа
 - **Chrome MV3, `minimum_chrome_version: 138`.** Причина — Translator API появился в Chrome 138.
 - **Постоянный ID** — поле `key` в манифесте, `.pem` в репозиторий не кладём. Без него новая версия, распакованная в другую папку, получает новый ID и пустые хранилища. Друзьям — обновлять поверх, старую версию не удалять.
@@ -467,7 +469,7 @@ README.txt   что это за файл
 src/
   entrypoints/      background.ts, sidepanel/, offscreen/,
                     youtube.content.ts, netflix.content.ts,
-                    youtube.main.ts, netflix.main.ts   (MAIN world)
+                    youtube-main.content.ts, netflix-main.content.ts   (MAIN world, DECISIONS п. 3)
   core/             cues, navigation+peek, overlay, lookup, collection, diary
   adapters/
     platforms/      youtube/, netflix/             — SubtitleSource + PlayerControl

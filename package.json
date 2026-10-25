@@ -1,0 +1,36 @@
+{
+	"name": "words-ex",
+	"version": "0.0.0",
+	"description": "Words EX — смотреть сериалы на английском на слух и уносить слова в Words",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"dev": "wxt",
+		"build": "wxt build",
+		"zip": "wxt zip",
+		"test": "vitest run",
+		"lint": "biome check .",
+		"format": "biome check --write .",
+		"typecheck": "tsc --noEmit",
+		"check": "npm run typecheck && npm run lint && npm run test",
+		"e2e": "wxt build && playwright test",
+		"postinstall": "wxt prepare"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.3",
+		"@playwright/test": "1.64.1",
+		"@types/node": "24.19.2",
+		"typescript": "7.0.2",
+		"vite": "8.3.5",
+		"vitest": "5.0.5",
+		"web-ext": "10.8.0",
+		"wxt": "0.21.4"
+	},
+	"dependencies": {
+		"@preact/signals": "2.11.3",
+		"preact": "11.0.2"
+	}
+}

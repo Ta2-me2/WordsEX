@@ -1,0 +1,9 @@
+node_modules/
+.output/
+.wxt/
+.chrome-profile/
+.claude/settings.local.json
+*.pem
+test-results/
+playwright-report/
+.DS_Store
