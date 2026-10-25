@@ -169,3 +169,56 @@ test("переход на другое видео: новая дорожка, в
 		await expect(cueText(page)).toHaveText("Other video.");
 	});
 });
+
+// Полноэкранный режим (F2): рисуется только fullscreenElement, оверлей и клавиши обязаны туда попасть.
+for (const [name, button, insideAlready] of [
+	["плеер", "#fs-player", true],
+	["обёртка видео вне оверлея", "#fs-box-btn", false],
+] as const) {
+	test(`полноэкранный режим (${name}): оверлей виден, ← работает, выход возвращает оверлей`, async () => {
+		await withExtension(BUILD_DIR, async (context) => {
+			const { page } = await openFakeYoutube(context);
+			await page.locator(button).click();
+			await expect
+				.poll(() => page.evaluate(() => !!document.fullscreenElement))
+				.toBe(true);
+			const host = "#words-ex-overlay";
+			// fullscreenchange приходит чуть позже самого перехода.
+			await expect
+				.poll(() =>
+					page.evaluate(
+						(sel) =>
+							document.fullscreenElement?.contains(document.querySelector(sel)),
+						host,
+					),
+				)
+				.toBe(true);
+			if (!insideAlready)
+				expect(
+					await page.evaluate(
+						(sel) => document.querySelector(sel)?.parentElement?.id,
+						host,
+					),
+				).toBe("fs-box");
+
+			await setTime(page, 5500);
+			await page.keyboard.press("ArrowLeft");
+			await expect(cueText(page)).toHaveText("Second line.");
+			await expect(cueText(page)).toBeVisible();
+			await expectPausedAtEnd(page, 1);
+
+			await page.evaluate(() => document.exitFullscreen());
+			await expect
+				.poll(() => page.evaluate(() => !!document.fullscreenElement))
+				.toBe(false);
+			await expect
+				.poll(() =>
+					page.evaluate(
+						(sel) => document.querySelector(sel)?.parentElement?.id,
+						host,
+					),
+				)
+				.toBe("movie_player");
+		});
+	});
+}

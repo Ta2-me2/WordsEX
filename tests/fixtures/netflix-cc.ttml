@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<tt ttp:contentProfiles="http://www.w3.org/ns/ttml/profile/imsc1.1/text" xmlns="http://www.w3.org/ns/ttml" xmlns:nttm="http://www.netflix.com/ns/ttml#metadata" xmlns:tt="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:xml="http://www.w3.org/XML/1998/namespace" ttp:tickRate="10000000" ttp:timeBase="media" xml:lang="en">
+<head>
+<metadata nttm:schemaVersion="0" nttm:textType="CC" nttm:uuid="b55119a5-55ef-4140-95da-f0264831508f"/>
+<styling>
+<initial tts:backgroundColor="transparent" tts:color="white" tts:displayAlign="after" tts:extent="80.000% 80.000%" tts:opacity="1.000" tts:origin="10.000% 10.000%" tts:showBackground="whenActive" tts:textAlign="center" tts:textOutline="black 0.300rh" tts:writingMode="lrtb"/>
+<style xml:id="style1" tts:fontWeight="normal"/>
+<style xml:id="style2" tts:fontStyle="italic" tts:fontWeight="normal"/>
+</styling>
+<layout>
+<region xml:id="region0" tts:backgroundColor="transparent" tts:displayAlign="after" tts:extent="80.000% 80.000%" tts:origin="10.000% 10.000%"/>
+<region xml:id="region1" tts:backgroundColor="transparent" tts:displayAlign="before" tts:extent="80.000% 80.000%" tts:origin="10.000% 10.000%"/>
+</layout>
+</head>
+<body>
+<div>
+<p xml:id="subtitle1" begin="100100000t" end="120120000t" region="region0"><span style="style1">-[running footsteps]</span><br/><span style="style1">-[panting]</span></p>
+<p xml:id="subtitle2" begin="132215417t" end="154320834t" region="region0"><span style="style1">[boy 1] </span><span style="style2">Hey, Roman! Roman!</span></p>
+<p xml:id="subtitle3" begin="166416250t" end="183516667t" region="region0"><span style="style2">How does he not hear me?</span></p>
+<p xml:id="subtitle4" begin="184350834t" end="195195000t" region="region0"><span style="style1">[boy 2] </span><span style="style2">Don't bother, choom.</span></p>
+<p xml:id="subtitle5" begin="196029167t" end="215215000t" region="region0"><span style="style2">-He's got his camera.</span><br/><span style="style1">-[boy 1] </span><span style="style2">So?</span></p>
+<p xml:id="subtitle6" begin="216049167t" end="234817917t" region="region0"><span style="style1">[boy 2] </span><span style="style2">Goes all zombie</span><br/><span style="style2">when he's got that out.</span></p>
+<p xml:id="subtitle7" begin="235652084t" end="248164584t" region="region0"><span style="style2">Doesn't hear a thing.</span></p>
+<p xml:id="subtitle8" begin="248998750t" end="263179584t" region="region0"><span style="style1">[boy 1] </span><span style="style2">What's he scrollin', anyway?</span></p>
+<p xml:id="subtitle9" begin="264013750t" end="298631667t" region="region0"><span style="style1">-[boy 2] </span><span style="style2">Movies and stuff.</span><br/><span style="style1">-[boy 3] </span><span style="style2">Movies? Ugh. Boring.</span></p>
+<p xml:id="subtitle10" begin="299465834t" end="319485834t" region="region0"><span style="style1">-[boy 2] </span><span style="style2">Says he likes 'em.</span><br/><span style="style1">-[boy 3] </span><span style="style2">That's dumb.</span></p>
+<p xml:id="subtitle11" begin="320320000t" end="335752084t" region="region0"><span style="style2">Braindance is way cooler.</span></p>
+<p xml:id="subtitle12" begin="336586250t" end="377043334t" region="region0"><span style="style1">[boy 1] </span><span style="style2">Yeah, but Roman's into</span><br/><span style="style2">weird old stuff. Like film.</span></p>
+<p xml:id="subtitle13" begin="377877500t" end="409575834t" region="region0"><span style="style1">-[boy 3] </span><span style="style2">Film? What's a &quot;film&quot;?</span><br/><span style="style2">-</span><span style="style1">[boy 2] </span><span style="style2">You're such a gonkbrain.</span></p>
+<p xml:id="subtitle14" begin="410410000t" end="457957500t" region="region0"><span style="style2">People used to go watch 'em together</span><br/><span style="style2">on, like, these mega big screens. Duh!</span></p>
+<p xml:id="subtitle15" begin="458791667t" end="473389584t" region="region0"><span style="style1">-[boy 1] </span><span style="style2">Yeah, duh!</span><br/><span style="style1">-[boy 3 scoffs]</span></p>
+<p xml:id="subtitle16" begin="474223750t" end="495912084t" region="region0"><span style="style2">Know-it-all! You ever seen one?</span></p>
+<p xml:id="subtitle17" begin="496746250t" end="515515000t" region="region0"><span style="style1">[boy 2] </span><span style="style2">I mean… No.</span></p>
+<p xml:id="subtitle18" begin="521771250t" end="533449584t" region="region0"><span style="style1">[gasps]</span></p>
+<p xml:id="subtitle19" begin="539288750t" end="551801250t" region="region0"><span style="style1">Oh…</span></p>
+<p xml:id="subtitle20" begin="552635417t" end="572655417t" region="region0"><span style="style1">[dynamic rock music playing]</span></p>
+<p xml:id="subtitle21" begin="607273334t" end="627710417t" region="region0"><span style="style1">Mmph… [gasps]</span></p>
+<p xml:id="subtitle22" begin="755755000t" end="770770000t" region="region0"><span style="style1">[power crackles]</span></p>
+<p xml:id="subtitle23" begin="779945834t" end="799965834t" region="region0"><span style="style1">[&quot;10:15 Saturday Night&quot;</span><br/><span style="style1">by The Cure playing]</span></p>
+<p xml:id="subtitle24" begin="1210792917t" end="1235817917t" region="region0"><span style="style2">♪ 10:15 on a Saturday night ♪</span></p>
+<p xml:id="subtitle25" begin="1253335417t" end="1302551250t" region="region0"><span style="style2">♪ And the tap drips under the striplight ♪</span></p>
+<p xml:id="subtitle26" begin="1322988334t" end="1348013334t" region="region0"><span style="style2">♪ And I'm sitting in the kitchen sink ♪</span></p>
+<p xml:id="subtitle27" begin="1378460417t" end="1404736667t" region="region0"><span style="style2">♪ And the tap drips</span><br/><span style="style2">Drip, drip, drip, drip ♪</span></p>
+<p xml:id="subtitle28" begin="1405570834t" end="1426842084t" region="region0"><span style="style2">♪ Drip, drip, drip, drip, drip, drip ♪</span></p>
+<p xml:id="subtitle29" begin="1658740417t" end="1670835834t" region="region0"><span style="style1">[music fades]</span></p>
+<p xml:id="subtitle30" begin="1685433750t" end="1697529167t" region="region0"><span style="style1">[man 1 breathing shakily]</span></p>
+<p xml:id="subtitle31" begin="1698363334t" end="1720051667t" region="region0"><span style="style1">-[click]</span><br/><span style="style1">-[man 2] Lemme see some ID.</span></p>
+<p xml:id="subtitle32" begin="1720885834t" end="1750915834t" region="region0"><span style="style1">-[click, energy crackling]</span><br/><span style="style1">-[man 2 yelps and gurgles]</span></p>
+<p xml:id="subtitle33" begin="1764679584t" end="1783865417t" region="region0"><span style="style1">-[energy crackling]</span><br/><span style="style1">-[man 2 groans]</span></p>
+<p xml:id="subtitle34" begin="1784699584t" end="1804719584t" region="region0"><span style="style1">[spluttering]</span></p>
+</div>
+</body>
+</tt>

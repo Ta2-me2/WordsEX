@@ -12,10 +12,12 @@ const STYLE = `
 	font: 500 28px/1.3 system-ui, sans-serif; white-space: pre-wrap;
 }`;
 
-// Скрываем родные субтитры YouTube, пока расширение активно.
-const NATIVE_CSS = ".ytp-caption-window-container{display:none!important}";
+export interface OverlayOptions {
+	/** CSS, прячущий родные субтитры сайта, пока расширение активно. */
+	nativeCss: string;
+}
 
-export function mountOverlay(container: HTMLElement) {
+export function mountOverlay(container: HTMLElement, options: OverlayOptions) {
 	const shown = signal<Cue | null>(null);
 	const host = document.createElement("div");
 	host.id = "words-ex-overlay";
@@ -28,8 +30,20 @@ export function mountOverlay(container: HTMLElement) {
 	render(h(Overlay, { shown }), mountPoint);
 
 	const hideNative = document.createElement("style");
-	hideNative.textContent = NATIVE_CSS;
+	hideNative.textContent = options.nativeCss;
 	document.head.append(hideNative);
+
+	// Полноэкранный режим (F2): показывается только содержимое fullscreenElement,
+	// поэтому оверлей переезжает в него и возвращается в плеер при выходе.
+	document.addEventListener("fullscreenchange", () => {
+		const full = document.fullscreenElement;
+		if (!full) {
+			if (host.parentElement !== container) container.append(host);
+		} else if (!full.contains(host)) {
+			// В <video> дети не рисуются: берём контейнер плеера.
+			(full instanceof HTMLVideoElement ? container : full).append(host);
+		}
+	});
 
 	return {
 		show(cue: Cue) {

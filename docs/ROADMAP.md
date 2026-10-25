@@ -6,11 +6,13 @@
 
 ## Статус
 
-Текущий этап: **2 — Netflix: главный сценарий (спайк)**.
+Текущий этап: **2b — адаптер Netflix и спайк**.
 
 - [x] 0. Каркас
 - [x] 1. «На слух» на YouTube — минимальный главный сценарий
 - [ ] 2. Netflix: главный сценарий (спайк)
+  - [x] 2a. Общий цикл, полноэкранный режим, разведка Netflix
+  - [ ] 2b. Адаптер Netflix и спайк
 - [ ] 3. Кнопка в плеере и режим «всегда»
 - [ ] 4. Обработка субтитров: очистка, говорящие, токены
 - [ ] 5. Видео: метаданные, хранение, смена серии
@@ -185,6 +187,13 @@
 - В полноэкранном режиме на Netflix и YouTube оверлей виден, клавиши работают.
 - Фикстура TTML из серии лежит в `tests/fixtures`, парсер покрыт тестом.
 - Итог записан в «Итоги спайков».
+
+**Разбивка (26.10.2026).** Этап не влезает в одну сессию, а форма манифеста и API плеера Netflix известны только по догадкам.
+- **2a.** Цикл С1 вынесен в `core/session.ts`; оверлей переезжает в `fullscreenElement` (YouTube, E2E на двух вариантах разметки); `netflix-main.content.ts` в dev-сборке ведёт разведку: `window.__wordsEx` (`summary()`, `fetchTtml()`, `probe()`) и лог `fullscreenElement`. Готово: фикстуры Netflix сняты в `tests/fixtures`, полноэкранный YouTube подтверждён вручную.
+- **2a сделан 26.10.2026.** Фикстуры: `tests/fixtures/netflix-cc.ttml` (первые 3 минуты English CC), `netflix-text-tracks.json` (список дорожек из API плеера). Полноэкранный YouTube проверен вручную.
+- **2b.** По итогам разведки манифест не перехватываем (см. «Итоги спайков»):
+  - MAIN забирает тело TTML, когда плеер качает его с CDN (`nflxvideo.net` без `/range/`). Нужную дорожку выбираем через `setTimedTextTrack` по списку `getTimedTextTrackList()`: английская `SUBTITLES` → иначе `CLOSEDCAPTIONS`. Какой файл пришёл, видно по `nttm:textType` и `xml:lang`.
+  - Парсер TTML (IMSC 1.1, тики), `PlayerControl` через `seek/play/pause` плеера, E2E на странице-двойнике netflix.com, ручные замеры, итог в «Итоги спайков».
 
 **Проверка:** вручную.
 
@@ -652,3 +661,11 @@
 ## Итоги спайков
 
 *Заполняется по ходу: этапы 2, 12, 13, 21, 22 и 28.*
+
+### Этап 2a — разведка Netflix (26.10.2026)
+Серия: Cyberpunk: Edgerunners E1, `/watch/81946364`.
+- **Манифест** приходит через MSL (`msl/playapi/cadmium/licensedmanifest/1`) зашифрованным. После расшифровки страница сама разбирает JSON (`id, version, serverTime, result, …`), но поля `timedtexttracks` в нём нет: дорожки лежат по-новому (`result.audioTracks[].selectableTextTracks` и др.). Перехват манифеста, как в спеке, ненадёжен.
+- **Файлы субтитров** плеер качает целиком с CDN: `https://…oca.nflxvideo.net/?o=1&v=…&e=…&t=…` (без `/range/`), XHR/fetch из MAIN-мира. Формат — TTML IMSC 1.1, `ttp:tickRate="10000000"`, время в тиках (`begin="132215417t"`), `<br/>`, `<span style>` (курсив), в `head/metadata` есть `nttm:textType` (`CC`) и `xml:lang`. Плеер скачал сразу два файла (English и English CC, 66 и 90 КБ).
+- **API плеера:** `netflix.appContext.state.playerApp.getAPI().videoPlayer` → `getAllPlayerSessionIds()` → `getVideoPlayerBySessionId(id)`. Есть `seek`, `play`, `pause`, `getCurrentTime` (мс), `getDuration`, `isPaused`, `getTimedTextTrackList`, `getTimedTextTrack`, `setTimedTextTrack`, `setTimedTextVisibility`. Дорожка: `trackId`, `bcp47`, `displayName`, `trackType` (`PRIMARY`/`ASSISTIVE`), `rawTrackType` (`SUBTITLES`/`CLOSEDCAPTIONS`), `isNoneTrack`, `isForcedNarrative`, `isImageBased`. URL файлов в API нет.
+- **Полноэкранный режим:** `fullscreenElement` — `DIV.watch-video`. Оверлей переносится туда механизмом из 2a.
+- В CC-дорожке говорящие и звуки — в квадратных скобках (`[boy 1]`, `[panting]`), реплики диалога начинаются с `-`. Это работа этапа 4.

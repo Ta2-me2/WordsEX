@@ -3,9 +3,11 @@
 <head><meta charset="utf-8"><title>fake youtube</title></head>
 <body>
 <div id="movie_player">
-	<video src="/e2e/video.webm" muted width="320" height="180"></video>
+	<div id="fs-box"><video src="/e2e/video.webm" muted width="320" height="180"></video></div>
 	<div class="ytp-caption-window-container">native caption</div>
 </div>
+<button type="button" id="fs-player" onclick="document.getElementById('movie_player').requestFullscreen()">fs player</button>
+<button type="button" id="fs-box-btn" onclick="document.getElementById('fs-box').requestFullscreen()">fs box</button>
 <input id="search" type="text">
 <script>
 	// Минимальный двойник плеера YouTube: ровно то, что читает расширение.

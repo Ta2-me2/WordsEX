@@ -1,8 +1,6 @@
 import { defineContentScript } from "#imports";
-import {
-	BRIDGE,
-	type BridgeMessage,
-} from "../adapters/platforms/youtube/source";
+import { BRIDGE } from "../adapters/platforms/bridge";
+import type { BridgeMessage } from "../adapters/platforms/youtube/source";
 import {
 	type CaptionTrack,
 	json3Url,

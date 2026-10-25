@@ -1,14 +1,11 @@
 import type { Cue } from "../../../core/cues";
 import type { SubtitleSource } from "../../../core/ports";
+import { BRIDGE, type CommonMessage } from "../bridge";
 import { parseJson3 } from "./json3";
 
-export const BRIDGE = "words-ex";
-
 export type BridgeMessage =
-	| { source: typeof BRIDGE; type: "hello" }
-	| { source: typeof BRIDGE; type: "reset" }
-	| { source: typeof BRIDGE; type: "track"; videoId: string; json: unknown }
-	| { source: typeof BRIDGE; type: "no-track"; videoId: string };
+	| CommonMessage
+	| { source: typeof BRIDGE; type: "track"; videoId: string; json: unknown };
 
 // MAIN-скрипт ловит `pot` и качает json3, сюда он приходит через postMessage.
 export function createYoutubeSource(): SubtitleSource {
