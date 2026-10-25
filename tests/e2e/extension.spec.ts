@@ -1,29 +1,11 @@
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type BrowserContext, chromium, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { EXTENSION_ID } from "../../tools/extension-id";
+import { withExtension } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
-
-// Встроенный Chromium: Chrome stable с версии 137 не загружает расширения флагом.
-async function withExtension(
-	dir: string,
-	run: (context: BrowserContext, id: string) => Promise<void>,
-) {
-	const context = await chromium.launchPersistentContext("", {
-		channel: "chromium",
-		args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
-	});
-	try {
-		const worker =
-			context.serviceWorkers()[0] ??
-			(await context.waitForEvent("serviceworker"));
-		await run(context, new URL(worker.url()).host);
-	} finally {
-		await context.close();
-	}
-}
 
 test("боковая панель открывается без ошибок", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {

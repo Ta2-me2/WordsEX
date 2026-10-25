@@ -1,0 +1,6 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{ "tStartMs": 2000, "dDurationMs": 2000, "segs": [{ "utf8": "Other video." }] }
+	]
+}

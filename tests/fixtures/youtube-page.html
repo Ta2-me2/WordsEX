@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>fake youtube</title></head>
+<body>
+<div id="movie_player">
+	<video src="/e2e/video.webm" muted width="320" height="180"></video>
+	<div class="ytp-caption-window-container">native caption</div>
+</div>
+<input id="search" type="text">
+<script>
+	// Минимальный двойник плеера YouTube: ровно то, что читает расширение.
+	window.__siteKeys = [];
+	document.addEventListener("keydown", (e) => window.__siteKeys.push(e.key));
+	window.__seeks = [];
+	const video = document.querySelector("video");
+	video.addEventListener("seeked", () => window.__seeks.push(video.currentTime * 1000));
+
+	let videoId = "e2e";
+	const player = document.getElementById("movie_player");
+	player.getPlayerResponse = () => ({
+		videoDetails: { videoId },
+		captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en", languageCode: "en" },
+		] } },
+	});
+	// Как настоящий плеер: сам запрашивает timedtext с pot.
+	player.toggleSubtitles = () => {
+		fetch("/api/timedtext?v=" + videoId + "&lang=en&pot=e2e-pot").catch(() => {});
+	};
+	player.toggleSubtitles();
+
+	window.__navigate = (id) => {
+		videoId = id;
+		document.dispatchEvent(new Event("yt-navigate-finish"));
+	};
+	window.addEventListener("DOMContentLoaded", () =>
+		document.dispatchEvent(new Event("yt-navigate-finish")));
+</script>
+</body>
+</html>
