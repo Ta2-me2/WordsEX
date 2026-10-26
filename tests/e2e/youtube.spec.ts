@@ -980,11 +980,16 @@ test("Claude: сеть пропала посреди перевода — сер
 		for (const k of sent.flat()) expect(byCue[k]?.ru).toMatch(/^claude: /);
 
 		await revealAt(page, Number(spare[0]));
-		await expect(page.getByTestId("fallback")).toHaveAttribute(
-			"title",
-			"Chrome · нет сети",
+		await expect(page.getByTestId("fallback-tip")).toContainText(
+			"не было сети",
 		);
 		await expect(ruText(page)).toContainText("ru: ");
+		// Подсказка своя: скрыта, видна по наведению на значок.
+		const tip = page.getByTestId("fallback-tip");
+		await expect(tip).toBeHidden();
+		await page.getByTestId("fallback").hover();
+		await expect(tip).toBeVisible();
+		await page.mouse.move(5, 715);
 
 		const panel = await openEpisodePanel(context, id, "youtube:e2e");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
@@ -1043,9 +1048,8 @@ test("Claude: 429 всегда — после повторов Chrome с под�
 		expect(api.batch).toBe(4);
 		await revealAt(page, 1);
 		await expect(ruText(page)).toContainText("ru: Second line.");
-		await expect(page.getByTestId("fallback")).toHaveAttribute(
-			"title",
-			"Chrome · лимит",
+		await expect(page.getByTestId("fallback-tip")).toContainText(
+			"лимит запросов",
 		);
 	});
 });
@@ -1066,9 +1070,8 @@ test("Claude: отказ модели — Chrome с подписью «отка�
 			fallback: "refusal",
 		});
 		await revealAt(page, 1);
-		await expect(page.getByTestId("fallback")).toHaveAttribute(
-			"title",
-			"Chrome · отказ модели",
+		await expect(page.getByTestId("fallback-tip")).toContainText(
+			"отказался переводить",
 		);
 
 		logs.length = 0;
@@ -1089,9 +1092,8 @@ test("«всегда», размыт: подпись запасного пере
 		await setPower(page, true, "always");
 		await setTime(page, 4500);
 		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
-		await expect(ruText(page).getByTestId("fallback")).toHaveAttribute(
-			"title",
-			"Chrome · отказ модели",
+		await expect(ruText(page).getByTestId("fallback-tip")).toContainText(
+			"отказался переводить",
 		);
 	});
 });

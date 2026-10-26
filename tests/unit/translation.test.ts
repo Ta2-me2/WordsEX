@@ -361,12 +361,14 @@ describe("translationView", () => {
 		expect(view({})).toEqual({
 			text: "привет",
 			look: "blur",
-			source: "Chrome · нет сети",
+			source:
+				"Бесплатный перевод Chrome: не было сети. Claude переведёт заново при следующем открытии серии.",
 		});
 		expect(view({ mode: "hear", reveal: true })).toEqual({
 			text: "привет",
 			look: "open",
-			source: "Chrome · нет сети",
+			source:
+				"Бесплатный перевод Chrome: не было сети. Claude переведёт заново при следующем открытии серии.",
 		});
 		expect(view({ mode: "hear" })).toBeNull();
 		expect(view({ fallback: undefined })).toEqual({
@@ -376,9 +378,9 @@ describe("translationView", () => {
 		expect(
 			(["limit", "refusal", "invalid"] as const).map(fallbackLabel),
 		).toEqual([
-			"Chrome · лимит",
-			"Chrome · отказ модели",
-			"Chrome · ошибка ответа",
+			"Бесплатный перевод Chrome: Claude упёрся в лимит запросов. Claude переведёт заново при следующем открытии серии.",
+			"Бесплатный перевод Chrome: Claude отказался переводить эту фразу.",
+			"Бесплатный перевод Chrome: Claude ответил с ошибкой на эту фразу.",
 		]);
 	});
 });

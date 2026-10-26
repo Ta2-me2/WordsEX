@@ -626,9 +626,8 @@ test("Netflix: сеть пропала посреди перевода — се�
 		await userSeek(page, start + 1500);
 		await page.keyboard.press("ArrowLeft");
 		await page.keyboard.press("ArrowUp");
-		await expect(page.getByTestId("fallback")).toHaveAttribute(
-			"title",
-			"Chrome · нет сети",
+		await expect(page.getByTestId("fallback-tip")).toContainText(
+			"не было сети",
 		);
 
 		options.offlineAfter = undefined;

@@ -232,15 +232,20 @@ export interface TranslationView {
 	source?: string;
 }
 
-/** «Chrome · нет сети» — подпись строки запасного перевода (решение 26.10.2026). */
+/**
+ * Подсказка у значка запасного перевода: кто перевёл, почему не Claude и что будет дальше —
+ * чтобы не казалось, что за этот перевод заплачено (решения 26.10.2026).
+ */
 export function fallbackLabel(reason: FallbackReason): string {
 	const why = {
-		network: "нет сети",
-		limit: "лимит",
-		refusal: "отказ модели",
-		invalid: "ошибка ответа",
+		network:
+			"не было сети. Claude переведёт заново при следующем открытии серии",
+		limit:
+			"Claude упёрся в лимит запросов. Claude переведёт заново при следующем открытии серии",
+		refusal: "Claude отказался переводить эту фразу",
+		invalid: "Claude ответил с ошибкой на эту фразу",
 	}[reason];
-	return `Chrome · ${why}`;
+	return `Бесплатный перевод Chrome: ${why}.`;
 }
 
 /**

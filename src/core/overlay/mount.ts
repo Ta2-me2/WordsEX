@@ -23,8 +23,16 @@ const STYLE = `
 .ru[data-look="blur"] { filter: blur(6px); }
 .ru[data-look="blur"]:hover { filter: none; }
 .ru[data-look="note"] { font-style: italic; color: #ccc; }
-/* Значок запасного перевода: маленький и серый, размывается вместе с переводом. */
-.src { margin-left: 0.35em; font-size: 0.7em; color: #8a8a8a; cursor: help; }`;
+/* Значок запасного перевода: маленький и серый, размывается вместе с переводом.
+   Подсказка своя и появляется по наведению на значок. */
+.src { position: relative; display: inline-block; margin-left: 0.35em; color: #8a8a8a; }
+.src svg { width: 0.75em; height: 0.75em; vertical-align: -0.05em; }
+.src .tip {
+	display: none; position: absolute; bottom: 140%; right: -0.5em; width: max-content;
+	max-width: 22em; padding: 0.4em 0.6em; border-radius: 4px; background: rgba(8, 8, 8, 0.92);
+	color: #ddd; font: 400 15px/1.35 system-ui, sans-serif; text-align: left; white-space: normal;
+}
+.src:hover .tip { display: block; }`;
 
 export interface OverlayOptions {
 	/** CSS, прячущий родные субтитры сайта, пока расширение включено. */

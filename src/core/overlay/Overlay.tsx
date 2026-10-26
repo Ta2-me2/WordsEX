@@ -34,6 +34,26 @@ function CueLines({ text }: { text: string }) {
 	);
 }
 
+// «Облако перечёркнуто» (по мотивам Lucide `cloud-off`, ISC): перевели не облаком.
+// Рамка шире 24×24 на 1 с каждой стороны: правая дуга облака с обводкой выходит за 24.
+function CloudOff() {
+	return (
+		<svg
+			viewBox="-1 -1 26 26"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			aria-hidden="true"
+		>
+			<path d="m2 2 20 20" />
+			<path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193" />
+			<path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 8h-1.79A7.008 7.008 0 0 0 10 5.07" />
+		</svg>
+	);
+}
+
 export function Overlay({
 	shown,
 	translation,
@@ -51,10 +71,14 @@ export function Overlay({
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>
 					{view.text}
-					{/* Запасной перевод — маленький значок, кто и почему — в подсказке. */}
+					{/* Запасной перевод — маленький значок, кто и почему — в своей подсказке:
+					    `title` над плеером Netflix не показывается. */}
 					{view.source && (
-						<span class="src" data-testid="fallback" title={view.source}>
-							•
+						<span class="src" data-testid="fallback">
+							<CloudOff />
+							<span class="tip" data-testid="fallback-tip">
+								{view.source}
+							</span>
 						</span>
 					)}
 				</div>
