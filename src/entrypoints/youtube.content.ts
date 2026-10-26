@@ -54,7 +54,9 @@ export default defineContentScript({
 			translation: { control: translation, mode: tab.mode, display },
 		});
 		createYoutubeChrome(container).placeButton(
-			mountPowerMenu(container, tab, { ...translation, display }).button,
+			// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
+			mountPowerMenu(container, tab, { ...translation, display }, "80px")
+				.button,
 		);
 		const { subtitles } = startSession({
 			player,

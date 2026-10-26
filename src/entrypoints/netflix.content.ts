@@ -59,7 +59,13 @@ export default defineContentScript({
 			nativeCss: ".player-timedtext{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
 		});
-		const menu = mountPowerMenu(container, tab, { ...translation, display });
+		// Над «Skip Intro» и «Следующая серия»: они ~110 px над низом плеера в окне и на весь экран.
+		const menu = mountPowerMenu(
+			container,
+			tab,
+			{ ...translation, display },
+			"max(20%, 125px)",
+		);
 		const chrome = createNetflixChrome(container);
 		chrome.placeButton(menu.button);
 		setInterval(() => {

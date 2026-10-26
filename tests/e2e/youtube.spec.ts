@@ -779,7 +779,17 @@ test("Claude, «спрашивать»: вопрос и в меню; «да» и
 		const { page, logs } = await openFakeYoutube(context);
 		const ask = page.locator("#words-ex-menu").getByTestId("confirm");
 		await expect(ask).toBeVisible();
+		// Правый нижний угол, над панелью YouTube.
+		expect(await ask.evaluate((el) => getComputedStyle(el).bottom)).toBe(
+			"80px",
+		);
 		await page.locator("#words-ex-button").click();
+		// Открытое меню — поверх плашки.
+		const layer = (selector: string) =>
+			page
+				.locator(`#words-ex-menu ${selector}`)
+				.evaluate((el) => Number(getComputedStyle(el).zIndex));
+		expect(await layer(".menu")).toBeGreaterThan(await layer(".ask"));
 		await expect(
 			page.locator("#words-ex-menu").getByTestId("translator-status"),
 		).toHaveText(

@@ -13,7 +13,7 @@ const STYLE = `
 	position: absolute; pointer-events: auto; min-width: 200px; padding: 6px;
 	border-radius: 8px; background: rgba(28, 28, 28, 0.94); color: #fff;
 	font: 500 14px/1.3 system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-	transform: translateX(-50%); overflow-y: auto; box-sizing: border-box;
+	transform: translateX(-50%); overflow-y: auto; box-sizing: border-box; z-index: 2;
 }
 button {
 	all: unset; box-sizing: border-box; display: flex; width: 100%; align-items: center;
@@ -275,6 +275,8 @@ export function mountPowerMenu(
 	initial: HTMLElement,
 	tab: TabState,
 	translation?: TranslationUi,
+	/** CSS-высота вопроса о платном переводе над низом плеера: выше панели и кнопок сайта. */
+	askBottom?: string,
 ): { button: HTMLButtonElement; moveTo(container: HTMLElement): void } {
 	let container = initial;
 	const button = document.createElement("button");
@@ -296,6 +298,7 @@ export function mountPowerMenu(
 
 	const host = document.createElement("div");
 	host.id = "words-ex-menu";
+	if (askBottom) host.style.setProperty("--words-ex-ask-bottom", askBottom);
 	const root = host.attachShadow({ mode: "open" });
 	const style = document.createElement("style");
 	style.textContent = STYLE;
@@ -329,9 +332,10 @@ export function mountPowerMenu(
 		const where = at.value;
 		button.setAttribute("aria-expanded", String(!!where));
 		render(
+			// Меню — после плашки и выше её: открытое по клику должно быть сверху уведомления.
 			<>
-				{where && <Menu tab={tab} at={where} translation={translation} />}
 				{translation && <Ask tab={tab} translation={translation} />}
+				{where && <Menu tab={tab} at={where} translation={translation} />}
 			</>,
 			mountPoint,
 		);

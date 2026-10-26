@@ -8,10 +8,11 @@ export const confirmText = (state: Asking) =>
 	`Перевести серию через ${state.by}? ${costText(state.cost)}`;
 
 // Правый нижний угол над панелью плеера — там, где сайт показывает «Пропустить заставку»:
-// уведомление, а не окно посреди кадра.
+// уведомление, а не окно посреди кадра. Высоту над низом плеера задаёт платформа
+// (`--words-ex-ask-bottom`): кнопки сайта стоят в пикселях от низа, а не в процентах.
 export const CONFIRM_STYLE = `
 .ask {
-	position: absolute; right: 3%; bottom: 20%; pointer-events: auto;
+	position: absolute; right: 3%; bottom: var(--words-ex-ask-bottom, 20%); pointer-events: auto; z-index: 1;
 	display: flex; flex-direction: column; gap: 10px; width: 320px; max-width: 60%;
 	padding: 12px 14px; box-sizing: border-box;
 	border-radius: 8px; background: rgba(28, 28, 28, 0.94); color: #fff;

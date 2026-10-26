@@ -603,6 +603,12 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 		await expect(ask).toContainText(
 			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов",
 		);
+		// Над «Skip Intro»: не ниже 125 px от низа плеера.
+		expect(
+			await ask.evaluate((el) =>
+				Number.parseFloat(getComputedStyle(el).bottom),
+			),
+		).toBeGreaterThanOrEqual(125);
 		await page.waitForTimeout(500);
 		expect(api).toEqual({ prepare: 0, batch: 0 });
 		expect(await translatedLines(page)).toBe(0);
