@@ -81,8 +81,11 @@ describe("панель «Серия»: перевод", () => {
 	});
 
 	it("почему не переводит", () => {
-		expect(text({ kind: "needs-key" })).toBe(
+		expect(text({ kind: "needs-key", vendor: "Anthropic" })).toBe(
 			"нужен ключ Anthropic во вкладке «Настройки»",
+		);
+		expect(text({ kind: "bad-key", vendor: "Gemini" })).toBe(
+			"ключ Gemini не подошёл",
 		);
 		expect(text({ kind: "downloading", progress: 0.42 })).toBe(
 			"качается языковой пакет, 42 %",

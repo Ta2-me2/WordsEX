@@ -59,6 +59,8 @@ export function geminiInfo(
 		promptVersion: 1,
 		kind: "cloud",
 		label: free ? `${label} (бесплатно)` : label,
+		name: "Gemini",
+		vendor: "Gemini",
 		parallel: free ? 1 : 3,
 		price: free ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } : price,
 	};

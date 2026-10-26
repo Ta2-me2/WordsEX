@@ -55,13 +55,16 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 		const cue = shown.value;
 		if (!cue || !t) return null;
 		const translated = t.control.translations.value.get(cue.id);
+		const status = t.control.status.value;
 		return translationView({
 			mode: t.mode.value,
 			display: t.display.value,
 			reveal: reveal.value,
 			ru: translated?.ru,
-			pack: t.control.status.value.kind,
+			pack: status.kind,
 			fallback: translated?.fallback,
+			vendor: "vendor" in status ? status.vendor : undefined,
+			cloud: status.kind === "ready" ? status.name : undefined,
 		});
 	});
 	const host = document.createElement("div");

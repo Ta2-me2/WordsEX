@@ -12,6 +12,8 @@ export const CLAUDE_INFO: TranslatorInfo = {
 	promptVersion: 3,
 	kind: "cloud",
 	label: "Claude Haiku 5.5",
+	name: "Claude",
+	vendor: "Anthropic",
 	// Три пачки сразу: 45-минутная серия (~14 пачек) успевает за 2 мин (§8).
 	parallel: 3,
 	// Haiku 5.5 за 1M токенов (промпт до 100K): вход, выход, чтение и запись кэша на 5 мин.

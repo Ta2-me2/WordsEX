@@ -528,6 +528,49 @@ describe("createTranslation: переводчик из настроек", () => 
 		expect(p.calls).toHaveLength(0);
 	});
 
+	it("чей ключ и короткое имя провайдера доходят до статуса: меню и подсказки берут их оттуда", async () => {
+		const { pack } = fakePack("available");
+		const choice = signal<TranslatorChoice>({
+			kind: "needs-key",
+			vendor: "Gemini",
+		});
+		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "needs-key", vendor: "Gemini" });
+
+		const named = (fail?: Error): Translator => ({
+			info: {
+				provider: "gemini",
+				model: "g",
+				promptVersion: 1,
+				kind: "cloud",
+				label: "Gemini 3.5 Flash-Lite",
+				name: "Gemini",
+				vendor: "Gemini",
+			},
+			translateBatch: async (cues) => {
+				if (fail) throw fail;
+				return { items: cues.map((c) => ({ id: c.id, ru: c.text })) };
+			},
+		});
+		choice.value = { kind: "cloud", translator: named() };
+		await flush();
+		expect(t.status.value).toEqual({
+			kind: "ready",
+			by: "Gemini 3.5 Flash-Lite",
+			name: "Gemini",
+		});
+
+		t.setTrack({ trackKey: `${TRACK}:2`, cues: cuesOf(3) });
+		choice.value = {
+			kind: "cloud",
+			translator: named(Object.assign(new Error("401"), { status: 401 })),
+		};
+		await flush();
+		expect(t.status.value).toEqual({ kind: "bad-key", vendor: "Gemini" });
+	});
+
 	it("смена на лету Chrome → Claude: переводы сброшены, дорожка переводится заново", async () => {
 		const { pack, calls } = fakePack("available");
 		const cloud = cloudTranslator();

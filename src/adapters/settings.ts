@@ -10,10 +10,16 @@ export const ANTHROPIC_KEY = "words-ex:anthropic-key";
 /** Ключ Gemini (SPEC §5): как ключ Anthropic — не шифруется, запросы с ним делает только фон. */
 export const GEMINI_KEY = "words-ex:gemini-key";
 
-/** Провайдер перевода (F12, F14): Chrome без ключа или Claude. */
+/** Модель Gemini (F14): нет значения — 3.5 Flash-Lite. */
+export const GEMINI_MODEL_KEY = "words-ex:gemini-model";
+
+/** Ключ бесплатного тарифа Gemini (F14): цена 0, без вопроса о цене, одна пачка за раз. */
+export const GEMINI_FREE_KEY = "words-ex:gemini-free";
+
+/** Провайдер перевода (F12, F14): Chrome без ключа, Claude или Gemini. */
 export const PROVIDER_KEY = "words-ex:provider";
 
-export type Provider = "chrome" | "anthropic";
+export type Provider = "chrome" | "anthropic" | "gemini";
 
 export const DEFAULT_PROVIDER: Provider = "chrome";
 
@@ -24,7 +30,7 @@ export const DEFAULT_PROVIDER: Provider = "chrome";
 export const PAID_CONFIRM_KEY = "words-ex:paid-confirm";
 
 export const isProvider = (v: unknown): v is Provider =>
-	v === "chrome" || v === "anthropic";
+	v === "chrome" || v === "anthropic" || v === "gemini";
 
 /** Настройки в `chrome.storage.local` (SPEC §5): общие для всех вкладок и сайтов. */
 export const extensionSettings = (): SettingsStore => ({

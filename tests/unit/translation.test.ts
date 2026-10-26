@@ -340,9 +340,30 @@ describe("translationView", () => {
 		],
 	];
 	it.each(rows)("%s", (_name, mode, display, reveal, text, pack, expected) => {
-		expect(translationView({ mode, display, reveal, ru: text, pack })).toEqual(
-			expected,
-		);
+		expect(
+			translationView({
+				mode,
+				display,
+				reveal,
+				ru: text,
+				pack,
+				vendor: "Anthropic",
+			}),
+		).toEqual(expected);
+	});
+
+	it("ключ — того провайдера, что выбран; без имени — «провайдера»", () => {
+		const note = (vendor?: string) =>
+			translationView({
+				mode: "hear",
+				display: "blur",
+				reveal: true,
+				ru: undefined,
+				pack: "needs-key",
+				vendor,
+			})?.text;
+		expect(note("Gemini")).toBe("нужен ключ Gemini в настройках Words EX");
+		expect(note()).toBe("нужен ключ провайдера в настройках Words EX");
 	});
 
 	it("запасной перевод — с подписью причины; скрытый — без неё", () => {
@@ -356,6 +377,7 @@ describe("translationView", () => {
 				ru: "привет",
 				pack: "ready",
 				fallback: "network",
+				cloud: "Claude",
 				...over,
 			});
 		expect(view({})).toEqual({
@@ -376,11 +398,19 @@ describe("translationView", () => {
 			look: "blur",
 		});
 		expect(
-			(["limit", "refusal", "invalid"] as const).map(fallbackLabel),
+			(["limit", "refusal", "invalid"] as const).map((r) =>
+				fallbackLabel(r, "Claude"),
+			),
 		).toEqual([
 			"Бесплатный перевод Chrome: Claude упёрся в лимит запросов. Claude переведёт заново при следующем открытии серии.",
 			"Бесплатный перевод Chrome: Claude отказался переводить эту фразу.",
 			"Бесплатный перевод Chrome: Claude ответил с ошибкой на эту фразу.",
 		]);
+		expect(fallbackLabel("limit", "Gemini")).toBe(
+			"Бесплатный перевод Chrome: Gemini упёрся в лимит запросов. Gemini переведёт заново при следующем открытии серии.",
+		);
+		expect(fallbackLabel("refusal")).toBe(
+			"Бесплатный перевод Chrome: облачный переводчик отказался переводить эту фразу.",
+		);
 	});
 });

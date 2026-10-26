@@ -104,9 +104,9 @@ function packText(state: PackState): string {
 		case "ready":
 			return state.by ? `Перевод: ${state.by}` : "Перевод готов";
 		case "needs-key":
-			return "Перевод: нужен ключ Anthropic в настройках";
+			return `Перевод: нужен ключ ${state.vendor ?? "провайдера"} в настройках`;
 		case "bad-key":
-			return "Перевод: ключ Anthropic не подошёл";
+			return `Перевод: ключ ${state.vendor ?? "провайдера"} не подошёл`;
 		case "confirm":
 			return confirmText(state);
 	}

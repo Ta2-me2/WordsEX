@@ -87,3 +87,45 @@ test("Настройки: провайдер и ключ сохраняются;
 		});
 	});
 });
+
+test("Настройки: Gemini — модель, ключ и тариф сохраняются; предупреждение о данных — у бесплатного", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByTestId("provider-gemini").check();
+		await expect(panel.getByTestId("gemini-model")).toHaveValue(
+			"gemini-3.5-flash-lite",
+		);
+		await expect(panel.getByTestId("gemini-warning")).toHaveCount(0);
+		await panel
+			.getByTestId("gemini-model")
+			.selectOption("gemini-2.5-flash-lite");
+		await panel.getByTestId("gemini-key").fill("AIza-e2e-5678");
+		await panel.getByTestId("gemini-free").check();
+		await expect(panel.getByTestId("gemini-warning")).toContainText(
+			"Google использует отправленные тексты субтитров",
+		);
+		await panel.getByTestId("save").click();
+		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+
+		await panel.reload();
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await expect(panel.getByTestId("provider-gemini")).toBeChecked();
+		await expect(panel.getByTestId("gemini-model")).toHaveValue(
+			"gemini-2.5-flash-lite",
+		);
+		await expect(panel.getByTestId("gemini-free")).toBeChecked();
+		await expect(panel.getByTestId("gemini-warning")).toBeVisible();
+		const key = panel.getByTestId("gemini-key");
+		await expect(key).toHaveValue("");
+		await expect(key).toHaveAttribute("placeholder", "сохранён …5678");
+
+		// Без ключа — предупреждение, что переводить не будет.
+		await panel.getByTestId("provider-anthropic").check();
+		await panel.getByTestId("save").click();
+		await expect(panel.getByTestId("settings-note")).toHaveText(
+			"Сохранено, но без ключа Anthropic переводить не будет.",
+		);
+	});
+});

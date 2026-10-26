@@ -1,54 +1,99 @@
 import { describe, expect, it } from "vitest";
+import {
+	ANTHROPIC_KEY,
+	GEMINI_FREE_KEY,
+	GEMINI_KEY,
+	GEMINI_MODEL_KEY,
+	PAID_CONFIRM_KEY,
+	PROVIDER_KEY,
+} from "../../src/adapters/settings";
 import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { chooseTranslator } from "../../src/adapters/translators/choice";
+import { geminiInfo } from "../../src/adapters/translators/gemini";
 import type { Translator } from "../../src/core/ports";
+import type { TranslatorInfo } from "../../src/core/translation";
 
-const claude: Translator = {
-	info: CLAUDE_INFO,
+// Облачный переводчик — заглушка с тем `info`, что выбрали настройки.
+const cloud = (info: TranslatorInfo): Translator => ({
+	info,
 	translateBatch: async () => ({ items: [] }),
+});
+
+const choose = (values: Record<string, unknown>) =>
+	chooseTranslator(values, cloud);
+
+const infoOf = (values: Record<string, unknown>) => {
+	const choice = choose(values);
+	return choice.kind === "cloud" ? choice.translator.info : null;
 };
-const cloud = () => claude;
 
 describe("chooseTranslator", () => {
 	it("по умолчанию и с мусором в настройке — Chrome", () => {
-		expect(chooseTranslator(undefined, "sk-ant-x", cloud)).toEqual({
+		expect(choose({ [ANTHROPIC_KEY]: "sk-ant-x" })).toEqual({ kind: "pack" });
+		expect(choose({ [PROVIDER_KEY]: "openai", [ANTHROPIC_KEY]: "k" })).toEqual({
 			kind: "pack",
 		});
-		expect(chooseTranslator("gemini", "sk-ant-x", cloud)).toEqual({
-			kind: "pack",
-		});
-		expect(chooseTranslator("chrome", "sk-ant-x", cloud)).toEqual({
+		expect(choose({ [PROVIDER_KEY]: "chrome", [GEMINI_KEY]: "k" })).toEqual({
 			kind: "pack",
 		});
 	});
 
-	it("Claude без ключа или с пустым — «нужен ключ»", () => {
-		expect(chooseTranslator("anthropic", undefined, cloud)).toEqual({
+	it("облачный без ключа или с пустым — «нужен ключ» своего провайдера", () => {
+		expect(choose({ [PROVIDER_KEY]: "anthropic" })).toEqual({
 			kind: "needs-key",
+			vendor: "Anthropic",
 		});
-		expect(chooseTranslator("anthropic", "  ", cloud)).toEqual({
+		expect(
+			choose({ [PROVIDER_KEY]: "anthropic", [ANTHROPIC_KEY]: "  " }),
+		).toEqual({ kind: "needs-key", vendor: "Anthropic" });
+		// Ключ другого провайдера не подходит.
+		expect(choose({ [PROVIDER_KEY]: "gemini", [ANTHROPIC_KEY]: "k" })).toEqual({
 			kind: "needs-key",
+			vendor: "Gemini",
 		});
 	});
 
 	it("Claude с ключом — облачный переводчик, по умолчанию спрашиваем о цене", () => {
-		expect(chooseTranslator("anthropic", "sk-ant-x", cloud)).toEqual({
-			kind: "cloud",
-			translator: claude,
-			confirm: true,
-		});
-		expect(chooseTranslator("anthropic", "sk-ant-x", cloud, "мусор")).toEqual({
-			kind: "cloud",
-			translator: claude,
+		const values = { [PROVIDER_KEY]: "anthropic", [ANTHROPIC_KEY]: "k" };
+		expect(choose(values)).toMatchObject({ kind: "cloud", confirm: true });
+		expect(infoOf(values)).toBe(CLAUDE_INFO);
+		expect(choose({ ...values, [PAID_CONFIRM_KEY]: "мусор" })).toMatchObject({
 			confirm: true,
 		});
 	});
 
 	it("«сразу» — только явное false", () => {
-		expect(chooseTranslator("anthropic", "sk-ant-x", cloud, false)).toEqual({
-			kind: "cloud",
-			translator: claude,
-			confirm: false,
+		expect(
+			choose({
+				[PROVIDER_KEY]: "anthropic",
+				[ANTHROPIC_KEY]: "k",
+				[PAID_CONFIRM_KEY]: false,
+			}),
+		).toMatchObject({ kind: "cloud", confirm: false });
+	});
+
+	it("Gemini: модель по умолчанию — 3.5 Flash-Lite, мусор — тоже она", () => {
+		const values = { [PROVIDER_KEY]: "gemini", [GEMINI_KEY]: "AIza" };
+		expect(infoOf(values)).toEqual(geminiInfo("gemini-3.5-flash-lite"));
+		expect(infoOf({ ...values, [GEMINI_MODEL_KEY]: "gemini-9" })).toEqual(
+			geminiInfo("gemini-3.5-flash-lite"),
+		);
+		expect(
+			infoOf({ ...values, [GEMINI_MODEL_KEY]: "gemini-2.5-flash-lite" }),
+		).toEqual(geminiInfo("gemini-2.5-flash-lite"));
+	});
+
+	it("Gemini платный спрашивает о цене, бесплатный — нет даже с галочкой", () => {
+		const values = { [PROVIDER_KEY]: "gemini", [GEMINI_KEY]: "AIza" };
+		expect(choose(values)).toMatchObject({ confirm: true });
+		const free = choose({ ...values, [GEMINI_FREE_KEY]: true });
+		expect(free).toMatchObject({ kind: "cloud", confirm: false });
+		expect(infoOf({ ...values, [GEMINI_FREE_KEY]: true })).toEqual(
+			geminiInfo("gemini-3.5-flash-lite", true),
+		);
+		// Тариф — только явное true.
+		expect(choose({ ...values, [GEMINI_FREE_KEY]: "да" })).toMatchObject({
+			confirm: true,
 		});
 	});
 });

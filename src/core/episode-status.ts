@@ -77,9 +77,9 @@ export function translationText(status: EpisodeStatus): string | null {
 		case "unavailable":
 			return "недоступен в этом браузере";
 		case "needs-key":
-			return "нужен ключ Anthropic во вкладке «Настройки»";
+			return `нужен ключ ${state.vendor ?? "провайдера"} во вкладке «Настройки»`;
 		case "bad-key":
-			return "ключ Anthropic не подошёл";
+			return `ключ ${state.vendor ?? "провайдера"} не подошёл`;
 	}
 }
 

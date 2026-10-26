@@ -3,11 +3,21 @@ import {
 	ANTHROPIC_KEY,
 	DEFAULT_PROVIDER,
 	extensionSettings,
+	GEMINI_FREE_KEY,
+	GEMINI_KEY,
+	GEMINI_MODEL_KEY,
 	isProvider,
 	PAID_CONFIRM_KEY,
 	PROVIDER_KEY,
 	type Provider,
 } from "../../adapters/settings";
+import {
+	DEFAULT_GEMINI_MODEL,
+	GEMINI_MODELS,
+	type GeminiModel,
+	geminiInfo,
+	isGeminiModel,
+} from "../../adapters/translators/gemini";
 
 const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
 	{
@@ -20,30 +30,85 @@ const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
 		label: "Claude Haiku 5.5",
 		hint: "Нужен ключ Anthropic. Контекст серии, имена, идиомы; ≈ $0,02 за серию.",
 	},
+	{
+		id: "gemini",
+		label: "Gemini",
+		hint: "Нужен ключ Gemini из Google AI Studio. Контекст серии, имена, идиомы. Есть бесплатный тариф, но его данные Google использует для своих продуктов.",
+	},
 ];
+
+// Цена серии ~45 мин — по оценке `estimateCost` на 400–700 реплик.
+const MODEL_HINTS: Record<GeminiModel, string> = {
+	"gemini-3.5-flash-lite": "≈ $0,05–0,10 за серию",
+	"gemini-2.5-flash-lite":
+		"≈ $0,01 за серию; новому ключу Google может её не дать",
+};
 
 /** Хвост ключа: видно, какой сохранён, а сам ключ на экран не попадает. */
 const tail = (key: string) => `…${key.slice(-4)}`;
 
-/** «Настройки» (F12): провайдер, ключ и вопрос перед платным переводом; остальное — этап 27. */
+/** Поле ключа: пустое при сохранении не стирает сохранённый. */
+function KeyField(props: {
+	vendor: string;
+	testId: string;
+	placeholder: string;
+	saved: string;
+	value: string;
+	onInput(value: string): void;
+}) {
+	return (
+		<label class="field">
+			<span>Ключ {props.vendor}</span>
+			<input
+				type="password"
+				autocomplete="off"
+				spellcheck={false}
+				data-testid={props.testId}
+				placeholder={
+					props.saved ? `сохранён ${tail(props.saved)}` : props.placeholder
+				}
+				value={props.value}
+				onInput={(e) => props.onInput(e.currentTarget.value)}
+			/>
+			<small>
+				Хранится только в этом браузере и уходит только в {props.vendor}.
+			</small>
+		</label>
+	);
+}
+
+/** «Настройки» (F12): провайдер, модель, ключи и вопрос перед платным переводом; остальное — этап 27. */
 export function Settings() {
 	const store = extensionSettings();
 	const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
-	const [saved, setSaved] = useState<string>("");
-	const [key, setKey] = useState("");
+	const [saved, setSaved] = useState({ anthropic: "", gemini: "" });
+	const [anthropicKey, setAnthropicKey] = useState("");
+	const [geminiKey, setGeminiKey] = useState("");
+	const [model, setModel] = useState<GeminiModel>(DEFAULT_GEMINI_MODEL);
+	const [free, setFree] = useState(false);
 	const [confirm, setConfirm] = useState(true);
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
 	const [loaded, setLoaded] = useState(false);
 	const [note, setNote] = useState("");
 
 	useEffect(() => {
-		void Promise.all([
-			store.get(PROVIDER_KEY),
-			store.get(ANTHROPIC_KEY),
-			store.get(PAID_CONFIRM_KEY),
-		]).then(([p, k, c]) => {
+		void Promise.all(
+			[
+				PROVIDER_KEY,
+				ANTHROPIC_KEY,
+				GEMINI_KEY,
+				GEMINI_MODEL_KEY,
+				GEMINI_FREE_KEY,
+				PAID_CONFIRM_KEY,
+			].map((key) => store.get(key)),
+		).then(([p, a, g, m, f, c]) => {
 			if (isProvider(p)) setProvider(p);
-			if (typeof k === "string") setSaved(k);
+			setSaved({
+				anthropic: typeof a === "string" ? a : "",
+				gemini: typeof g === "string" ? g : "",
+			});
+			if (isGeminiModel(m)) setModel(m);
+			setFree(f === true);
 			setConfirm(c !== false);
 			setLoaded(true);
 		});
@@ -51,15 +116,25 @@ export function Settings() {
 
 	const save = async (event: Event) => {
 		event.preventDefault();
-		const nextKey = key.trim() || saved;
+		const next = {
+			anthropic: anthropicKey.trim() || saved.anthropic,
+			gemini: geminiKey.trim() || saved.gemini,
+		};
 		await store.set(PROVIDER_KEY, provider);
 		await store.set(PAID_CONFIRM_KEY, confirm);
-		if (key.trim()) await store.set(ANTHROPIC_KEY, nextKey);
-		setSaved(nextKey);
-		setKey("");
+		await store.set(GEMINI_MODEL_KEY, model);
+		await store.set(GEMINI_FREE_KEY, free);
+		if (anthropicKey.trim()) await store.set(ANTHROPIC_KEY, next.anthropic);
+		if (geminiKey.trim()) await store.set(GEMINI_KEY, next.gemini);
+		setSaved(next);
+		setAnthropicKey("");
+		setGeminiKey("");
+		const missing =
+			(provider === "anthropic" && !next.anthropic && "Anthropic") ||
+			(provider === "gemini" && !next.gemini && "Gemini");
 		setNote(
-			provider === "anthropic" && !nextKey
-				? "Сохранено, но без ключа Claude переводить не будет."
+			missing
+				? `Сохранено, но без ключа ${missing} переводить не будет.`
 				: "Сохранено. Открытые вкладки переключатся сами.",
 		);
 	};
@@ -69,37 +144,88 @@ export function Settings() {
 			<fieldset disabled={!loaded}>
 				<legend>Перевод</legend>
 				{PROVIDERS.map((p) => (
-					<label key={p.id} class="option">
-						<input
-							type="radio"
-							name="provider"
-							value={p.id}
-							data-testid={`provider-${p.id}`}
-							checked={provider === p.id}
-							onChange={() => setProvider(p.id)}
-						/>
-						<span>
-							{p.label}
-							<small>{p.hint}</small>
-						</span>
-					</label>
+					<div key={p.id}>
+						<label class="option">
+							<input
+								type="radio"
+								name="provider"
+								value={p.id}
+								data-testid={`provider-${p.id}`}
+								checked={provider === p.id}
+								onChange={() => setProvider(p.id)}
+							/>
+							<span>
+								{p.label}
+								<small>{p.hint}</small>
+							</span>
+						</label>
+						{provider === "anthropic" && p.id === "anthropic" && (
+							<div class="sub">
+								<KeyField
+									vendor="Anthropic"
+									testId="anthropic-key"
+									placeholder="sk-ant-…"
+									saved={saved.anthropic}
+									value={anthropicKey}
+									onInput={setAnthropicKey}
+								/>
+							</div>
+						)}
+						{provider === "gemini" && p.id === "gemini" && (
+							<div class="sub">
+								<label class="field">
+									<span>Модель</span>
+									<select
+										data-testid="gemini-model"
+										value={model}
+										onChange={(e) => {
+											const m = e.currentTarget.value;
+											if (isGeminiModel(m)) setModel(m);
+										}}
+									>
+										{GEMINI_MODELS.map((m) => (
+											<option key={m} value={m}>
+												{geminiInfo(m).label}
+											</option>
+										))}
+									</select>
+									<small>{MODEL_HINTS[model]}</small>
+								</label>
+								<KeyField
+									vendor="Gemini"
+									testId="gemini-key"
+									placeholder="AIza…"
+									saved={saved.gemini}
+									value={geminiKey}
+									onInput={setGeminiKey}
+								/>
+								<label class="option">
+									<input
+										type="checkbox"
+										data-testid="gemini-free"
+										checked={free}
+										onChange={(e) => setFree(e.currentTarget.checked)}
+									/>
+									<span>
+										Ключ бесплатного тарифа
+										<small>
+											Без привязанной оплаты в Google. Words EX не спрашивает о
+											цене и переводит по одной пачке: у тарифа лимит запросов в
+											минуту.
+										</small>
+									</span>
+								</label>
+								{free && (
+									<p class="warning" role="note" data-testid="gemini-warning">
+										На бесплатном тарифе Google использует отправленные тексты
+										субтитров для улучшения своих продуктов.
+									</p>
+								)}
+							</div>
+						)}
+					</div>
 				))}
 			</fieldset>
-			<label class="field">
-				<span>Ключ Anthropic</span>
-				<input
-					type="password"
-					autocomplete="off"
-					spellcheck={false}
-					data-testid="anthropic-key"
-					placeholder={saved ? `сохранён ${tail(saved)}` : "sk-ant-…"}
-					value={key}
-					onInput={(e) => setKey(e.currentTarget.value)}
-				/>
-				<small>
-					Хранится только в этом браузере и уходит только в Anthropic.
-				</small>
-			</label>
 			<label class="option">
 				<input
 					type="checkbox"
@@ -111,8 +237,8 @@ export function Settings() {
 				<span>
 					Спрашивать перед платным переводом
 					<small>
-						На новой серии Words EX покажет цену и спросит: Claude или бесплатно
-						через Chrome. Без галочки Claude переводит сразу.
+						На новой серии Words EX покажет цену и спросит: платный перевод или
+						бесплатно через Chrome. Без галочки платный переводит сразу.
 					</small>
 				</span>
 			</label>

@@ -2,8 +2,9 @@ import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
 	chooseProvider,
-	type FakeClaudeOptions,
+	type FakeCloudOptions,
 	fakeClaudeApi,
+	fakeGeminiApi,
 	fakeTranslator,
 	fixture,
 	isOn,
@@ -956,7 +957,7 @@ test("Claude: сеть пропала посреди перевода — сер
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await smallBatches(context);
 		const sent: string[][] = [];
-		const options: FakeClaudeOptions = {
+		const options: FakeCloudOptions = {
 			offlineAfter: 1,
 			onBatch: (ids) => sent.push(ids),
 		};
@@ -1094,6 +1095,208 @@ test("«всегда», размыт: подпись запасного пере
 		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
 		await expect(ruText(page).getByTestId("fallback-tip")).toContainText(
 			"отказался переводить",
+		);
+	});
+});
+
+// Этап 10b: Gemini через фон; API Gemini подделан в контексте (`fakeGeminiApi`).
+const GEMINI_TRANSLATION =
+	"youtube:e2e:en.human:gemini:gemini-3.5-flash-lite:1";
+const GEMINI_KEY = "AIza-e2e-0000";
+
+test("Gemini: подготовка и перевод с идиомами ложатся в кэш; ↑ показывает его; перезагрузка — 0 запросов к API", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		const row = await readDb(context, "translations", GEMINI_TRANSLATION);
+		expect(row?.synopsis).toBe("Тестовое видео.");
+		expect((row?.byCue as Record<string, unknown> | undefined)?.["1"]).toEqual({
+			ru: "gemini: Second line.",
+			idioms: [{ tokens: [0, 1], expr: "Second line.", meaning: "идиома" }],
+		});
+		expect(await translatedLines(page)).toBe(0);
+		expect(await translatorStatus(page)).toBe("Перевод: Gemini 3.5 Flash-Lite");
+
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("gemini: Second line.");
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+	});
+});
+
+test("кэш у каждого провайдера свой: Claude → Gemini → снова Claude на открытой вкладке, без новых запросов", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const claude = await fakeClaudeApi(context);
+		const gemini = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+		expect(claude).toEqual({ prepare: 1, batch: 1 });
+
+		logs.length = 0;
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+		expect(gemini).toEqual({ prepare: 1, batch: 1 });
+		expect(
+			await readDb(context, "translations", CLAUDE_TRANSLATION),
+		).not.toBeNull();
+		expect(
+			await readDb(context, "translations", GEMINI_TRANSLATION),
+		).not.toBeNull();
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("gemini: Second line.");
+
+		logs.length = 0;
+		await chooseProvider(context, id, "anthropic");
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 5, переведено 0");
+		expect(claude).toEqual({ prepare: 1, batch: 1 });
+		expect(gemini).toEqual({ prepare: 1, batch: 1 });
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("claude: Second line.");
+	});
+});
+
+test("Gemini без ключа — «нужен ключ Gemini», запросов нет, хотя ключ Anthropic есть", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		// С ключом Anthropic, но без ключа Gemini.
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		await chooseProvider(context, id, "gemini");
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText(
+			"нужен ключ Gemini в настройках Words EX",
+		);
+		expect(await translatorStatus(page)).toBe(
+			"Перевод: нужен ключ Gemini в настройках",
+		);
+		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(await translatedLines(page)).toBe(0);
+	});
+});
+
+test("Gemini: ключ отвергнут (401) — в меню «ключ Gemini не подошёл», остальные пачки не шлём", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context, { status: 401 });
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page } = await openFakeYoutube(context);
+		await expect
+			.poll(() => translatorStatus(page))
+			.toBe("Перевод: ключ Gemini не подошёл");
+		expect(api.batch).toBe(1);
+	});
+});
+
+test("Gemini платный, «спрашивать», модель 2.5: вопрос с его именем, до ответа 0 запросов; «да» — кэш под этой моделью", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY, {
+			ask: true,
+			model: "gemini-2.5-flash-lite",
+		});
+		const { page, logs } = await openFakeYoutube(context);
+		const ask = page.locator("#words-ex-menu").getByTestId("confirm");
+		await expect(ask).toContainText(
+			"Перевести серию через Gemini 2.5 Flash-Lite? ≈ 1 тыс. токенов, < $0,01",
+		);
+		await page.waitForTimeout(500);
+		expect(api).toEqual({ prepare: 0, batch: 0 });
+		await page.locator("#words-ex-menu").getByTestId("confirm-yes").click();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(
+			await readDb(
+				context,
+				"translations",
+				"youtube:e2e:en.human:gemini:gemini-2.5-flash-lite:1",
+			),
+		).not.toBeNull();
+	});
+});
+
+test("Gemini, бесплатный тариф: без вопроса даже с «спрашивать»; usage с ценой 0; панель «Серия»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY, {
+			ask: true,
+			free: true,
+		});
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		await expect(
+			page.locator("#words-ex-menu").getByTestId("confirm"),
+		).toHaveCount(0);
+		await expect
+			.poll(async () => (await readUsage(context, "youtube:e2e")).length)
+			.toBe(api.prepare + api.batch);
+		const rows = await readUsage(context, "youtube:e2e");
+		for (const row of rows)
+			expect(row).toMatchObject({
+				provider: "gemini",
+				model: "gemini-3.5-flash-lite",
+				// Мысли модели — в выходе: 40 + 10.
+				tokensIn: 100,
+				tokensOut: 50,
+				costUsd: 0,
+			});
+
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Gemini 3.5 Flash-Lite (бесплатно): 5 из 5 — готово",
+		);
+		await expect(panel.getByTestId("episode-cost")).toHaveText(
+			"2 запроса: вход 200, выход 100 токенов, ≈ $0,0000",
+		);
+	});
+});
+
+test("Gemini: сеть пропала посреди перевода — запасные строки с подсказкой про Gemini", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await smallBatches(context);
+		const sent: string[][] = [];
+		await fakeGeminiApi(context, {
+			offlineAfter: 1,
+			onBatch: (ids) => sent.push(ids),
+		});
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 20_000 })
+			.toMatch(/из кэша 0, переведено [12], запасной [34],/);
+		const byCue = ((await readDb(context, "translations", GEMINI_TRANSLATION))
+			?.byCue ?? {}) as Record<string, CueRow>;
+		const spare = Object.keys(byCue).filter((k) => byCue[k]?.fallback);
+		expect(spare.length).toBe(5 - sent.flat().length);
+		await revealAt(page, Number(spare[0]));
+		await expect(page.getByTestId("fallback-tip")).toContainText(
+			"не было сети. Gemini переведёт заново при следующем открытии серии",
 		);
 	});
 });

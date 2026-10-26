@@ -266,9 +266,15 @@ async function prepared(
  * о платном переводе. `by` — облачный провайдер.
  */
 export type PackState =
-	| { kind: Exclude<PackKind, "downloading" | "ready" | "confirm"> }
+	| {
+			kind: Exclude<
+				PackKind,
+				"downloading" | "ready" | "confirm" | "needs-key" | "bad-key"
+			>;
+	  }
+	| { kind: "needs-key" | "bad-key"; vendor?: string }
 	| { kind: "downloading"; progress: number }
-	| { kind: "ready"; by?: string }
+	| { kind: "ready"; by?: string; name?: string }
 	| { kind: "confirm"; by: string; cost: CostEstimate };
 
 /**
@@ -278,7 +284,7 @@ export type PackState =
 export type TranslatorChoice =
 	| { kind: "loading" }
 	| { kind: "pack" }
-	| { kind: "needs-key" }
+	| { kind: "needs-key"; vendor?: string }
 	| { kind: "cloud"; translator: Translator; confirm?: boolean };
 
 export interface TranslationControl {
@@ -297,6 +303,9 @@ export interface TranslationControl {
 	 */
 	answer(yes: boolean): void;
 }
+
+// Чей ключ — только если провайдер его назвал.
+const vendorOf = (vendor: string | undefined) => (vendor ? { vendor } : {});
 
 // Ключ отвергнут (HTTP 401): дальше пачки не шлём, пока ключ не сменят.
 const isBadKey = (error: unknown) =>
@@ -418,15 +427,23 @@ export function createTranslation(deps: {
 			usingPack = true;
 			status.value = packState;
 		} else if (choice.kind === "needs-key")
-			status.value = { kind: "needs-key" };
-		else if (badKey) status.value = { kind: "bad-key" };
+			status.value = { kind: "needs-key", ...vendorOf(choice.vendor) };
+		else if (badKey)
+			status.value = {
+				kind: "bad-key",
+				...vendorOf(choice.translator.info.vendor),
+			};
 		else {
 			const cloud = choice.translator;
 			const by = cloud.info.label ?? cloud.info.provider;
 			const state = gateFor(cloud, choice.confirm ?? false);
 			if (state === "yes") {
 				next = cloud;
-				status.value = { kind: "ready", by };
+				status.value = {
+					kind: "ready",
+					by,
+					...(cloud.info.name && { name: cloud.info.name }),
+				};
 			} else if (state === "no") {
 				next = packTranslator;
 				usingPack = true;

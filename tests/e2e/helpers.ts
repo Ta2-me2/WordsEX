@@ -118,37 +118,33 @@ export const translatedLines = (page: Page) =>
 
 /**
  * Настройки в боковой панели (F12): провайдер и, если задан, ключ. Вопрос перед платным
- * переводом (этап 8) по умолчанию снимаем: тестам Claude он не нужен; `ask` — оставить.
+ * переводом (этап 8) по умолчанию снимаем: тестам облачных он не нужен; `ask` — оставить.
+ * У Gemini — модель и тариф (`free`).
  */
 export async function chooseProvider(
 	context: BrowserContext,
 	id: string,
-	provider: "chrome" | "anthropic",
+	provider: "chrome" | "anthropic" | "gemini",
 	key?: string,
-	{ ask = false } = {},
+	{
+		ask = false,
+		free,
+		model,
+	}: { ask?: boolean; free?: boolean; model?: string } = {},
 ) {
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 	await panel.getByRole("tab", { name: "Настройки" }).click();
 	await panel.getByTestId(`provider-${provider}`).check();
-	if (key) await panel.getByTestId("anthropic-key").fill(key);
+	if (key) await panel.getByTestId(`${provider}-key`).fill(key);
+	if (model) await panel.getByTestId("gemini-model").selectOption(model);
+	if (free !== undefined)
+		await panel.getByTestId("gemini-free").setChecked(free);
 	await panel.getByTestId("paid-confirm").setChecked(ask);
 	await panel.getByTestId("save").click();
 	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
 	await panel.close();
 }
-
-// Ответ Messages API: текст и причина остановки.
-const claudeMessage = (text: string, stop = "end_turn") => ({
-	id: "msg_e2e",
-	type: "message",
-	role: "assistant",
-	model: "claude-haiku-5-5",
-	content: [{ type: "text", text }],
-	stop_reason: stop,
-	stop_sequence: null,
-	usage: { input_tokens: 100, output_tokens: 50 },
-});
 
 const CORS = {
 	"access-control-allow-origin": "*",
@@ -157,63 +153,172 @@ const CORS = {
 };
 
 /** Как ведёт себя поддельный API. Объект читается на каждый запрос: тест может менять его на ходу. */
-export interface FakeClaudeOptions {
+export interface FakeCloudOptions {
 	/** Сколько первых ответов на пачки испортить. */
 	garbage?: number;
 	/** Ответить на всё ошибкой HTTP. */
 	status?: number;
-	/** Сколько первых запросов пачек получат 429 с `retry-after: 0`; `Infinity` — всегда. */
+	/** Сколько первых запросов пачек получат 429 с паузой 0; `Infinity` — всегда. */
 	rateLimit?: number;
 	/** После скольких пачек пропадает сеть (запросы пачек обрываются); подготовка проходит. */
 	offlineAfter?: number;
-	/** Модель отказывается отвечать на пачки (`stop_reason: refusal`). */
+	/** Модель отказывается отвечать на пачки. */
 	refuse?: boolean;
 	/** id фраз каждой пачки, дошедшей до API. */
 	onBatch?: (ids: string[]) => void;
 }
 
+/** Протокол облачного API: что достать из запроса и как ответить. */
+interface Wire {
+	url: string;
+	/** Подпись перевода: `claude: <фраза>`. */
+	prefix: string;
+	/** Системный промпт и текст запроса. */
+	read(body: unknown): { system: string; text: string };
+	/** Ответ модели: текст или отказ. */
+	reply(text: string, refusal: boolean): unknown;
+	/** Тело ошибки HTTP; у 429 — пауза 0. */
+	error(status: number): { headers: Record<string, string>; body: unknown };
+	/** Как живой Claude: иногда id с «#» из разметки. */
+	hashIds?: boolean;
+}
+
+const CLAUDE_WIRE: Wire = {
+	url: "https://api.anthropic.com/**",
+	prefix: "claude",
+	hashIds: true,
+	read(body) {
+		const b = body as {
+			system: string;
+			messages: { content: { text: string }[] }[];
+		};
+		return {
+			system: b.system,
+			text: b.messages[0]?.content.map((c) => c.text).join("\n") ?? "",
+		};
+	},
+	reply: (text, refusal) => ({
+		id: "msg_e2e",
+		type: "message",
+		role: "assistant",
+		model: "claude-haiku-5-5",
+		content: [{ type: "text", text }],
+		stop_reason: refusal ? "refusal" : "end_turn",
+		stop_sequence: null,
+		usage: { input_tokens: 100, output_tokens: 50 },
+	}),
+	error: (status): { headers: Record<string, string>; body: unknown } =>
+		status === 429
+			? {
+					headers: {
+						"retry-after": "0",
+						"access-control-expose-headers": "retry-after",
+					},
+					body: {
+						type: "error",
+						error: { type: "rate_limit_error", message: "rate limited" },
+					},
+				}
+			: {
+					headers: {},
+					body: {
+						type: "error",
+						error: {
+							type: "authentication_error",
+							message: "invalid x-api-key",
+						},
+					},
+				},
+};
+
+const GEMINI_WIRE: Wire = {
+	url: "https://generativelanguage.googleapis.com/**",
+	prefix: "gemini",
+	read(body) {
+		const b = body as {
+			systemInstruction?: { parts?: { text: string }[] };
+			contents: { parts: { text: string }[] }[];
+		};
+		return {
+			system: b.systemInstruction?.parts?.map((p) => p.text).join("") ?? "",
+			text: b.contents[0]?.parts.map((p) => p.text).join("\n") ?? "",
+		};
+	},
+	reply: (text, refusal) => ({
+		candidates: [
+			{
+				content: { role: "model", parts: refusal ? [] : [{ text }] },
+				finishReason: refusal ? "PROHIBITED_CONTENT" : "STOP",
+			},
+		],
+		usageMetadata: {
+			promptTokenCount: 100,
+			candidatesTokenCount: 40,
+			thoughtsTokenCount: 10,
+		},
+	}),
+	error: (status) => ({
+		headers: {},
+		body: {
+			error: {
+				code: status,
+				message: status === 429 ? "quota exceeded" : "API key not valid",
+				status: status === 429 ? "RESOURCE_EXHAUSTED" : "INVALID_ARGUMENT",
+				details:
+					status === 429
+						? [
+								{
+									"@type": "type.googleapis.com/google.rpc.RetryInfo",
+									retryDelay: "0s",
+								},
+							]
+						: [],
+			},
+		},
+	}),
+};
+
 /**
- * Поддельный API Anthropic: запросы фона перехватываются в контексте. Подготовка — глоссарий,
- * пачка — `claude: <фраза>` с идиомой из первых двух слов. Сбои — по `FakeClaudeOptions`.
+ * Поддельный облачный API: запросы фона перехватываются в контексте. Подготовка — глоссарий,
+ * пачка — `<провайдер>: <фраза>` с идиомой из первых двух слов. Сбои — по `FakeCloudOptions`.
  */
-export async function fakeClaudeApi(
+async function fakeCloudApi(
 	context: BrowserContext,
-	options: FakeClaudeOptions = {},
+	wire: Wire,
+	options: FakeCloudOptions,
 ) {
 	let limited = 0;
 	let answered = 0;
 	const seen = { prepare: 0, batch: 0 };
-	await context.route("https://api.anthropic.com/**", (route) => {
+	const fail = (status: number) => {
+		const { headers, body } = wire.error(status);
+		return {
+			status,
+			headers: { ...CORS, ...headers },
+			contentType: "application/json",
+			body: JSON.stringify(body),
+		};
+	};
+	const ok = (text: string, refusal = false) => ({
+		headers: CORS,
+		contentType: "application/json",
+		body: JSON.stringify(wire.reply(text, refusal)),
+	});
+	await context.route(wire.url, (route) => {
 		const request = route.request();
 		if (request.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: CORS });
-		const body = request.postDataJSON() as {
-			system: string;
-			messages: { content: { text: string }[] }[];
-		};
-		const prepare = body.system.startsWith("You prepare");
+		const { system, text: all } = wire.read(request.postDataJSON());
+		const prepare = system.startsWith("You prepare");
 		seen[prepare ? "prepare" : "batch"]++;
 		// Фразы для перевода — после «Translate:», до контекста после.
-		const all = body.messages[0]?.content.map((c) => c.text).join("\n") ?? "";
 		const part =
 			all.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? "";
 		const blocks = part.split(/^#/m).filter(Boolean);
 		if (!prepare) {
 			if (limited < (options.rateLimit ?? 0)) {
 				limited++;
-				return route.fulfill({
-					status: 429,
-					headers: {
-						...CORS,
-						"retry-after": "0",
-						"access-control-expose-headers": "retry-after",
-					},
-					contentType: "application/json",
-					body: JSON.stringify({
-						type: "error",
-						error: { type: "rate_limit_error", message: "rate limited" },
-					}),
-				});
+				return route.fulfill(fail(429));
 			}
 			if (
 				options.offlineAfter !== undefined &&
@@ -222,23 +327,9 @@ export async function fakeClaudeApi(
 				return route.abort("internetdisconnected");
 			answered++;
 			options.onBatch?.(blocks.map((b) => b.split("\n")[0] ?? ""));
-			if (options.refuse)
-				return route.fulfill({
-					headers: CORS,
-					contentType: "application/json",
-					body: JSON.stringify(claudeMessage("", "refusal")),
-				});
+			if (options.refuse) return route.fulfill(ok("", true));
 		}
-		if (options.status)
-			return route.fulfill({
-				status: options.status,
-				headers: CORS,
-				contentType: "application/json",
-				body: JSON.stringify({
-					type: "error",
-					error: { type: "authentication_error", message: "invalid x-api-key" },
-				}),
-			});
+		if (options.status) return route.fulfill(fail(options.status));
 		let text: string;
 		if (prepare)
 			text = JSON.stringify({
@@ -252,9 +343,8 @@ export async function fakeClaudeApi(
 				const [id = "", ...lines] = block.trimEnd().split("\n");
 				const line = lines.join("\n");
 				return {
-					// Как живой Claude: иногда id с «#» из разметки.
-					id: Number(id) % 2 ? `#${id}` : id,
-					ru: `claude: ${line}`,
+					id: wire.hashIds && Number(id) % 2 ? `#${id}` : id,
+					ru: `${wire.prefix}: ${line}`,
 					// Идиома — первые два слова реплики: номера слов найдёт расширение.
 					idioms: [
 						{
@@ -266,14 +356,22 @@ export async function fakeClaudeApi(
 			});
 			text = JSON.stringify({ items });
 		}
-		return route.fulfill({
-			headers: CORS,
-			contentType: "application/json",
-			body: JSON.stringify(claudeMessage(text)),
-		});
+		return route.fulfill(ok(text));
 	});
 	return seen;
 }
+
+/** Поддельный API Anthropic (этап 7b). */
+export const fakeClaudeApi = (
+	context: BrowserContext,
+	options: FakeCloudOptions = {},
+) => fakeCloudApi(context, CLAUDE_WIRE, options);
+
+/** Поддельный API Gemini (этап 10b): тот же разбор и те же сбои, свой формат. */
+export const fakeGeminiApi = (
+	context: BrowserContext,
+	options: FakeCloudOptions = {},
+) => fakeCloudApi(context, GEMINI_WIRE, options);
 
 /** Строки `usage` серии (этап 8): читаем в service worker, где живёт БД. */
 export async function readUsage(

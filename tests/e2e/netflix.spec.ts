@@ -2,8 +2,9 @@ import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
 	chooseProvider,
-	type FakeClaudeOptions,
+	type FakeCloudOptions,
 	fakeClaudeApi,
+	fakeGeminiApi,
 	fixture,
 	isOn,
 	readDb,
@@ -592,6 +593,25 @@ test("Netflix: Claude переводит серию, ↑ показывает е
 	});
 });
 
+// Этап 10b: Gemini переводит серию Netflix так же, через фон.
+test("Netflix: Gemini переводит серию, ↑ показывает его перевод", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", "AIza-e2e-0000");
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод netflix:1001:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("gemini: Second line.");
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
 // Этап 9: сеть пропала посреди перевода серии — серия переведена, запасные строки помечены.
 test("Netflix: сеть пропала посреди перевода — серия переведена до конца, подпись «нет сети»; сеть вернулась — переводятся только они", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
@@ -600,7 +620,7 @@ test("Netflix: сеть пропала посреди перевода — се�
 			localStorage.setItem("words-ex:fake-batch-size", "2"),
 		);
 		const sent: string[][] = [];
-		const options: FakeClaudeOptions = {
+		const options: FakeCloudOptions = {
 			offlineAfter: 1,
 			onBatch: (ids) => sent.push(ids),
 		};

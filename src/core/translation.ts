@@ -9,6 +9,10 @@ export interface TranslatorInfo {
 	kind: "local" | "cloud";
 	/** Имя для меню; в ключ кэша не входит. */
 	label?: string;
+	/** Короткое имя для подсказок: «Claude переведёт заново». */
+	name?: string;
+	/** Чей ключ нужен: «нужен ключ Anthropic». */
+	vendor?: string;
 	/** Сколько пачек переводить одновременно (F14 «лимиты»); по умолчанию 1. */
 	parallel?: number;
 	/** Цена за 1M токенов (F14); есть только у платных. */
@@ -233,17 +237,19 @@ export interface TranslationView {
 }
 
 /**
- * Подсказка у значка запасного перевода: кто перевёл, почему не Claude и что будет дальше —
- * чтобы не казалось, что за этот перевод заплачено (решения 26.10.2026).
+ * Подсказка у значка запасного перевода: кто перевёл, почему не облачный и что будет дальше —
+ * чтобы не казалось, что за этот перевод заплачено (решения 26.10.2026). `cloud` — короткое имя.
  */
-export function fallbackLabel(reason: FallbackReason): string {
+export function fallbackLabel(
+	reason: FallbackReason,
+	cloud = "облачный переводчик",
+): string {
+	const again = `${cloud} переведёт заново при следующем открытии серии`;
 	const why = {
-		network:
-			"не было сети. Claude переведёт заново при следующем открытии серии",
-		limit:
-			"Claude упёрся в лимит запросов. Claude переведёт заново при следующем открытии серии",
-		refusal: "Claude отказался переводить эту фразу",
-		invalid: "Claude ответил с ошибкой на эту фразу",
+		network: `не было сети. ${again}`,
+		limit: `${cloud} упёрся в лимит запросов. ${again}`,
+		refusal: `${cloud} отказался переводить эту фразу`,
+		invalid: `${cloud} ответил с ошибкой на эту фразу`,
 	}[reason];
 	return `Бесплатный перевод Chrome: ${why}.`;
 }
@@ -260,28 +266,34 @@ export function translationView(input: {
 	ru: string | undefined;
 	pack: PackKind;
 	fallback?: FallbackReason;
+	/** Чей ключ нужен или не подошёл. */
+	vendor?: string;
+	/** Короткое имя облачного переводчика — для подсказки запасного перевода. */
+	cloud?: string;
 }): TranslationView | null {
 	const { mode, display, reveal, ru, pack, fallback } = input;
 	if (!ru) {
 		if (!reveal) return null;
-		return { text: noteFor(pack), look: "note" };
+		return { text: noteFor(pack, input.vendor), look: "note" };
 	}
-	const source = fallback ? { source: fallbackLabel(fallback) } : {};
+	const source = fallback
+		? { source: fallbackLabel(fallback, input.cloud) }
+		: {};
 	if (reveal) return { text: ru, look: "open", ...source };
 	if (mode === "hear" || display === "hidden") return null;
 	return { text: ru, look: display, ...source };
 }
 
-function noteFor(pack: PackKind): string {
+function noteFor(pack: PackKind, vendor = "провайдера"): string {
 	switch (pack) {
 		case "unavailable":
 			return "перевод недоступен в этом браузере";
 		case "needs-download":
 			return "нажмите кнопку Words EX, чтобы скачать перевод";
 		case "needs-key":
-			return "нужен ключ Anthropic в настройках Words EX";
+			return `нужен ключ ${vendor} в настройках Words EX`;
 		case "bad-key":
-			return "ключ Anthropic не подошёл — проверьте его в настройках Words EX";
+			return `ключ ${vendor} не подошёл — проверьте его в настройках Words EX`;
 		case "confirm":
 			return "ответьте на вопрос Words EX о переводе";
 		default:
