@@ -77,7 +77,9 @@ describe("translateWithSplit", () => {
 		expect(calls.map((c) => c.ids.length)).toEqual([
 			20, 20, 10, 10, 5, 5, 5, 10,
 		]);
-		expect(result.failed).toEqual(["0", "1", "2", "3", "4"]);
+		expect(result.failed).toEqual(
+			["0", "1", "2", "3", "4"].map((id) => ({ id, reason: "invalid" })),
+		);
 		expect(result.items).toHaveLength(15);
 	});
 
@@ -103,6 +105,25 @@ describe("translateWithSplit", () => {
 			before: ["10", "11", "12", "13", "14"],
 			after: ["20", "21", "22", "23", "24"],
 		});
+	});
+
+	it("отказ модели — причина refusal, по последнему ответу на фразы", async () => {
+		const ask = async () =>
+			({ ok: false, reason: "отказ", refusal: true }) as const;
+		const result = await translateWithSplit(cuesOf(0, 4), noContext, ask);
+		expect(result.failed).toEqual(
+			["0", "1", "2", "3"].map((id) => ({ id, reason: "refusal" })),
+		);
+	});
+
+	it("сначала отказ, потом мусор — причина invalid", async () => {
+		let n = 0;
+		const ask = async () =>
+			n++ === 0
+				? ({ ok: false, reason: "отказ", refusal: true } as const)
+				: ({ ok: false, reason: "мусор" } as const);
+		const result = await translateWithSplit(cuesOf(0, 2), noContext, ask);
+		expect(result.failed.map((f) => f.reason)).toEqual(["invalid", "invalid"]);
 	});
 
 	it("ошибка сети не делит пачку, а уходит выше", async () => {

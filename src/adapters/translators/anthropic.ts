@@ -12,6 +12,7 @@ import {
 } from "../../core/llm/prompt";
 import { translateWithSplit } from "../../core/llm/split";
 import type { Translator } from "../../core/ports";
+import { failureOf, providerError, retryAfterOf } from "../../core/retry";
 import type { TranslatorInfo } from "../../core/translation";
 
 /** Claude Haiku 5.5 (F14, SPEC §6). Версия растёт с любой правкой промпта, схемы или поиска слов идиом. */
@@ -28,6 +29,22 @@ export const CLAUDE_INFO: TranslatorInfo = {
 };
 
 const MAX_TOKENS = 16000;
+
+/**
+ * Ошибка SDK → поля сбоя для ядра. С кодом — HTTP-ответ, `Retry-After` из его заголовков.
+ * Без кода (и без отмены) SDK бросает только `APIConnectionError`: связь оборвалась.
+ */
+function asFailure(error: unknown): Error {
+	const { status } = failureOf(error);
+	const message = error instanceof Error ? error.message : String(error);
+	if (status === undefined) return providerError(message, { network: true });
+	const headers = (error as { headers?: { get(name: string): string | null } })
+		.headers;
+	const retryAfterMs = retryAfterOf(
+		typeof headers?.get === "function" ? headers : undefined,
+	);
+	return providerError(message, { status, retryAfterMs });
+}
 
 /** Что берём у SDK: в фоне — настоящий клиент, в тестах — подделка. */
 export interface MessagesClient {
@@ -61,24 +78,34 @@ export function createClaudeTranslator(
 		meta: UsageMeta,
 		signal?: AbortSignal,
 	): Promise<Parsed<T>> => {
-		const message = await client.messages.create(
-			{
-				model: CLAUDE_INFO.model,
-				max_tokens: MAX_TOKENS,
-				// Thinking у Haiku 5.5 адаптивный по умолчанию; `low` — меньше думать на простой задаче.
-				output_config: {
-					effort: "low",
-					format: { type: "json_schema", schema: request.schema },
+		let message: Anthropic.Message;
+		try {
+			message = await client.messages.create(
+				{
+					model: CLAUDE_INFO.model,
+					max_tokens: MAX_TOKENS,
+					// Thinking у Haiku 5.5 адаптивный по умолчанию; `low` — меньше думать на простой задаче.
+					output_config: {
+						effort: "low",
+						format: { type: "json_schema", schema: request.schema },
+					},
+					system: request.system,
+					messages: [{ role: "user", content: request.content }],
 				},
-				system: request.system,
-				messages: [{ role: "user", content: request.content }],
-			},
-			{ signal },
-		);
+				{ signal },
+			);
+		} catch (error) {
+			if (signal?.aborted) throw error;
+			throw asFailure(error);
+		}
 		onUsage?.(message.usage, meta);
 		// Отказ модели и обрыв по длине — тот же невалидный ответ: повтор, потом деление.
 		if (message.stop_reason !== "end_turn")
-			return { ok: false, reason: `stop_reason ${message.stop_reason}` };
+			return {
+				ok: false,
+				reason: `stop_reason ${message.stop_reason}`,
+				...(message.stop_reason === "refusal" && { refusal: true as const }),
+			};
 		const text = message.content
 			.flatMap((block) => (block.type === "text" ? [block.text] : []))
 			.join("");
@@ -126,9 +153,9 @@ export function createClaudeTranslator(
 			);
 			if (failed.length)
 				console.warn(
-					`[Words EX] Claude не перевёл фразы: ${failed.join(", ")}`,
+					`[Words EX] Claude не перевёл фразы: ${failed.map((f) => `${f.id} (${f.reason})`).join(", ")}`,
 				);
-			return items;
+			return { items, failed };
 		},
 	};
 }

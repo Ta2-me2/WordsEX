@@ -35,7 +35,7 @@ export function createFakePack(): TranslatorPack {
 				}
 				out.push({ id: cue.id, ru: lines.join("\n") });
 			}
-			return out;
+			return { items: out };
 		},
 	};
 	return {

@@ -1,8 +1,13 @@
 import type { Cue } from "../../core/cues";
 import type { Translator } from "../../core/ports";
+import {
+	failureOf,
+	type ProviderFailure,
+	providerError,
+} from "../../core/retry";
 import type {
 	BatchContext,
-	BatchItem,
+	BatchOutcome,
 	Prep,
 	TranslatorInfo,
 } from "../../core/translation";
@@ -18,10 +23,10 @@ type Request =
 	| { id: number; op: "cancel" }
 	| { id: number; op: "ping" };
 
-// `status` — HTTP-код ошибки API: по 401 вкладка понимает, что ключ не подошёл.
+// Поля сбоя (код, `Retry-After`, обрыв связи): по ним вкладка решает — ключ, повтор или запасной.
 type Response =
 	| { id: number; ok: true; value: unknown }
-	| { id: number; ok: false; error: string; status?: number };
+	| ({ id: number; ok: false; error: string } & ProviderFailure);
 
 /** То, что берём у `runtime.Port`: в тестах — пара поддельных портов. */
 export interface PortLike {
@@ -77,16 +82,11 @@ export function serveLlmPort(
 					id: req.id,
 					ok: false,
 					error: String(error),
-					status: statusOf(error),
+					...failureOf(error),
 				}),
 		);
 	});
 }
-
-const statusOf = (error: unknown) => {
-	const status = (error as { status?: unknown } | null)?.status;
-	return typeof status === "number" ? status : undefined;
-};
 
 // Пока ждём ответа, напоминаем фону о себе: сообщение продлевает жизнь service worker.
 const PING_MS = 20_000;
@@ -120,16 +120,14 @@ export function createCloudTranslator(
 			pending.delete(res.id);
 			settle();
 			if (res.ok) waiting.resolve(res.value);
-			else
-				waiting.reject(
-					Object.assign(new Error(res.error), { status: res.status }),
-				);
+			else waiting.reject(providerError(res.error, failureOf(res)));
 		});
-		// Фон перезапустился или выгрузился: ждущие падают, следующий запрос откроет новый порт.
+		// Фон перезапустился или выгрузился: ждущие падают как при обрыве связи — повтор откроет
+		// новый порт.
 		p.onDisconnect.addListener(() => {
 			if (port === p) port = null;
 			for (const waiting of pending.values())
-				waiting.reject(new Error("фон отключился"));
+				waiting.reject(providerError("фон отключился", { network: true }));
 			pending.clear();
 			settle();
 		});
@@ -178,6 +176,6 @@ export function createCloudTranslator(
 			(await call(
 				{ id: nextId++, op: "batch", cues: [...cues], context },
 				signal,
-			)) as BatchItem[],
+			)) as BatchOutcome,
 	};
 }

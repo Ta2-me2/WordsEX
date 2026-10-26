@@ -52,7 +52,7 @@ function wrap(native: NativeTranslator): Translator {
 					lines.push(await native.translate(line, { signal }));
 				out.push({ id: cue.id, ru: lines.join("\n") });
 			}
-			return out;
+			return { items: out };
 		},
 	};
 }

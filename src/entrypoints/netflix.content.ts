@@ -53,6 +53,7 @@ export default defineContentScript({
 			store: db,
 			choice: loadTranslatorChoice(),
 			position: () => player.currentMs(),
+			retry: { online: () => navigator.onLine },
 		});
 		const display = loadDisplay(extensionSettings());
 		const overlay = mountOverlay(container, {

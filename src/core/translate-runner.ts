@@ -6,11 +6,14 @@ import {
 } from "@preact/signals";
 import type { Cue } from "./cues";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
+import { classify, type RetryOptions, withRetry } from "./retry";
 import {
+	type BatchOutcome,
 	batchesOf,
 	type CostEstimate,
 	type CueTranslation,
 	estimateCost,
+	type FallbackReason,
 	headOf,
 	missingCues,
 	neighborsOf,
@@ -24,13 +27,22 @@ import {
 export interface TranslateResult {
 	cached: number;
 	translated: number;
+	/** Переведено запасным провайдером (F4 «Отказ, лимит или ошибка»). */
+	fallback: number;
 	failed: number;
 }
+
+/** Повторы запросов: есть ли сеть и чем ждать (в тестах — подделка). */
+type RetryDeps = Pick<RetryOptions, "online" | "sleep">;
 
 /**
  * Перевод дорожки (F4): сначала всё из кэша, потом недостающее пачками — от текущего момента
  * вперёд, потом назад, по `info.parallel` пачек сразу. Каждая пачка сразу пишется в кэш,
  * поэтому прерванный перевод продолжится с места.
+ *
+ * Лимит и сбой сети — повторы с паузой (`withRetry`), потом запасной переводчик; отказ модели
+ * и невалидный ответ — сразу запасной. Строки запасного помечены причиной; «лимит/сеть» при
+ * следующем открытии переводятся заново (`missingCues`).
  */
 export async function translateTrack(deps: {
 	translator: Translator;
@@ -45,11 +57,27 @@ export async function translateTrack(deps: {
 	onError?: (error: unknown) => void;
 	/** Где сейчас видео, мс: с этого места очередь (F4). Без него — по порядку. */
 	position?: () => number;
+	/** Запасной переводчик (Chrome), если готов: на него уходят строки, которые не перевёл основной. */
+	fallback?: () => Translator | null;
+	retry?: RetryDeps;
 	batchSize?: number;
 }): Promise<TranslateResult> {
 	const { translator, store, cues, signal } = deps;
 	const head = headOf(deps.trackKey, translator.info);
-	const result: TranslateResult = { cached: 0, translated: 0, failed: 0 };
+	const result: TranslateResult = {
+		cached: 0,
+		translated: 0,
+		fallback: 0,
+		failed: 0,
+	};
+	// Основной уже подводил лимитом или сетью: дальше пробуем его один раз, без пауз.
+	// Так выключенная сеть не стоит паузы на каждой пачке, а вернувшаяся — подхватывается.
+	let degraded = false;
+	const retryOptions = (): RetryOptions => ({
+		...deps.retry,
+		signal,
+		quick: degraded,
+	});
 	let record: TranslationRecord | null = null;
 	try {
 		record = await store.getTranslation(head.key);
@@ -76,52 +104,94 @@ export async function translateTrack(deps: {
 			? [{ startMs: first.startMs, endMs: last.endMs, todo }]
 			: [];
 	});
-	const prep = pending.length
-		? await prepared(
-				translator,
-				store,
-				head,
-				record,
-				cues,
-				signal,
-				deps.videoKey,
-			)
-		: undefined;
+	let prep: Prep | undefined;
+	if (pending.length) {
+		const prepTry = await prepared(
+			translator,
+			store,
+			head,
+			record,
+			cues,
+			retryOptions(),
+			deps.videoKey,
+		);
+		prep = prepTry.prep;
+		if (prepTry.degraded) degraded = true;
+	}
 
 	const translateOne = async (batch: readonly Cue[]) => {
 		const first = batch[0];
 		const last = batch.at(-1);
 		if (!first || !last) return;
+		let outcome: BatchOutcome | null = null;
+		// Фразы без перевода основного и почему.
+		const failed = new Map<string, FallbackReason>();
 		try {
-			const out = await translator.translateBatch(batch, signal, {
-				...neighborsOf(cues, batch),
-				prep,
-				videoKey: deps.videoKey,
-			});
-			if (signal.aborted) return;
-			const ids = new Set(batch.map((cue) => cue.id));
-			const byCue: Record<string, CueTranslation> = {};
-			for (const { id, ru, idioms } of out)
-				if (ids.has(id) && ru.trim()) byCue[id] = { ru, idioms: idioms ?? [] };
-			const done = Object.keys(byCue).length;
-			result.translated += done;
-			result.failed += batch.length - done;
-			deps.onCues(byCue);
-			await store
-				.putTranslated(head, byCue, {
-					range: [first.id, last.id],
-					status: "done",
-				})
-				.catch((error: unknown) =>
-					console.warn("[Words EX] перевод не сохранился", error),
-				);
+			outcome = await withRetry(
+				() =>
+					translator.translateBatch(batch, signal, {
+						...neighborsOf(cues, batch),
+						prep,
+						videoKey: deps.videoKey,
+					}),
+				retryOptions(),
+			);
 		} catch (error) {
 			if (signal.aborted) return;
-			// Отказы и повторы — этап 9. Пока пропускаем пачку и идём дальше.
+			const trouble = classify(error);
 			console.warn("[Words EX] пачка не переведена", error);
-			result.failed += batch.length;
 			deps.onError?.(error);
+			// Ключ отвергнут — не прячем это запасным переводом: вкладка покажет «ключ не подошёл».
+			if (trouble === "bad-key") {
+				result.failed += batch.length;
+				return;
+			}
+			if (trouble === "limit" || trouble === "network") degraded = true;
+			for (const cue of batch) failed.set(cue.id, trouble);
 		}
+		if (signal.aborted) return;
+		const ids = new Set(batch.map((cue) => cue.id));
+		const byCue: Record<string, CueTranslation> = {};
+		if (outcome) {
+			for (const { id, ru, idioms } of outcome.items)
+				if (ids.has(id) && ru.trim()) byCue[id] = { ru, idioms: idioms ?? [] };
+			for (const { id, reason } of outcome.failed ?? [])
+				if (ids.has(id) && !byCue[id]) failed.set(id, reason);
+			// Ни перевода, ни причины — ответ не про эту фразу.
+			for (const id of ids)
+				if (!byCue[id] && !failed.has(id)) failed.set(id, "invalid");
+		}
+		result.translated += Object.keys(byCue).length;
+		const spare = deps.fallback?.();
+		if (failed.size && spare) {
+			const rest = batch.filter((cue) => failed.has(cue.id));
+			try {
+				const out = await spare.translateBatch(rest, signal);
+				if (signal.aborted) return;
+				for (const { id, ru } of out.items) {
+					const reason = failed.get(id);
+					if (reason && ru.trim()) {
+						byCue[id] = { ru, idioms: [], fallback: reason };
+						failed.delete(id);
+						result.fallback++;
+					}
+				}
+			} catch (error) {
+				if (signal.aborted) return;
+				console.warn("[Words EX] запасной перевод не удался", error);
+			}
+		}
+		result.failed += failed.size;
+		if (!outcome && !Object.keys(byCue).length) return;
+		deps.onCues(byCue);
+		await store
+			.putTranslated(head, byCue, {
+				range: [first.id, last.id],
+				status: "done",
+			})
+			.catch((error: unknown) =>
+				console.warn("[Words EX] перевод не сохранился", error),
+			);
 	};
 
 	// Очередь перестраивается сама: каждая следующая пачка выбирается от текущего момента.
@@ -139,8 +209,9 @@ export async function translateTrack(deps: {
 }
 
 /**
- * Подготовка дорожки (F4, шаг 1): из кэша или одним запросом. Не вышло — переводим без неё
- * и в кэш ничего не пишем: при следующем открытии попробуем снова.
+ * Подготовка дорожки (F4, шаг 1): из кэша или одним запросом с повторами. Не вышло — переводим
+ * без неё и в кэш ничего не пишем: при следующем открытии попробуем снова. `degraded` —
+ * не вышло из-за лимита или сети: пачкам не ждать.
  */
 async function prepared(
 	translator: Translator,
@@ -148,29 +219,37 @@ async function prepared(
 	head: TranslationHead,
 	record: TranslationRecord | null,
 	cues: readonly Cue[],
-	signal: AbortSignal,
+	retry: RetryOptions,
 	videoKey: string | undefined,
-): Promise<Prep | undefined> {
-	if (!translator.prepare) return undefined;
+): Promise<{ prep?: Prep; degraded?: boolean }> {
+	const { prepare } = translator;
+	const signal = retry.signal;
+	if (!prepare) return {};
 	if (record?.synopsis !== undefined)
 		return {
-			glossary: record.glossary ?? [],
-			characters: record.characters ?? [],
-			synopsis: record.synopsis,
+			prep: {
+				glossary: record.glossary ?? [],
+				characters: record.characters ?? [],
+				synopsis: record.synopsis,
+			},
 		};
 	try {
-		const prep = await translator.prepare(cues, signal, { videoKey });
-		if (signal.aborted) return undefined;
+		const prep = await withRetry(
+			() => prepare.call(translator, cues, signal, { videoKey }),
+			retry,
+		);
+		if (signal?.aborted) return {};
 		await store
 			.putPrepared(head, prep)
 			.catch((error: unknown) =>
 				console.warn("[Words EX] подготовка не сохранилась", error),
 			);
-		return prep;
+		return { prep };
 	} catch (error) {
-		if (!signal.aborted)
-			console.warn("[Words EX] подготовка не удалась", error);
-		return undefined;
+		if (signal?.aborted) return {};
+		console.warn("[Words EX] подготовка не удалась", error);
+		const trouble = classify(error);
+		return { degraded: trouble === "limit" || trouble === "network" };
 	}
 }
 
@@ -229,6 +308,8 @@ export function createTranslation(deps: {
 	choice?: ReadonlySignal<TranslatorChoice>;
 	/** Где сейчас видео, мс: с этого места очередь пачек. */
 	position?: () => number;
+	/** Есть ли сеть и чем ждать между повторами: в контент-скрипте — `navigator.onLine`. */
+	retry?: RetryDeps;
 }): TranslationControl {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
@@ -271,6 +352,9 @@ export function createTranslation(deps: {
 			cues: wanted.cues,
 			signal: current.abort.signal,
 			position: deps.position,
+			retry: deps.retry,
+			// Запасной — Chrome, если пакет готов; берём на каждой пачке: пакет могли докачать.
+			fallback: usingPack ? undefined : () => packTranslator,
 			onCues: (byCue) => {
 				const next = new Map(translations.peek());
 				for (const [id, t] of Object.entries(byCue)) next.set(id, t);
@@ -281,12 +365,13 @@ export function createTranslation(deps: {
 				badKey = true;
 				refresh();
 			},
-		}).then(({ cached, translated, failed }) => {
+		}).then(({ cached, translated, fallback, failed }) => {
 			if (job !== current) return;
 			job = null;
 			const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
 			console.info(
 				`[Words EX] перевод ${current.trackKey}: из кэша ${cached}, переведено ${translated}` +
+					(fallback ? `, запасной ${fallback}` : "") +
 					(failed ? `, не переведено ${failed}` : "") +
 					`, за ${seconds} с`,
 			);
@@ -357,8 +442,11 @@ export function createTranslation(deps: {
 		refresh();
 	};
 
+	// Пакет Chrome качается по клику, когда переводит Chrome, и когда переводит облачный —
+	// для запасного перевода (решение 26.10.2026). Без ключа и до ответа о цене — не качаем.
 	const gesture = () => {
-		if (!usingPack || packState.kind !== "needs-download" || installing) return;
+		if (!usingPack && !translator) return;
+		if (packState.kind !== "needs-download" || installing) return;
 		installing = true;
 		setPack({ kind: "downloading", progress: 0 });
 		pack

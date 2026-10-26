@@ -7,16 +7,19 @@ import type {
 	Translator,
 	TranslatorPack,
 } from "../../src/core/ports";
+import { providerError } from "../../src/core/retry";
 import {
 	createTranslation,
 	type TranslatorChoice,
 	translateTrack,
 } from "../../src/core/translate-runner";
-import type {
-	BatchContext,
-	CueTranslation,
-	Prep,
-	TranslationRecord,
+import {
+	type BatchContext,
+	type BatchOutcome,
+	type CueTranslation,
+	headOf,
+	type Prep,
+	type TranslationRecord,
 } from "../../src/core/translation";
 
 const INFO = {
@@ -43,7 +46,7 @@ function fakeTranslator(fail?: (batch: readonly Cue[]) => boolean) {
 		translateBatch: async (cues) => {
 			calls.push(cues.map((c) => c.id));
 			if (fail?.(cues)) throw new Error("отказ");
-			return cues.map((c) => ({ id: c.id, ru: `ru ${c.text}` }));
+			return { items: cues.map((c) => ({ id: c.id, ru: `ru ${c.text}` })) };
 		},
 	};
 	return { translator, calls };
@@ -100,7 +103,12 @@ describe("translateTrack", () => {
 		const { translator, calls } = fakeTranslator();
 		const { store, rows } = memoryStore();
 		const { done, seen } = run(translator, store, cuesOf(120));
-		expect(await done).toEqual({ cached: 0, translated: 120, failed: 0 });
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 120,
+			fallback: 0,
+			failed: 0,
+		});
 		expect(calls.map((c) => c.length)).toEqual([50, 50, 20]);
 		expect(Object.keys(seen)).toHaveLength(120);
 		expect(seen["7"]).toEqual({ ru: "ru line 7", idioms: [] });
@@ -118,7 +126,12 @@ describe("translateTrack", () => {
 		await run(fakeTranslator().translator, store, cuesOf(60)).done;
 		const again = fakeTranslator();
 		const { done, seen } = run(again.translator, store, cuesOf(60));
-		expect(await done).toEqual({ cached: 60, translated: 0, failed: 0 });
+		expect(await done).toEqual({
+			cached: 60,
+			translated: 0,
+			fallback: 0,
+			failed: 0,
+		});
 		expect(again.calls).toHaveLength(0);
 		expect(Object.keys(seen)).toHaveLength(60);
 	});
@@ -138,7 +151,12 @@ describe("translateTrack", () => {
 		);
 		const { translator, calls } = fakeTranslator();
 		const { done, seen } = run(translator, store, cuesOf(4));
-		expect(await done).toEqual({ cached: 2, translated: 2, failed: 0 });
+		expect(await done).toEqual({
+			cached: 2,
+			translated: 2,
+			fallback: 0,
+			failed: 0,
+		});
 		expect(calls).toEqual([["1", "3"]]);
 		expect(seen["0"]?.ru).toBe("старое");
 	});
@@ -150,7 +168,7 @@ describe("translateTrack", () => {
 			info: INFO,
 			translateBatch: async (cues) => {
 				if (cues[0]?.id === "50") abort.abort();
-				return cues.map((c) => ({ id: c.id, ru: "ru" }));
+				return { items: cues.map((c) => ({ id: c.id, ru: "ru" })) };
 			},
 		};
 		const { done, seen } = run(translator, store, cuesOf(150), abort.signal);
@@ -163,7 +181,12 @@ describe("translateTrack", () => {
 		const { translator, calls } = fakeTranslator((b) => b[0]?.id === "0");
 		const { store, rows } = memoryStore();
 		const { done } = run(translator, store, cuesOf(70));
-		expect(await done).toEqual({ cached: 0, translated: 20, failed: 50 });
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 20,
+			fallback: 0,
+			failed: 50,
+		});
 		expect(calls).toHaveLength(2);
 		expect(rows.get(KEY)?.batches).toEqual([
 			{ range: ["50", "69"], status: "done" },
@@ -173,16 +196,19 @@ describe("translateTrack", () => {
 	it("пустой ответ и чужие id не считаются переводом", async () => {
 		const translator: Translator = {
 			info: INFO,
-			translateBatch: async () => [
-				{ id: "0", ru: "  " },
-				{ id: "1", ru: "да" },
-				{ id: "99", ru: "чужое" },
-			],
+			translateBatch: async () => ({
+				items: [
+					{ id: "0", ru: "  " },
+					{ id: "1", ru: "да" },
+					{ id: "99", ru: "чужое" },
+				],
+			}),
 		};
 		const { store, rows } = memoryStore();
 		expect(await run(translator, store, cuesOf(2)).done).toEqual({
 			cached: 0,
 			translated: 1,
+			fallback: 0,
 			failed: 1,
 		});
 		expect(Object.keys(rows.get(KEY)?.byCue ?? {})).toEqual(["1"]);
@@ -219,11 +245,13 @@ function llmTranslator(prepare: () => Promise<Prep> = async () => PREP) {
 		},
 		translateBatch: async (cues, _signal, context) => {
 			contexts.push(context);
-			return cues.map((c) => ({
-				id: c.id,
-				ru: `ru ${c.text}`,
-				idioms: [{ tokens: [0], expr: "line", meaning: "строка" }],
-			}));
+			return {
+				items: cues.map((c) => ({
+					id: c.id,
+					ru: `ru ${c.text}`,
+					idioms: [{ tokens: [0], expr: "line", meaning: "строка" }],
+				})),
+			};
 		},
 	};
 	return { translator, prepares, contexts };
@@ -449,7 +477,7 @@ function cloudTranslator(fail?: Error) {
 		translateBatch: async (cues) => {
 			calls.push(cues.map((c) => c.id));
 			if (fail) throw fail;
-			return cues.map((c) => ({ id: c.id, ru: `claude ${c.text}` }));
+			return { items: cues.map((c) => ({ id: c.id, ru: `claude ${c.text}` })) };
 		},
 	};
 	return { translator, calls };
@@ -568,8 +596,8 @@ describe("createTranslation: переводчик из настроек", () => 
 		expect(good.calls).toHaveLength(3);
 	});
 
-	it("другая ошибка пачки ключ не винит", async () => {
-		const { pack } = fakePack("available");
+	it("другая ошибка пачки ключ не винит: повторы, потом запасной Chrome", async () => {
+		const { pack, calls } = fakePack("available");
 		const flaky = cloudTranslator(
 			Object.assign(new Error("500"), { status: 500 }),
 		);
@@ -577,11 +605,23 @@ describe("createTranslation: переводчик из настроек", () => 
 			kind: "cloud",
 			translator: flaky.translator,
 		});
-		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		const t = createTranslation({
+			pack,
+			store: memoryStore().store,
+			choice,
+			retry: { sleep: async () => {} },
+		});
 		t.setTrack({ trackKey: TRACK, cues: cuesOf(60) });
-		await flush();
+		await vi.waitFor(() => expect(t.translations.value.size).toBe(60));
 		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
-		expect(flaky.calls).toHaveLength(2);
+		// Первая пачка — попытка и 2 повтора, вторая — одна попытка: облако уже подводило.
+		expect(flaky.calls).toHaveLength(4);
+		expect(calls).toHaveLength(2);
+		expect(t.translations.value.get("0")).toEqual({
+			ru: "ru line 0",
+			idioms: [],
+			fallback: "network",
+		});
 	});
 });
 
@@ -613,7 +653,7 @@ describe("translateTrack: очередь и параллельность", () =>
 				calls.push(cues.map((c) => c.id));
 				// Пока переводится первая пачка, пользователь перематывает в середину.
 				if (calls.length === 1) at = 160_000;
-				return cues.map((c) => ({ id: c.id, ru: "ru" }));
+				return { items: cues.map((c) => ({ id: c.id, ru: "ru" })) };
 			},
 		};
 		const { store } = memoryStore();
@@ -666,13 +706,14 @@ describe("translateTrack: очередь и параллельность", () =>
 				most = Math.max(most, ++inFlight);
 				await new Promise((r) => setTimeout(r, 1));
 				inFlight--;
-				return cues.map((c) => ({ id: c.id, ru: "ru" }));
+				return { items: cues.map((c) => ({ id: c.id, ru: "ru" })) };
 			},
 		};
 		const { store, rows } = memoryStore();
 		expect(await run(translator, store, cuesOf(300)).done).toEqual({
 			cached: 0,
 			translated: 300,
+			fallback: 0,
 			failed: 0,
 		});
 		expect(most).toBe(3);
@@ -700,7 +741,12 @@ describe("translateTrack: очередь и параллельность", () =>
 		await flush();
 		expect(signals).toHaveLength(3);
 		abort.abort();
-		expect(await done).toEqual({ cached: 0, translated: 0, failed: 0 });
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 0,
+			fallback: 0,
+			failed: 0,
+		});
 		expect(signals).toHaveLength(3);
 		expect(signals.every((s) => s.aborted)).toBe(true);
 	});
@@ -957,5 +1003,352 @@ describe("createTranslation: подтверждение платного пер�
 		};
 		await flush();
 		expect(cloud.calls).toHaveLength(1);
+	});
+});
+
+// Отказы, лимиты, офлайн (F4, этап 9): облачный переводчик по сценарию, запасной — Chrome.
+describe("translateTrack: отказ, лимит, сеть — запасной перевод", () => {
+	const CLOUD_INFO = {
+		provider: "cloud",
+		model: "c",
+		promptVersion: 1,
+		kind: "cloud",
+	} as const;
+	const CLOUD_KEY = `${TRACK}:cloud:c:1`;
+	const limit = (retryAfterMs?: number) =>
+		providerError("429", { status: 429, retryAfterMs });
+	const offline = () => providerError("Connection error.", { network: true });
+
+	/** Облако: `script(пачка, номер вызова)` — ответ или ошибка; по умолчанию переводит всё. */
+	function scripted(
+		script: (batch: readonly Cue[], n: number) => BatchOutcome | Error | null,
+	) {
+		const calls: string[][] = [];
+		const translator: Translator = {
+			info: CLOUD_INFO,
+			translateBatch: async (cues) => {
+				calls.push(cues.map((c) => c.id));
+				const answer = script(cues, calls.length);
+				if (answer instanceof Error) throw answer;
+				return (
+					answer ?? {
+						items: cues.map((c) => ({ id: c.id, ru: `claude ${c.text}` })),
+					}
+				);
+			},
+		};
+		return { translator, calls };
+	}
+
+	function runWith(
+		translator: Translator,
+		store: TranslationStore,
+		cues: Cue[],
+		options: { fallback?: Translator | null; online?: () => boolean } = {},
+	) {
+		const seen: Record<string, CueTranslation>[] = [];
+		const slept: number[] = [];
+		const errors: unknown[] = [];
+		const spare = "fallback" in options ? options.fallback : chrome.translator;
+		const done = translateTrack({
+			translator,
+			store,
+			trackKey: TRACK,
+			cues,
+			signal: new AbortController().signal,
+			onCues: (byCue) => seen.push(byCue),
+			onError: (error) => errors.push(error),
+			fallback: () => spare ?? null,
+			retry: {
+				online: options.online,
+				sleep: async (ms) => void slept.push(ms),
+			},
+		});
+		const latest = () => Object.assign({}, ...seen) as (typeof seen)[number];
+		return { done, seen, latest, slept, errors };
+	}
+
+	let chrome: ReturnType<typeof fakeTranslator>;
+	beforeEach(() => {
+		chrome = fakeTranslator();
+	});
+
+	it("отказ модели — фразы с отказом переводит Chrome, пометка refusal в кэше и на экране", async () => {
+		const cloud = scripted((batch) => ({
+			items: batch
+				.filter((c) => c.id !== "1")
+				.map((c) => ({ id: c.id, ru: `claude ${c.text}` })),
+			failed: [{ id: "1", reason: "refusal" }],
+		}));
+		const { store, rows } = memoryStore();
+		const { done, latest } = runWith(cloud.translator, store, cuesOf(3));
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 2,
+			fallback: 1,
+			failed: 0,
+		});
+		expect(chrome.calls).toEqual([["1"]]);
+		const marked = { ru: "ru line 1", idioms: [], fallback: "refusal" };
+		expect(latest()["1"]).toEqual(marked);
+		expect(latest()["0"]?.ru).toBe("claude line 0");
+		expect(rows.get(CLOUD_KEY)?.byCue["1"]).toEqual(marked);
+	});
+
+	it("мусор вместо JSON — фразы без ответа переводит Chrome с пометкой invalid", async () => {
+		const cloud = scripted((batch) => ({
+			items: batch
+				.filter((c) => c.id !== "2")
+				.map((c) => ({ id: c.id, ru: `claude ${c.text}` })),
+			failed: [{ id: "0", reason: "invalid" }],
+		}));
+		const { store, rows } = memoryStore();
+		const { done } = runWith(cloud.translator, store, cuesOf(3));
+		expect(await done).toMatchObject({ translated: 2, fallback: 1 });
+		// «0» модель перевела, хотя и пометила — перевод главнее; «2» — без ответа и без причины.
+		expect(chrome.calls).toEqual([["2"]]);
+		expect(rows.get(CLOUD_KEY)?.byCue["2"]?.fallback).toBe("invalid");
+		expect(rows.get(CLOUD_KEY)?.byCue["0"]?.fallback).toBeUndefined();
+	});
+
+	it("429 дважды — ждём по Retry-After и переводит облако, Chrome не зовём", async () => {
+		const cloud = scripted((_, n) => (n <= 2 ? limit(3000) : null));
+		const { store } = memoryStore();
+		const { done, slept } = runWith(cloud.translator, store, cuesOf(3));
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 3,
+			fallback: 0,
+			failed: 0,
+		});
+		expect(slept).toEqual([3000, 3000]);
+		expect(cloud.calls).toHaveLength(3);
+		expect(chrome.calls).toHaveLength(0);
+	});
+
+	it("429 всегда — после повторов Chrome с пометкой limit; следующие пачки — без пауз", async () => {
+		const cloud = scripted(() => limit());
+		const { store, rows } = memoryStore();
+		const { done, slept, latest } = runWith(
+			cloud.translator,
+			store,
+			cuesOf(70),
+		);
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 0,
+			fallback: 70,
+			failed: 0,
+		});
+		expect(slept).toEqual([1000, 2000, 4000]);
+		// Первая пачка — попытка и 3 повтора, вторая — одна попытка.
+		expect(cloud.calls.map((c) => c.length)).toEqual([50, 50, 50, 50, 20]);
+		expect(latest()["69"]?.fallback).toBe("limit");
+		expect(rows.get(CLOUD_KEY)?.byCue["0"]).toEqual({
+			ru: "ru line 0",
+			idioms: [],
+			fallback: "limit",
+		});
+	});
+
+	it("обрыв сети посреди дорожки — серия переведена до конца, хвост помечен network", async () => {
+		// Первая пачка дошла, дальше сети нет.
+		const cloud = scripted((_, n) => (n === 1 ? null : offline()));
+		const { store, rows } = memoryStore();
+		const { done, slept } = runWith(cloud.translator, store, cuesOf(150));
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 50,
+			fallback: 100,
+			failed: 0,
+		});
+		// Вторая пачка — попытка и 2 повтора, третья — одна попытка без пауз.
+		expect(cloud.calls).toHaveLength(5);
+		expect(slept).toEqual([1000, 2000]);
+		const byCue = rows.get(CLOUD_KEY)?.byCue ?? {};
+		expect(Object.keys(byCue)).toHaveLength(150);
+		expect(byCue["10"]?.fallback).toBeUndefined();
+		expect(byCue["60"]?.fallback).toBe("network");
+		expect(byCue["149"]?.fallback).toBe("network");
+	});
+
+	it("сети нет по navigator.onLine — сразу Chrome, без пауз", async () => {
+		const cloud = scripted(() => offline());
+		const { done, slept } = runWith(
+			cloud.translator,
+			memoryStore().store,
+			cuesOf(3),
+			{
+				online: () => false,
+			},
+		);
+		expect(await done).toMatchObject({ fallback: 3 });
+		expect(cloud.calls).toHaveLength(1);
+		expect(slept).toEqual([]);
+	});
+
+	it("подготовка не удалась из-за сети — пачки облаку не ждут", async () => {
+		let prepares = 0;
+		const cloud = scripted(() => offline());
+		cloud.translator.prepare = async () => {
+			prepares++;
+			throw offline();
+		};
+		const { done, slept } = runWith(
+			cloud.translator,
+			memoryStore().store,
+			cuesOf(3),
+		);
+		expect(await done).toMatchObject({ fallback: 3 });
+		// Подготовка — попытка и 2 повтора; пачка — одна попытка.
+		expect(prepares).toBe(3);
+		expect(slept).toEqual([1000, 2000]);
+		expect(cloud.calls).toHaveLength(1);
+	});
+
+	it("пакета Chrome нет — строки остаются без перевода и в кэш не ложатся", async () => {
+		const cloud = scripted(() => offline());
+		const { store, rows } = memoryStore();
+		const { done } = runWith(cloud.translator, store, cuesOf(3), {
+			fallback: null,
+		});
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 0,
+			fallback: 0,
+			failed: 3,
+		});
+		expect(rows.size).toBe(0);
+	});
+
+	it("Chrome тоже упал — строки без перевода, перевод облака сохранён", async () => {
+		const cloud = scripted((batch) => ({
+			items: [{ id: "0", ru: "claude line 0" }],
+			failed: batch.slice(1).map((c) => ({ id: c.id, reason: "refusal" })),
+		}));
+		const broken = fakeTranslator(() => true).translator;
+		const { store, rows } = memoryStore();
+		const { done } = runWith(cloud.translator, store, cuesOf(3), {
+			fallback: broken,
+		});
+		expect(await done).toEqual({
+			cached: 0,
+			translated: 1,
+			fallback: 0,
+			failed: 2,
+		});
+		expect(Object.keys(rows.get(CLOUD_KEY)?.byCue ?? {})).toEqual(["0"]);
+	});
+
+	it("401 — запасным не прячем: Chrome не зовём, ошибка уходит вкладке", async () => {
+		const cloud = scripted(() => providerError("401", { status: 401 }));
+		const { done, errors } = runWith(
+			cloud.translator,
+			memoryStore().store,
+			cuesOf(3),
+		);
+		expect(await done).toMatchObject({ fallback: 0, failed: 3 });
+		expect(chrome.calls).toHaveLength(0);
+		expect(errors).toHaveLength(1);
+		expect(cloud.calls).toHaveLength(1);
+	});
+
+	it("повторное открытие переводит заново только «лимит/сеть»; пометки затираются", async () => {
+		const { store, rows } = memoryStore();
+		await store.putTranslated(
+			{ ...headOf(TRACK, CLOUD_INFO) },
+			{
+				"0": { ru: "claude line 0", idioms: [] },
+				"1": { ru: "ru line 1", idioms: [], fallback: "limit" },
+				"2": { ru: "ru line 2", idioms: [], fallback: "network" },
+				"3": { ru: "ru line 3", idioms: [], fallback: "refusal" },
+				"4": { ru: "ru line 4", idioms: [], fallback: "invalid" },
+			},
+			{ range: ["0", "4"], status: "done" },
+		);
+		const cloud = scripted(() => null);
+		const { done, seen } = runWith(cloud.translator, store, cuesOf(5));
+		expect(await done).toEqual({
+			cached: 5,
+			translated: 2,
+			fallback: 0,
+			failed: 0,
+		});
+		expect(cloud.calls).toEqual([["1", "2"]]);
+		expect(chrome.calls).toHaveLength(0);
+		// Сначала на экране запасной из кэша, потом — перевод облака.
+		expect(seen[0]?.["1"]?.fallback).toBe("limit");
+		expect(seen[1]?.["1"]).toEqual({ ru: "claude line 1", idioms: [] });
+		const byCue = rows.get(CLOUD_KEY)?.byCue ?? {};
+		expect(byCue["1"]?.fallback).toBeUndefined();
+		expect(byCue["2"]?.fallback).toBeUndefined();
+		expect(byCue["3"]?.fallback).toBe("refusal");
+		expect(byCue["4"]?.fallback).toBe("invalid");
+	});
+
+	it("всё переведено облаком — повторное открытие без запросов", async () => {
+		const { store } = memoryStore();
+		await runWith(scripted(() => null).translator, store, cuesOf(3)).done;
+		const again = scripted(() => null);
+		expect(
+			await runWith(again.translator, store, cuesOf(3)).done,
+		).toMatchObject({
+			cached: 3,
+			translated: 0,
+		});
+		expect(again.calls).toHaveLength(0);
+	});
+});
+
+describe("createTranslation: запасной Chrome при облачном", () => {
+	it("переводит Claude, пакет не скачан — клик качает пакет, меню показывает Claude", async () => {
+		const p = fakePack("downloadable");
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({
+				kind: "cloud",
+				translator: cloud.translator,
+			}),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.gesture();
+		expect(p.pack.install).toHaveBeenCalledTimes(1);
+		p.progress(0.5);
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		p.finish();
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		// Пакет — только запасной: Claude уже перевёл, Chrome не зовём.
+		expect(p.calls).toHaveLength(0);
+	});
+
+	it("пакет докачали посреди перевода — следующая неудачная пачка уходит в него", async () => {
+		const p = fakePack("downloadable");
+		let n = 0;
+		const translator: Translator = {
+			info: { provider: "cloud", model: "c", promptVersion: 1, kind: "cloud" },
+			translateBatch: async () => {
+				n++;
+				if (n === 1) {
+					// Пока идёт первая пачка, пользователь кликает — пакет качается.
+					t.gesture();
+					p.finish();
+					await flush();
+				}
+				throw providerError("Connection error.", { network: true });
+			},
+		};
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({ kind: "cloud", translator }),
+			retry: { sleep: async () => {} },
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await vi.waitFor(() => expect(t.translations.value.size).toBe(3));
+		expect(t.translations.value.get("0")?.fallback).toBe("network");
 	});
 });

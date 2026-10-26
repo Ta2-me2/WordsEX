@@ -64,7 +64,7 @@ async function claudeTranslator(): Promise<Translator | null> {
 	if (claude?.key !== key)
 		claude = {
 			key,
-			// Повторы при 429 и сбоях сети — этап 9, сейчас пачка просто пропускается.
+			// Без повторов SDK: лимит и сбой сети повторяет ядро (`core/retry.ts`), потом — запасной Chrome.
 			translator: createClaudeTranslator(
 				new Anthropic({
 					apiKey: key,

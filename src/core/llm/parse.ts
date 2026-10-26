@@ -37,7 +37,10 @@ const PrepSchema = v.object({
 	synopsis: v.string(),
 });
 
-export type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string };
+/** Не годен: `refusal` — модель отказалась отвечать (F4: запасной перевод помечается «отказ»). */
+export type Parsed<T> =
+	| { ok: true; value: T }
+	| { ok: false; reason: string; refusal?: true };
 
 function json(text: string): Parsed<unknown> {
 	try {

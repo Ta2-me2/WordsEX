@@ -80,10 +80,12 @@ describe("createChromePack", () => {
 			cue("0", "Hi."),
 			cue("1", "Who's there?\nIt's me."),
 		]);
-		expect(out).toEqual([
-			{ id: "0", ru: "[Hi.]" },
-			{ id: "1", ru: "[Who's there?]\n[It's me.]" },
-		]);
+		expect(out).toEqual({
+			items: [
+				{ id: "0", ru: "[Hi.]" },
+				{ id: "1", ru: "[Who's there?]\n[It's me.]" },
+			],
+		});
 		expect(translate).toHaveBeenCalledTimes(3);
 		expect(translator.info).toMatchObject({
 			provider: "chrome",

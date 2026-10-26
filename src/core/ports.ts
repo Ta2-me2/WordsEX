@@ -1,8 +1,8 @@
 import type { Cue } from "./cues";
 import type {
 	BatchContext,
-	BatchItem,
 	BatchMark,
+	BatchOutcome,
 	CueTranslation,
 	Prep,
 	TranslationHead,
@@ -64,12 +64,16 @@ export interface Translator {
 		signal?: AbortSignal,
 		scope?: { videoKey?: string },
 	): Promise<Prep>;
-	/** Перевод пачки фраз; фразы без ответа остаются непереведёнными. Контекст переводчик может не брать. */
+	/**
+	 * Перевод пачки фраз. Фразы, которые модель не перевела, — в `failed` с причиной; фразы без
+	 * ответа и без причины ядро считает невалидным ответом. Контекст переводчик может не брать.
+	 * Ошибка запроса (лимит, сеть, ключ) — исключение с полями `ProviderFailure` (`core/retry.ts`).
+	 */
 	translateBatch(
 		cues: readonly Cue[],
 		signal?: AbortSignal,
 		context?: BatchContext,
-	): Promise<BatchItem[]>;
+	): Promise<BatchOutcome>;
 }
 
 /** Состояние встроенного переводчика: языковой пакет скачивается только по жесту (F14). */

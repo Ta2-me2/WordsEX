@@ -103,6 +103,21 @@ describe("missingCues", () => {
 		};
 		expect(missingCues(cues, record).map((c) => c.id)).toEqual(["0", "2"]);
 	});
+
+	it("запасной из-за лимита или сети — переводить заново; отказ и невалидный ответ — нет", () => {
+		const cues4 = ["0", "1", "2", "3"].map(cue);
+		const record: TranslationRecord = {
+			...headOf("t", CHROME_INFO),
+			byCue: {
+				"0": { ru: "лимит", idioms: [], fallback: "limit" },
+				"1": { ru: "сеть", idioms: [], fallback: "network" },
+				"2": { ru: "отказ", idioms: [], fallback: "refusal" },
+				"3": { ru: "мусор", idioms: [], fallback: "invalid" },
+			},
+			batches: [],
+		};
+		expect(missingCues(cues4, record).map((c) => c.id)).toEqual(["0", "1"]);
+	});
 });
 
 describe("batchesOf", () => {

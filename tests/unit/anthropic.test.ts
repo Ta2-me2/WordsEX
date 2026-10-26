@@ -174,7 +174,8 @@ describe("Claude: ответ", () => {
 	it("валидный JSON — переводы с идиомами", async () => {
 		const { client } = fakeClient();
 		const out = await createClaudeTranslator(client).translateBatch(cuesOf(2));
-		expect(out).toEqual([
+		expect(out.failed).toEqual([]);
+		expect(out.items).toEqual([
 			{
 				id: "0",
 				ru: "Держись 0",
@@ -198,7 +199,7 @@ describe("Claude: ответ", () => {
 		);
 		const out = await createClaudeTranslator(client).translateBatch(cuesOf(10));
 		expect(calls).toHaveLength(2);
-		expect(out).toHaveLength(10);
+		expect(out.items).toHaveLength(10);
 	});
 
 	it("невалидно дважды — пачка пополам", async () => {
@@ -207,22 +208,92 @@ describe("Claude: ответ", () => {
 		);
 		const out = await createClaudeTranslator(client).translateBatch(cuesOf(10));
 		expect(calls).toHaveLength(4);
-		expect(out.map((i) => i.id)).toEqual(cuesOf(10).map((c) => c.id));
+		expect(out.items.map((i) => i.id)).toEqual(cuesOf(10).map((c) => c.id));
 	});
 
-	it("невалидно всегда — фраз нет, но и исключения нет: остальные пачки идут", async () => {
+	it("невалидно всегда — фраз нет, но и исключения нет: фразы в failed с причиной invalid", async () => {
 		const { client } = fakeClient(() => "мусор");
 		const out = await createClaudeTranslator(client).translateBatch(cuesOf(10));
-		expect(out).toEqual([]);
+		expect(out.items).toEqual([]);
+		expect(out.failed).toEqual(
+			cuesOf(10).map((c) => ({ id: c.id, reason: "invalid" })),
+		);
 	});
 
-	it("ошибка API — исключение, пачка пропускается выше", async () => {
+	it("отказ всегда — причина refusal", async () => {
+		const { client } = fakeClient(() => ({ text: "", stop: "refusal" }));
+		const out = await createClaudeTranslator(client).translateBatch(cuesOf(3));
+		expect(out.failed).toEqual(
+			cuesOf(3).map((c) => ({ id: c.id, reason: "refusal" })),
+		);
+	});
+
+	it("отказ на одной половине — refusal только у её фраз", async () => {
+		const { client } = fakeClient((body, n) => {
+			if (n <= 2) return "мусор";
+			// Левая половина (с фразой 0) — отказ, правая — перевод.
+			const answer = translateAll(body);
+			return answer.includes('"id":"0"')
+				? { text: "", stop: "refusal" }
+				: answer;
+		});
+		const out = await createClaudeTranslator(client).translateBatch(cuesOf(10));
+		expect(out.items.map((i) => i.id)).toEqual(["5", "6", "7", "8", "9"]);
+		expect(out.failed).toEqual(
+			["0", "1", "2", "3", "4"].map((id) => ({ id, reason: "refusal" })),
+		);
+	});
+
+	// Ошибка API в SDK: код и заголовки ответа.
+	const apiError = (status: number, headers: Record<string, string> = {}) =>
+		Object.assign(new Error(`${status} ошибка`), {
+			status,
+			headers: new Headers(headers),
+		});
+
+	it("ошибка API — исключение с кодом: по нему ядро решает, повторять ли", async () => {
 		const client: MessagesClient = {
-			messages: { create: () => Promise.reject(new Error("401")) },
+			messages: { create: () => Promise.reject(apiError(401)) },
 		};
 		await expect(
 			createClaudeTranslator(client).translateBatch(cuesOf(3)),
-		).rejects.toThrow("401");
+		).rejects.toMatchObject({ status: 401, message: "401 ошибка" });
+	});
+
+	it("429 — с паузой из Retry-After", async () => {
+		const client: MessagesClient = {
+			messages: {
+				create: () => Promise.reject(apiError(429, { "retry-after": "7" })),
+			},
+		};
+		await expect(
+			createClaudeTranslator(client).translateBatch(cuesOf(3)),
+		).rejects.toMatchObject({ status: 429, retryAfterMs: 7000 });
+	});
+
+	it("обрыв связи (ошибка без кода) — network", async () => {
+		const client: MessagesClient = {
+			messages: {
+				create: () => Promise.reject(new Error("Connection error.")),
+			},
+		};
+		const error = await createClaudeTranslator(client)
+			.translateBatch(cuesOf(3))
+			.catch((e: unknown) => e);
+		expect(error).toMatchObject({ network: true });
+		expect(error).not.toHaveProperty("status");
+	});
+
+	it("отмена — исключение как есть, без признаков сбоя", async () => {
+		const abort = new AbortController();
+		abort.abort();
+		const client: MessagesClient = {
+			messages: { create: () => Promise.reject(new Error("aborted")) },
+		};
+		const error = await createClaudeTranslator(client)
+			.translateBatch(cuesOf(3), abort.signal)
+			.catch((e: unknown) => e);
+		expect(error).not.toHaveProperty("network");
 	});
 });
 
@@ -291,6 +362,7 @@ describe("Claude: дорожка целиком", () => {
 		expect(await translate(client, store, 120)).toEqual({
 			cached: 0,
 			translated: 120,
+			fallback: 0,
 			failed: 0,
 		});
 		expect(calls.filter(isPrep)).toHaveLength(1);

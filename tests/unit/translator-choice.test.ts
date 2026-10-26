@@ -5,7 +5,7 @@ import type { Translator } from "../../src/core/ports";
 
 const claude: Translator = {
 	info: CLAUDE_INFO,
-	translateBatch: async () => [],
+	translateBatch: async () => ({ items: [] }),
 };
 const cloud = () => claude;
 

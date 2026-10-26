@@ -87,6 +87,18 @@ export interface BatchItem {
 	idioms?: Idiom[];
 }
 
+/** Фраза, которую модель не перевела даже после повтора и деления пачки (F4). */
+export interface BatchFailure {
+	id: string;
+	reason: Extract<FallbackReason, "refusal" | "invalid">;
+}
+
+/** Ответ на пачку: переводы и фразы, оставшиеся без перевода, с причиной. */
+export interface BatchOutcome {
+	items: BatchItem[];
+	failed?: BatchFailure[];
+}
+
 /** Что пачка видит вокруг себя (F4, шаг 2): соседи только для контекста, их не переводим. */
 export interface BatchContext {
 	before: readonly Cue[];
@@ -130,11 +142,19 @@ export const headOf = (
 	promptVersion: info.promptVersion,
 });
 
-/** Фразы, перевода которых в записи ещё нет. */
+/** Запасной перевод из-за лимита или сети: при следующем открытии переводим заново (F4). */
+export const isRetryable = (t: CueTranslation | undefined) =>
+	t?.fallback === "limit" || t?.fallback === "network";
+
+/** Фразы, перевода которых в записи ещё нет или он запасной из-за лимита или сети. */
 export const missingCues = (
 	cues: readonly Cue[],
 	record: TranslationRecord | null,
-): Cue[] => cues.filter((cue) => !record?.byCue[cue.id]);
+): Cue[] =>
+	cues.filter((cue) => {
+		const t = record?.byCue[cue.id];
+		return !t || isRetryable(t);
+	});
 
 // Пачка — 50 фраз (F4: 40–60).
 export const BATCH_SIZE = 50;

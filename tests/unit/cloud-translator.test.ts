@@ -66,7 +66,9 @@ describe("облачный переводчик через фон", () => {
 				batch: readonly Cue[],
 				_signal?: AbortSignal,
 				_context?: unknown,
-			) => batch.map((c) => ({ id: c.id, ru: `ru ${c.text}`, idioms: [] })),
+			) => ({
+				items: batch.map((c) => ({ id: c.id, ru: `ru ${c.text}`, idioms: [] })),
+			}),
 		);
 		const { proxy } = bridge({ info: CLAUDE_INFO, translateBatch });
 		const out = await proxy.translateBatch(cues, undefined, {
@@ -74,7 +76,7 @@ describe("облачный переводчик через фон", () => {
 			after: [],
 			prep: PREP,
 		});
-		expect(out.map((i) => i.ru)).toEqual(["ru Hi", "ru Bye"]);
+		expect(out.items.map((i) => i.ru)).toEqual(["ru Hi", "ru Bye"]);
 		expect(translateBatch.mock.calls[0]?.[2]).toEqual({
 			before: [],
 			after: [],
@@ -95,7 +97,7 @@ describe("облачный переводчик через фон", () => {
 				_cues: readonly Cue[],
 				_signal?: AbortSignal,
 				_context?: unknown,
-			) => [],
+			) => ({ items: [] }),
 		);
 		const { proxy } = bridge({ info: CLAUDE_INFO, prepare, translateBatch });
 		await proxy.prepare?.(cues, undefined, { videoKey: "netflix:7" });
@@ -114,7 +116,7 @@ describe("облачный переводчик через фон", () => {
 		const { proxy } = bridge({
 			info: CLAUDE_INFO,
 			prepare: async () => PREP,
-			translateBatch: async () => [],
+			translateBatch: async () => ({ items: [] }),
 		});
 		expect(await proxy.prepare?.(cues)).toEqual(PREP);
 	});
@@ -146,6 +148,41 @@ describe("облачный переводчик через фон", () => {
 		});
 		await expect(proxy.translateBatch(cues)).rejects.toMatchObject({
 			status: 401,
+		});
+	});
+
+	it("отказ модели по фразам доходит до контент-скрипта с причиной", async () => {
+		const { proxy } = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: async () => ({
+				items: [{ id: "a", ru: "Привет" }],
+				failed: [{ id: "b", reason: "refusal" }],
+			}),
+		});
+		expect((await proxy.translateBatch(cues)).failed).toEqual([
+			{ id: "b", reason: "refusal" },
+		]);
+	});
+
+	it("признаки сбоя доходят до контент-скрипта: 429 с Retry-After, обрыв связи", async () => {
+		const limited = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: () =>
+				Promise.reject(
+					Object.assign(new Error("429"), { status: 429, retryAfterMs: 3000 }),
+				),
+		});
+		await expect(limited.proxy.translateBatch(cues)).rejects.toMatchObject({
+			status: 429,
+			retryAfterMs: 3000,
+		});
+		const offline = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: () =>
+				Promise.reject(Object.assign(new Error("сеть"), { network: true })),
+		});
+		await expect(offline.proxy.translateBatch(cues)).rejects.toMatchObject({
+			network: true,
 		});
 	});
 
@@ -189,7 +226,7 @@ describe("облачный переводчик через фон", () => {
 			translateBatch: async (batch) => {
 				calls++;
 				if (calls === 1) return new Promise(() => {});
-				return batch.map((c) => ({ id: c.id, ru: "ok" }));
+				return { items: batch.map((c) => ({ id: c.id, ru: "ok" })) };
 			},
 		};
 		const proxy = createCloudTranslator(CLAUDE_INFO, () => {
@@ -202,8 +239,12 @@ describe("облачный переводчик через фон", () => {
 		await vi.waitFor(() => expect(calls).toBe(1));
 		// Фон выгрузился: контент-скрипт получает onDisconnect.
 		ports[0]?.[1].disconnect();
-		await expect(first).rejects.toThrow("фон отключился");
-		expect((await proxy.translateBatch(cues)).map((i) => i.ru)).toEqual([
+		// Как обрыв связи: ядро повторит, повтор откроет новый порт.
+		await expect(first).rejects.toMatchObject({
+			message: "фон отключился",
+			network: true,
+		});
+		expect((await proxy.translateBatch(cues)).items.map((i) => i.ru)).toEqual([
 			"ok",
 			"ok",
 		]);
@@ -219,7 +260,8 @@ describe("облачный переводчик через фон", () => {
 			info: CLAUDE_INFO,
 			translateBatch: (batch) =>
 				new Promise((resolve) => {
-					finish = () => resolve(batch.map((c) => ({ id: c.id, ru: "ok" })));
+					finish = () =>
+						resolve({ items: batch.map((c) => ({ id: c.id, ru: "ok" })) });
 				}),
 		}));
 		background.onMessage.addListener((m) => posted.push(m));
