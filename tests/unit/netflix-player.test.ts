@@ -114,6 +114,31 @@ describe("createNetflixPlayer", () => {
 		}
 	});
 
+	it("новая серия — новый <video>: время, события и кадры — с него, старый молчит", () => {
+		vi.useFakeTimers();
+		try {
+			const { player, at: atOld, external, tick } = setup();
+			const frames: number[] = [];
+			player.onFrame((ms) => frames.push(ms));
+			const next = fakeVideo();
+			player.setVideo(next.video);
+			tick(5000);
+
+			atOld(9000, "seeking");
+			expect(external).not.toHaveBeenCalled();
+			next.at(2500, "timeupdate");
+			expect(player.currentMs()).toBe(2500);
+			vi.advanceTimersByTime(20);
+			expect(frames.at(-1)).toBe(2500);
+			expect(frames).not.toContain(9000);
+
+			next.at(7000, "seeking");
+			expect(external).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("время читается с видео", () => {
 		const { player, at } = setup();
 		at(1234, "timeupdate");

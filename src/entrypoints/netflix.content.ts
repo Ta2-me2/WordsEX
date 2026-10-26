@@ -33,7 +33,9 @@ export default defineContentScript({
 	matches: ["*://*.netflix.com/*"],
 	async main() {
 		console.info("[Words EX] netflix.content");
-		const { video, container } = await whenPlayer();
+		const found = await whenPlayer();
+		const { container } = found;
+		let { video } = found;
 		const player = createNetflixPlayer(video, (op, ms) =>
 			post({ source: BRIDGE, type: "cmd", op, ms }),
 		);
@@ -42,6 +44,15 @@ export default defineContentScript({
 		});
 		const tab = loadTabState(pageSessionStorage());
 		createNetflixChrome(container).placeButton(mountPowerMenu(container, tab));
+		// Новая серия — новый `<video>` в div с id серии (разметка 3a): переключаем плеер на него.
+		setInterval(() => {
+			const next = container.querySelector("video");
+			if (!next || next === video) return;
+			video = next;
+			if (import.meta.env.DEV)
+				console.info("[Words EX] новый <video> на странице");
+			player.setVideo(next);
+		}, POLL_MS);
 		startSession({
 			player,
 			overlay,

@@ -6,7 +6,7 @@
 	<div class="watch-video--player-view">
 		<div class="active default-ltr-iqcdef-cache-fntwn3" data-uia="player">
 			<div class="default-ltr-iqcdef-cache-18tyyic" data-uia="video-canvas">
-				<video src="/e2e/video.webm" muted width="320" height="180"></video>
+				<div id="1001"><video src="/e2e/video.webm" muted width="320" height="180"></video></div>
 				<div class="player-timedtext">native caption</div>
 			</div>
 			<div class="watch-video--bottom-controls-container"></div>
@@ -21,14 +21,17 @@
 	window.__siteKeys = [];
 	document.addEventListener("keydown", (e) => window.__siteKeys.push(e.key));
 
-	const video = document.querySelector("video");
+	let video = document.querySelector("video");
 	// Ловушка M7375: перемотка мимо API плеера (запись video.currentTime) — ошибка.
 	// Флаг живёт в мире страницы, но событие seeking видно из любого мира.
 	window.__directSeeks = 0;
 	window.__apiSeeks = [];
 	let apiSeeking = false;
-	video.addEventListener("seeking", () => { if (!apiSeeking) window.__directSeeks++; });
-	video.addEventListener("seeked", () => { apiSeeking = false; });
+	const watchVideo = (v) => {
+		v.addEventListener("seeking", () => { if (!apiSeeking) window.__directSeeks++; });
+		v.addEventListener("seeked", () => { apiSeeking = false; });
+	};
+	watchVideo(video);
 
 	const CDN = "https://ipv4-c001-e2e.1.oca.nflxvideo.net/?o=1&v=294&t=";
 	const TRACKS = [
@@ -41,15 +44,35 @@
 	let current = TRACKS[2];
 	window.__setTrackCalls = [];
 	// Как настоящий плеер: файл субтитров качается XHR целиком.
-	const download = (track) => {
+	const download = (track, ep = episode) => {
 		const xhr = new XMLHttpRequest();
-		xhr.open("GET", CDN + episode + "-" + track.trackId);
+		xhr.open("GET", `${CDN + ep}-${track.trackId}`);
 		xhr.send();
+	};
+	// Финальный экран серии, как у живого Netflix (проверка 3b): плеер спрятан,
+	// перемотка через API видео не двигает, «Watch Credits» возвращает плеер.
+	let postPlay = false;
+	window.__postPlayExits = 0;
+	window.__postPlay = () => {
+		postPlay = true;
+		video.pause();
+		const screen = document.createElement("div");
+		screen.className = "postplay";
+		screen.innerHTML = '<button type="button" data-uia="watch-credits-seamless-button">Watch Credits</button>' +
+			'<button type="button" data-uia="next-episode-seamless-button">Next Episode</button>';
+		screen.firstElementChild.onclick = () => {
+			window.__postPlayExits++;
+			postPlay = false;
+			screen.remove();
+			video.play();
+		};
+		document.querySelector(".watch-video").append(screen);
 	};
 	const player = {
 		// Как живой Netflix на незагруженном месте: видео встаёт, перемотка доходит позже, потом play.
 		seek(ms) {
 			window.__apiSeeks.push(ms);
+			if (postPlay) return;
 			// __seekLandOffsetMs: seeking приходит не в цель, а рядом (как изредка у живого Netflix).
 			const go = () => { apiSeeking = true; video.currentTime = (ms + (window.__seekLandOffsetMs || 0)) / 1000; };
 			if (!window.__seekDelayMs) return go();
@@ -57,7 +80,7 @@
 			video.pause();
 			setTimeout(() => { go(); if (wasPlaying) video.play(); }, window.__seekDelayMs);
 		},
-		play() { return video.play(); },
+		play() { if (!postPlay) return video.play(); },
 		pause() { video.pause(); },
 		getCurrentTime() { return video.currentTime * 1000; },
 		getTimedTextTrackList() { return TRACKS; },
@@ -88,11 +111,26 @@
 	window.__showControls();
 	// Пользователь перематывает через интерфейс Netflix — тоже через API.
 	window.__userSeek = (ms) => player.seek(ms);
-	// Следующая серия: SPA-переход и загрузка её субтитров.
+	// Следующая серия, как у живого Netflix (проверка 3b): её субтитры качаются ещё до смены адреса
+	// и потом не повторяются, а играет она в новом <video> внутри div с её id.
 	window.__nextEpisode = () => {
-		episode = "1002";
-		history.pushState({}, "", "/watch/1002");
-		setTimeout(() => download(current), 700);
+		download(current, "1002");
+		setTimeout(() => {
+			episode = "1002";
+			const box = document.createElement("div");
+			box.id = "1002";
+			const next = document.createElement("video");
+			next.src = "/e2e/video.webm";
+			next.muted = true;
+			next.width = 320;
+			next.height = 180;
+			box.append(next);
+			video.parentElement.replaceWith(box);
+			video = next;
+			watchVideo(next);
+			history.pushState({}, "", "/watch/1002");
+			next.play();
+		}, 700);
 	};
 	window.addEventListener("DOMContentLoaded", () => download(current));
 </script>

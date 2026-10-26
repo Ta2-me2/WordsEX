@@ -18,11 +18,18 @@ const SEEK_IN_FLIGHT_MAX_MS = 10_000;
  * к внутреннему API плеера: запись `video.currentTime` роняет плеер (M7375).
  * Время и кадры читаем с `<video>` — чтение безопасно.
  */
+export interface NetflixPlayerControl extends PlayerControl {
+	/** Новая серия — новый `<video>` (живая проверка 3b): события и кадры читаем с него. */
+	setVideo(video: HTMLVideoElement): void;
+}
+
 export function createNetflixPlayer(
-	video: HTMLVideoElement,
+	initial: HTMLVideoElement,
 	send: (op: PlayerOp, ms?: number) => void,
 	now: () => number = Date.now,
-): PlayerControl {
+): NetflixPlayerControl {
+	let video = initial;
+	const frameCbs: ((mediaMs: number) => void)[] = [];
 	let ownUntil = 0;
 	let pendingSeekMs: number | null = null;
 	let inFlightUntil = 0;
@@ -36,6 +43,7 @@ export function createNetflixPlayer(
 		inFlightUntil = 0;
 	};
 	const onVideoEvent = (event: Event) => {
+		if (event.target !== video) return;
 		const ms = video.currentTime * 1000;
 		if (event.type === "seeking" && atTarget(ms)) return landed();
 		if (now() <= ownUntil) {
@@ -53,8 +61,23 @@ export function createNetflixPlayer(
 			);
 		for (const cb of externalCbs) cb();
 	};
-	video.addEventListener("seeking", onVideoEvent);
-	video.addEventListener("play", onVideoEvent);
+	const bind = (next: HTMLVideoElement) => {
+		video = next;
+		pendingSeekMs = null;
+		inFlightUntil = 0;
+		next.addEventListener("seeking", onVideoEvent);
+		next.addEventListener("play", onVideoEvent);
+		onVideoFrame(next, (mediaMs) => {
+			// Кадры старого `<video>` после смены серии в навигацию не идут.
+			if (next !== video) return;
+			if (now() <= inFlightUntil) {
+				if (!atTarget(mediaMs)) return;
+				landed();
+			}
+			for (const cb of frameCbs) cb(mediaMs);
+		});
+	};
+	bind(initial);
 
 	const command = (op: PlayerOp, ms?: number) => {
 		lastCommand = now();
@@ -72,14 +95,10 @@ export function createNetflixPlayer(
 		seek: (ms) => command("seek", ms),
 		play: () => command("play"),
 		pause: () => command("pause"),
-		onFrame: (cb) =>
-			onVideoFrame(video, (mediaMs) => {
-				if (now() <= inFlightUntil) {
-					if (!atTarget(mediaMs)) return;
-					landed();
-				}
-				cb(mediaMs);
-			}),
+		onFrame: (cb) => void frameCbs.push(cb),
 		onExternal: (cb) => void externalCbs.push(cb),
+		setVideo: (next) => {
+			if (next !== video) bind(next);
+		},
 	};
 }

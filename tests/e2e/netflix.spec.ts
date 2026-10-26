@@ -336,3 +336,21 @@ test("Netflix: кнопка переживает перерисовку пане
 		expect((await state(page)).paused).toBe(false);
 	});
 });
+
+test("Netflix: финальный экран серии — ← выходит из него и работает как обычно", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.evaluate(() =>
+			(window as unknown as { __postPlay(): void }).__postPlay(),
+		);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect(
+			page.locator('[data-uia="watch-credits-seamless-button"]'),
+		).toHaveCount(0);
+		expect(await pageValue<number>(page, "__postPlayExits")).toBe(1);
+		await expectPausedAtEnd(page, 1);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});

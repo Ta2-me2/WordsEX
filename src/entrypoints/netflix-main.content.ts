@@ -6,6 +6,7 @@ import {
 	post,
 } from "../adapters/platforms/netflix/bridge";
 import {
+	carryOver,
 	fileMatches,
 	findSame,
 	pickTrack,
@@ -27,6 +28,7 @@ interface CapturedFile {
 	lang: string | null;
 	textType: string | null;
 	ttml: string;
+	at: number;
 }
 
 const POLL_MS = 500;
@@ -59,6 +61,34 @@ function netflixPlayer(): NetflixPlayer | null {
 	}
 }
 
+// Финальный экран серии («Watch Credits / Next Episode», живая проверка 3b): плеер спрятан,
+// и перемотка через API идёт «за кадром» — видео стоит, панели нет. Наши ← до Netflix не доходят,
+// поэтому выходим из экрана сами, как пользователь мышью. Селектор — по чужим расширениям, сверить вживую.
+const WATCH_CREDITS = '[data-uia="watch-credits-seamless-button"]';
+const POST_PLAY_EXIT_MS = 300;
+
+function leavePostPlay(): boolean {
+	const button = document.querySelector<HTMLElement>(WATCH_CREDITS);
+	if (button) {
+		button.click();
+		if (import.meta.env.DEV)
+			console.info("[Words EX] финальный экран: нажата «Watch Credits»");
+		return true;
+	}
+	if (import.meta.env.DEV) {
+		const marks = [
+			...document.querySelectorAll(
+				'[data-uia*="seamless"], [data-uia*="post-play"], [data-uia*="postplay"]',
+			),
+		].map((el) => el.getAttribute("data-uia"));
+		if (marks.length)
+			console.info(
+				`[Words EX] финальный экран без «Watch Credits»? data-uia: ${marks.join(", ")}`,
+			);
+	}
+	return false;
+}
+
 const watchId = () => /\/watch\/(\d+)/.exec(location.pathname)?.[1] ?? null;
 
 // Файл субтитров плеер качает с CDN целиком, без /range/ (разведка 2a).
@@ -82,8 +112,11 @@ export default defineContentScript({
 		let before: TextTrack | null = null;
 		// Что ушло контент-скрипту о текущем видео: повторяем на его `power: on`.
 		let sent: NetflixMessage | null = null;
+		// Когда дорожка этого видео ушла впервые: всё пойманное позже — уже не её файлы.
+		let sentAt: number | null = null;
 		const send = (msg: NetflixMessage) => {
 			sent = msg;
+			sentAt ??= Date.now();
 			post(msg);
 		};
 
@@ -91,7 +124,11 @@ export default defineContentScript({
 			if (!isCdnFile(url)) return;
 			const head = sniffTtml(text);
 			if (!head) return;
-			files.push({ ...head, ttml: text });
+			files.push({ ...head, ttml: text, at: Date.now() });
+			if (import.meta.env.DEV)
+				console.info(
+					`[Words EX] TTML пойман: ${head.lang} ${head.textType ?? "без CC"}, ${text.length} символов, /watch/${watchId()}`,
+				);
 			resolve();
 		};
 
@@ -139,8 +176,15 @@ export default defineContentScript({
 		};
 
 		const reset = () => {
+			// Первая загрузка: всё пойманное — этого видео.
+			const carried = videoId === null ? files : carryOver(files, sentAt);
 			videoId = watchId();
-			files = [];
+			files = carried;
+			sentAt = null;
+			if (import.meta.env.DEV)
+				console.info(
+					`[Words EX] новое видео ${videoId}: перенесено файлов ${carried.length}`,
+				);
 			wanted = null;
 			switched = false;
 			sent = null;
@@ -183,6 +227,7 @@ export default defineContentScript({
 			return nativeOpen.call(this, method, url, ...(rest as [boolean]));
 		} as typeof XMLHttpRequest.prototype.open;
 
+		let holdUntil = 0;
 		onMessage((msg) => {
 			if (msg.type === "power") {
 				on = msg.on;
@@ -197,9 +242,18 @@ export default defineContentScript({
 					console.warn("[Words EX] нет API плеера Netflix, команда пропущена");
 					return;
 				}
-				if (msg.op === "seek" && msg.ms !== undefined) player.seek(msg.ms);
-				else if (msg.op === "play") player.play();
-				else if (msg.op === "pause") player.pause();
+				const run = () => {
+					if (msg.op === "seek" && msg.ms !== undefined) player.seek(msg.ms);
+					else if (msg.op === "play") player.play();
+					else if (msg.op === "pause") player.pause();
+				};
+				// Из финального экрана выходим сами и даём Netflix вернуть плеер. Команды за это
+				// время ждут вместе, чтобы play не обогнал перемотку.
+				if (msg.op !== "pause" && leavePostPlay())
+					holdUntil = Date.now() + POST_PLAY_EXIT_MS;
+				const wait = holdUntil - Date.now();
+				if (wait > 0) setTimeout(run, wait);
+				else run();
 				if (import.meta.env.DEV && msg.op === "seek")
 					setTimeout(() => {
 						const video = document.querySelector("video");

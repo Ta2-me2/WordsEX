@@ -54,3 +54,19 @@ export function findSame(
 		null
 	);
 }
+
+/**
+ * Автопереход (живая проверка 3b): Netflix качает субтитры следующей серии ещё до смены адреса
+ * и после неё не повторяет. Файлы, пойманные после отправки дорожки прошлой серии (`sentAt`)
+ * и не повторяющие её файлов, — это следующая серия: они переходят к ней.
+ */
+export function carryOver<T extends { ttml: string; at: number }>(
+	files: readonly T[],
+	sentAt: number | null,
+): T[] {
+	if (sentAt === null) return [];
+	const old = files.filter((f) => f.at <= sentAt);
+	return files.filter(
+		(f) => f.at > sentAt && !old.some((o) => o.ttml === f.ttml),
+	);
+}

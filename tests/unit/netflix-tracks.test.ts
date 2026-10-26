@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+	carryOver,
 	fileMatches,
 	findSame,
 	pickTrack,
@@ -98,5 +99,28 @@ describe("findSame", () => {
 			)?.trackId,
 		).toBe("off-2");
 		expect(findSame(list, track({ trackId: "ja-1", bcp47: "ja" }))).toBeNull();
+	});
+});
+
+describe("carryOver", () => {
+	const f = (ttml: string, at: number) => ({ ttml, at });
+
+	it("файлы следующей серии, скачанные до смены адреса, переходят к ней", () => {
+		const files = [f("e2-en", 1), f("e2-cc", 2), f("e3-en", 50)];
+		expect(carryOver(files, 10)).toEqual([f("e3-en", 50)]);
+	});
+
+	it("повтор файла прошлой серии (возврат дорожки при выкл) не переходит", () => {
+		const files = [
+			f("e2-en", 1),
+			f("e2-cc", 2),
+			f("e2-cc", 30),
+			f("e3-en", 50),
+		];
+		expect(carryOver(files, 10)).toEqual([f("e3-en", 50)]);
+	});
+
+	it("дорожка прошлой серии не уходила — переносить нечего", () => {
+		expect(carryOver([f("e2-en", 1)], null)).toEqual([]);
 	});
 });
