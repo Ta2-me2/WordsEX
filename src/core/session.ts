@@ -1,6 +1,7 @@
-import { effect } from "@preact/signals";
+import { effect, type ReadonlySignal, signal } from "@preact/signals";
 import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
+import type { Subtitles } from "./episode-status";
 import { listenKeys } from "./keys";
 import {
 	type Effect,
@@ -26,7 +27,10 @@ export interface OverlayControl {
 	setNative(visible: boolean): void;
 }
 
-/** Циклы С1 и С2: источник субтитров, плеер и оверлей связываются навигацией. Сайта ядро не знает. */
+/**
+ * Циклы С1 и С2: источник субтитров, плеер и оверлей связываются навигацией. Сайта ядро не знает.
+ * Отдаёт, что с субтитрами вкладки: это видит панель «Серия».
+ */
 export function startSession(deps: {
 	player: PlayerControl;
 	source: SubtitleSource;
@@ -35,9 +39,10 @@ export function startSession(deps: {
 	label: string;
 	/** Перевод дорожки в фоне (F4); выключено (F2) — не переводим. */
 	translation?: Pick<TranslationControl, "setTrack">;
-}) {
+}): { subtitles: ReadonlySignal<Subtitles> } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	let cues: Cue[] = [];
+	const subtitles = signal<Subtitles>({ kind: "waiting" });
 	let state: NavState = OFF;
 
 	const apply = (effects: Effect[]): boolean => {
@@ -62,12 +67,22 @@ export function startSession(deps: {
 
 	source.onReset(() => {
 		cues = [];
+		subtitles.value = { kind: "waiting" };
 		translation?.setTrack(null);
 		run(onReset(state));
 	});
 	source.onTrack((track, videoId) => {
 		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
 		cues = track ? cleanCues(track.cues) : [];
+		subtitles.value =
+			track && cues.length
+				? {
+						kind: "track",
+						videoKey: track.videoKey,
+						trackKey: track.trackKey,
+						cues: cues.length,
+					}
+				: { kind: "none" };
 		console.info(
 			track && cues.length
 				? `[Words EX] ${cues.length} фраз для ${videoId} (${track.trackKey})`
@@ -75,7 +90,7 @@ export function startSession(deps: {
 		);
 		translation?.setTrack(
 			track && cues.length && tab.enabled.peek()
-				? { trackKey: track.trackKey, cues }
+				? { trackKey: track.trackKey, videoKey: track.videoKey, cues }
 				: null,
 		);
 	});
@@ -106,4 +121,5 @@ export function startSession(deps: {
 	effect(() => {
 		run(onMode(state, tab.mode.value, player.currentMs(), cues));
 	});
+	return { subtitles };
 }

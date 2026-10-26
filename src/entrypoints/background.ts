@@ -1,33 +1,58 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { browser, defineBackground } from "#imports";
 import { ANTHROPIC_KEY } from "../adapters/settings";
+import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
 import {
 	CLAUDE_INFO,
 	createClaudeTranslator,
+	type UsageMeta,
 } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
 import type { Translator } from "../core/ports";
-import { openDb } from "../db/schema";
+import { costOf, type Tokens } from "../core/usage";
+import { addUsage } from "../db/library";
+import { openDb, type WordsDb } from "../db/schema";
 import { serveDb } from "../db/serve";
 
-const spent = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0 };
+// БД открывается в `main`: модуль точки входа WXT импортирует ещё и при сборке.
+let db: WordsDb | null = null;
+const spent = { input: 0, output: 0, usd: 0 };
 
-// Пока нет таблицы `usage` (этап 8): токены и примерная цена — в консоль фона, с начала его жизни.
-function logUsage(usage: Anthropic.Usage) {
-	const now = {
+/**
+ * Каждый реальный запрос к Claude — строка `usage` (F4): по ней панель считает цену серии.
+ * В консоль фона — то же с начала его жизни: для сверки с консолью Anthropic.
+ */
+function recordUsage(usage: Anthropic.Usage, meta: UsageMeta) {
+	const tokens: Tokens = {
 		input: usage.input_tokens,
 		output: usage.output_tokens,
 		cacheRead: usage.cache_read_input_tokens ?? 0,
 		cacheWrite: usage.cache_creation_input_tokens ?? 0,
 	};
-	for (const k of Object.keys(now) as (keyof typeof now)[]) {
-		spent[k] += now[k];
-		spent.usd += (now[k] * (CLAUDE_INFO.price?.[k] ?? 0)) / 1e6;
-	}
+	const costUsd = CLAUDE_INFO.price ? costOf(tokens, CLAUDE_INFO.price) : 0;
+	const tokensIn = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+	spent.input += tokensIn;
+	spent.output += tokens.output;
+	spent.usd += costUsd;
 	console.info(
-		`[Words EX] Claude: вход ${now.input} (кэш ${now.cacheRead}/${now.cacheWrite}), выход ${now.output}; ` +
+		`[Words EX] Claude ${meta.kind}: вход ${tokens.input} (кэш ${tokens.cacheRead}/${tokens.cacheWrite}), выход ${tokens.output}; ` +
 			`всего вход ${spent.input}, выход ${spent.output}, ≈ $${spent.usd.toFixed(4)}`,
 	);
+	if (!meta.videoKey || !db) return;
+	addUsage(db, {
+		videoKey: meta.videoKey,
+		kind: meta.kind,
+		provider: CLAUDE_INFO.provider,
+		model: CLAUDE_INFO.model,
+		tokensIn,
+		tokensOut: tokens.output,
+		costUsd,
+		at: Date.now(),
+	})
+		.then(() => browser.storage.session.set({ [USAGE_AT_KEY]: Date.now() }))
+		.catch((error: unknown) =>
+			console.warn("[Words EX] usage не записался", error),
+		);
 }
 
 // Переводчик на текущий ключ: ключ читаем на каждый запрос, клиент держим, пока ключ тот же.
@@ -46,7 +71,7 @@ async function claudeTranslator(): Promise<Translator | null> {
 					dangerouslyAllowBrowser: true,
 					maxRetries: 0,
 				}),
-				logUsage,
+				recordUsage,
 			),
 		};
 	return claude.translator;
@@ -57,7 +82,9 @@ export default defineBackground(() => {
 	browser.sidePanel
 		.setPanelBehavior({ openPanelOnActionClick: true })
 		.catch(console.error);
-	serveDb(openDb());
+	db = openDb();
+	serveDb(db);
+	serveTabStatus();
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === LLM_PORT) serveLlmPort(port, claudeTranslator);
 	});

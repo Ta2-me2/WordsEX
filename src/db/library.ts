@@ -5,6 +5,7 @@ import type {
 	TranslationHead,
 	TranslationRecord,
 } from "../core/translation";
+import { sumUsage, type UsageRow, type UsageTotal } from "../core/usage";
 import { type TrackRecord, type VideoMeta, videoKey } from "../core/video";
 import type { VideoRow, WordsDb } from "./schema";
 
@@ -34,6 +35,13 @@ export function openVideo(
 		await db.videos.put(row);
 		return row;
 	});
+}
+
+export async function getVideo(
+	db: WordsDb,
+	key: string,
+): Promise<VideoRow | null> {
+	return (await db.videos.get(key)) ?? null;
 }
 
 export async function getTrack(
@@ -90,4 +98,17 @@ export function putPrepared(
 			...prep,
 		});
 	});
+}
+
+/** Реальный запрос к LLM (F4): одна строка на запрос. */
+export async function addUsage(db: WordsDb, row: UsageRow) {
+	await db.usage.add(row);
+}
+
+/** Токены и цена серии: все запросы по её `videoKey`. */
+export async function usageOf(
+	db: WordsDb,
+	videoKey: string,
+): Promise<UsageTotal> {
+	return sumUsage(await db.usage.where("videoKey").equals(videoKey).toArray());
 }

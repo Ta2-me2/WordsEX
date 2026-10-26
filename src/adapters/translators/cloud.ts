@@ -13,7 +13,7 @@ import type {
 export const LLM_PORT = "words-ex:llm";
 
 type Request =
-	| { id: number; op: "prepare"; cues: Cue[] }
+	| { id: number; op: "prepare"; cues: Cue[]; videoKey?: string }
 	| { id: number; op: "batch"; cues: Cue[]; context?: BatchContext }
 	| { id: number; op: "cancel" }
 	| { id: number; op: "ping" };
@@ -67,7 +67,7 @@ export function serveLlmPort(
 			if (!t) throw new Error("нет ключа Anthropic");
 			if (req.op === "prepare") {
 				if (!t.prepare) throw new Error("переводчик без подготовки");
-				return t.prepare(req.cues, abort.signal);
+				return t.prepare(req.cues, abort.signal, { videoKey: req.videoKey });
 			}
 			return t.translateBatch(req.cues, abort.signal, req.context);
 		})().then(
@@ -164,9 +164,14 @@ export function createCloudTranslator(
 
 	return {
 		info,
-		prepare: async (cues, signal) =>
+		prepare: async (cues, signal, scope) =>
 			(await call(
-				{ id: nextId++, op: "prepare", cues: [...cues] },
+				{
+					id: nextId++,
+					op: "prepare",
+					cues: [...cues],
+					videoKey: scope?.videoKey,
+				},
 				signal,
 			)) as Prep,
 		translateBatch: async (cues, signal, context) =>

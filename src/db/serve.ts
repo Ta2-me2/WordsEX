@@ -2,16 +2,20 @@ import { browser } from "#imports";
 import {
 	getTrack,
 	getTranslation,
+	getVideo,
 	openVideo,
 	putPrepared,
 	putTrack,
 	putTranslated,
+	usageOf,
 } from "./library";
 import { CHANNEL, type DbRequest, type DbResponse } from "./messages";
 import type { WordsDb } from "./schema";
 
 async function handle(db: WordsDb, req: DbRequest): Promise<unknown> {
 	if (req.op === "openVideo") return void (await openVideo(db, req.meta));
+	if (req.op === "getVideo") return getVideo(db, req.key);
+	if (req.op === "usageOf") return usageOf(db, req.videoKey);
 	if (req.op === "getTrack") return getTrack(db, req.key);
 	if (req.op === "putTrack") return putTrack(db, req.track);
 	if (req.op === "getTranslation") return getTranslation(db, req.key);

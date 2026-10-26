@@ -5,9 +5,11 @@ import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
 import { extensionSettings } from "../adapters/settings";
+import { sendTabStatus } from "../adapters/tab-status";
 import { loadTranslatorChoice } from "../adapters/translators/choice";
 import { createTranslatorPack } from "../adapters/translators/pack";
 import { loadDisplay } from "../core/display";
+import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
@@ -80,7 +82,7 @@ export default defineContentScript({
 				console.info("[Words EX] новый <video> на странице");
 			player.setVideo(next);
 		}, POLL_MS);
-		startSession({
+		const { subtitles } = startSession({
 			player,
 			overlay,
 			tab,
@@ -88,5 +90,9 @@ export default defineContentScript({
 			label: "Netflix, английская дорожка",
 			translation,
 		});
+		watchEpisode(
+			{ enabled: tab.enabled, subtitles, translation },
+			sendTabStatus,
+		);
 	},
 });

@@ -82,6 +82,34 @@ describe("облачный переводчик через фон", () => {
 		});
 	});
 
+	it("серия (videoKey) доходит до фона: и с пачкой, и с подготовкой", async () => {
+		const prepare = vi.fn(
+			async (
+				_cues: readonly Cue[],
+				_signal?: AbortSignal,
+				_scope?: { videoKey?: string },
+			) => PREP,
+		);
+		const translateBatch = vi.fn(
+			async (
+				_cues: readonly Cue[],
+				_signal?: AbortSignal,
+				_context?: unknown,
+			) => [],
+		);
+		const { proxy } = bridge({ info: CLAUDE_INFO, prepare, translateBatch });
+		await proxy.prepare?.(cues, undefined, { videoKey: "netflix:7" });
+		await proxy.translateBatch(cues, undefined, {
+			before: [],
+			after: [],
+			videoKey: "netflix:7",
+		});
+		expect(prepare.mock.calls[0]?.[2]).toEqual({ videoKey: "netflix:7" });
+		expect(translateBatch.mock.calls[0]?.[2]).toMatchObject({
+			videoKey: "netflix:7",
+		});
+	});
+
 	it("подготовка через фон", async () => {
 		const { proxy } = bridge({
 			info: CLAUDE_INFO,

@@ -3,9 +3,11 @@ import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
 import { extensionSettings } from "../adapters/settings";
+import { sendTabStatus } from "../adapters/tab-status";
 import { loadTranslatorChoice } from "../adapters/translators/choice";
 import { createTranslatorPack } from "../adapters/translators/pack";
 import { loadDisplay } from "../core/display";
+import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
@@ -54,7 +56,7 @@ export default defineContentScript({
 		createYoutubeChrome(container).placeButton(
 			mountPowerMenu(container, tab, { ...translation, display }).button,
 		);
-		startSession({
+		const { subtitles } = startSession({
 			player,
 			overlay,
 			tab,
@@ -62,5 +64,9 @@ export default defineContentScript({
 			label: "YouTube, дорожка от людей",
 			translation,
 		});
+		watchEpisode(
+			{ enabled: tab.enabled, subtitles, translation },
+			sendTabStatus,
+		);
 	},
 });

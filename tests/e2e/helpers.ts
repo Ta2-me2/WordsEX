@@ -228,3 +228,78 @@ export async function fakeClaudeApi(
 	});
 	return seen;
 }
+
+/** Строки `usage` серии (этап 8): читаем в service worker, где живёт БД. */
+export async function readUsage(
+	context: BrowserContext,
+	videoKey: string,
+): Promise<Record<string, unknown>[]> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(
+		(key) =>
+			new Promise<Record<string, unknown>[]>((done, fail) => {
+				const open = indexedDB.open("words-ex");
+				open.onerror = () => fail(open.error);
+				open.onsuccess = () => {
+					const db = open.result;
+					if (!db.objectStoreNames.contains("usage")) {
+						db.close();
+						return done([]);
+					}
+					const all = db.transaction("usage").objectStore("usage").getAll();
+					all.onerror = () => fail(all.error);
+					all.onsuccess = () => {
+						db.close();
+						done(
+							(all.result as Record<string, unknown>[]).filter(
+								(row) => row.videoKey === key,
+							),
+						);
+					};
+				};
+			}),
+		videoKey,
+	);
+}
+
+/**
+ * Панель «Серия» для вкладки с видео `videoKey`. В тесте панель — отдельная вкладка,
+ * поэтому id вкладки видео берём из статусов в `storage.session` и передаём через `?tab=`.
+ */
+export async function openEpisodePanel(
+	context: BrowserContext,
+	id: string,
+	videoKey: string,
+): Promise<Page> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	let tabId = "";
+	await expect
+		.poll(async () => {
+			tabId = await worker.evaluate(async (key) => {
+				// В service worker: глобал `chrome` расширения, типов его в тестах нет.
+				const { chrome } = globalThis as unknown as {
+					chrome: {
+						storage: {
+							session: { get(k: null): Promise<Record<string, unknown>> };
+						};
+					};
+				};
+				const all = await chrome.storage.session.get(null);
+				const found = Object.entries(all).find(
+					([, status]) =>
+						(status as { subtitles?: { videoKey?: string } }).subtitles
+							?.videoKey === key,
+				);
+				return found?.[0].split(":").at(-1) ?? "";
+			}, videoKey);
+			return tabId;
+		})
+		.not.toBe("");
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html?tab=${tabId}`);
+	return panel;
+}

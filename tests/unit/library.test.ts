@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import {
+	addUsage,
 	getTrack,
 	getTranslation,
+	getVideo,
 	openVideo,
 	putPrepared,
 	putTrack,
 	putTranslated,
+	usageOf,
 } from "../../src/db/library";
 import { openDb, type WordsDb } from "../../src/db/schema";
 
@@ -221,7 +224,7 @@ describe("translations", () => {
 });
 
 describe("схема", () => {
-	it("БД версии 1 открывается как версия 2 без потерь", async () => {
+	it("БД версии 1 открывается как текущая без потерь", async () => {
 		const name = `upgrade-${n++}`;
 		const v1 = new Dexie(name);
 		v1.version(1).stores({
@@ -236,7 +239,70 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(2);
+		expect(v2.verno).toBe(3);
 		await v2.delete();
+	});
+
+	it("БД версии 2 открывается как версия 3: переводы на месте, usage пустая", async () => {
+		const name = `upgrade-${n++}`;
+		const v2 = new Dexie(name);
+		v2.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v2.version(2).stores({ translations: "key, trackKey" });
+		await v2.table("translations").put({ key: "t", trackKey: "k", byCue: {} });
+		v2.close();
+
+		const v3 = openDb(name);
+		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
+		expect(await v3.usage.count()).toBe(0);
+		expect(v3.verno).toBe(3);
+		await v3.delete();
+	});
+});
+
+describe("usage", () => {
+	const row = (videoKey: string, tokensIn: number, costUsd: number) => ({
+		videoKey,
+		kind: "batch" as const,
+		provider: "anthropic",
+		model: "claude-haiku-5-5",
+		tokensIn,
+		tokensOut: 10,
+		costUsd,
+		at: 1,
+	});
+
+	it("итог серии — сумма её запросов, чужая серия не считается", async () => {
+		await addUsage(db, row("netflix:1", 100, 0.001));
+		await addUsage(db, row("netflix:1", 200, 0.002));
+		await addUsage(db, row("netflix:2", 999, 1));
+		const total = await usageOf(db, "netflix:1");
+		expect(total).toMatchObject({ requests: 2, tokensIn: 300, tokensOut: 20 });
+		expect(total.costUsd).toBeCloseTo(0.003, 6);
+	});
+
+	it("одинаковые запросы — разные строки", async () => {
+		await addUsage(db, row("netflix:1", 100, 0.001));
+		await addUsage(db, row("netflix:1", 100, 0.001));
+		expect(await db.usage.count()).toBe(2);
+	});
+
+	it("серия без запросов — нули", async () => {
+		expect(await usageOf(db, "youtube:x")).toEqual({
+			requests: 0,
+			tokensIn: 0,
+			tokensOut: 0,
+			costUsd: 0,
+		});
+	});
+
+	it("getVideo — запись видео или null", async () => {
+		await openVideo(db, episode, 1000);
+		expect((await getVideo(db, "netflix:81946364"))?.title).toBe(
+			"Let You Down",
+		);
+		expect(await getVideo(db, "netflix:0")).toBeNull();
 	});
 });

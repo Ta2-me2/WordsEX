@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { Episode } from "./Episode";
 import { Settings } from "./Settings";
 
 const TABS = [
@@ -26,11 +27,7 @@ export function App() {
 					</button>
 				))}
 			</div>
-			{tab === "episode" ? (
-				<p class="empty">Здесь будут слова и дневник серии (этап 17).</p>
-			) : (
-				<Settings />
-			)}
+			{tab === "episode" ? <Episode /> : <Settings />}
 		</main>
 	);
 }

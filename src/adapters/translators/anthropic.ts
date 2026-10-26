@@ -39,11 +39,17 @@ export interface MessagesClient {
 	};
 }
 
+/** Чей и какой запрос: по этому фон пишет строку `usage`. */
+export interface UsageMeta {
+	kind: "prepare" | "batch";
+	videoKey?: string;
+}
+
 /** Переводчик на Claude. Живёт в service worker: ключ не уходит на страницу. */
 export function createClaudeTranslator(
 	client: MessagesClient,
-	/** Токены каждого запроса; таблица `usage` — этап 8. */
-	onUsage?: (usage: Anthropic.Usage) => void,
+	/** Токены каждого реального запроса, включая повторы и половинки пачки (`usage`, F4). */
+	onUsage?: (usage: Anthropic.Usage, meta: UsageMeta) => void,
 ): Translator {
 	const ask = async <T>(
 		request: {
@@ -52,6 +58,7 @@ export function createClaudeTranslator(
 			schema: Record<string, unknown>;
 		},
 		parse: (text: string) => Parsed<T>,
+		meta: UsageMeta,
 		signal?: AbortSignal,
 	): Promise<Parsed<T>> => {
 		const message = await client.messages.create(
@@ -68,7 +75,7 @@ export function createClaudeTranslator(
 			},
 			{ signal },
 		);
-		onUsage?.(message.usage);
+		onUsage?.(message.usage, meta);
 		// Отказ модели и обрыв по длине — тот же невалидный ответ: повтор, потом деление.
 		if (message.stop_reason !== "end_turn")
 			return { ok: false, reason: `stop_reason ${message.stop_reason}` };
@@ -80,7 +87,7 @@ export function createClaudeTranslator(
 
 	return {
 		info: CLAUDE_INFO,
-		async prepare(cues, signal) {
+		async prepare(cues, signal, scope) {
 			const answer = await ask(
 				{
 					system: PREP_SYSTEM,
@@ -88,6 +95,7 @@ export function createClaudeTranslator(
 					schema: PREP_SCHEMA,
 				},
 				parsePrep,
+				{ kind: "prepare", videoKey: scope?.videoKey },
 				signal,
 			);
 			if (!answer.ok) throw new Error(`подготовка: ${answer.reason}`);
@@ -111,6 +119,7 @@ export function createClaudeTranslator(
 							schema: BATCH_SCHEMA,
 						},
 						(text) => parseBatch(text, part),
+						{ kind: "batch", videoKey: context?.videoKey },
 						signal,
 					),
 				signal,

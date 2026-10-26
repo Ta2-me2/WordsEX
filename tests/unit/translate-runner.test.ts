@@ -311,6 +311,30 @@ describe("translateTrack: подготовка и контекст", () => {
 		expect(rows.get(KEY)?.synopsis).toBeUndefined();
 	});
 
+	it("серия (videoKey) уходит в подготовку и в каждую пачку: по ней фон пишет usage", async () => {
+		const scopes: unknown[] = [];
+		const { translator, contexts } = llmTranslator();
+		const prepare = translator.prepare;
+		translator.prepare = (cues, signal, scope) => {
+			scopes.push(scope);
+			return prepare ? prepare(cues, signal, scope) : Promise.resolve(PREP);
+		};
+		await translateTrack({
+			translator,
+			store: memoryStore().store,
+			trackKey: TRACK,
+			videoKey: "youtube:abc",
+			cues: cuesOf(60),
+			signal: new AbortController().signal,
+			onCues: () => {},
+		});
+		expect(scopes).toEqual([{ videoKey: "youtube:abc" }]);
+		expect(contexts.map((c) => c?.videoKey)).toEqual([
+			"youtube:abc",
+			"youtube:abc",
+		]);
+	});
+
 	it("переводчик без подготовки (Chrome) — prepare не нужен", async () => {
 		const { translator, calls } = fakeTranslator();
 		const { store, rows } = memoryStore();

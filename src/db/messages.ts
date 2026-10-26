@@ -7,12 +7,15 @@ import type {
 	TranslationHead,
 	TranslationRecord,
 } from "../core/translation";
+import type { UsageTotal } from "../core/usage";
 import type { TrackRecord, VideoMeta } from "../core/video";
+import type { VideoRow } from "./schema";
 
 // Контент-скрипт → фон: БД живёт в фоне, в origin расширения (DECISIONS п. 42).
 // Клиент без Dexie: в контент-скрипт на чужой странице она не попадает.
 export type DbRequest =
 	| { channel: "words-ex:db"; op: "openVideo"; meta: VideoMeta }
+	| { channel: "words-ex:db"; op: "getVideo"; key: string }
 	| { channel: "words-ex:db"; op: "getTrack"; key: string }
 	| { channel: "words-ex:db"; op: "putTrack"; track: TrackRecord }
 	| { channel: "words-ex:db"; op: "getTranslation"; key: string }
@@ -28,7 +31,8 @@ export type DbRequest =
 			op: "putPrepared";
 			head: TranslationHead;
 			prep: Prep;
-	  };
+	  }
+	| { channel: "words-ex:db"; op: "usageOf"; videoKey: string };
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -45,9 +49,25 @@ async function call(req: DbRequest): Promise<unknown> {
 	return res.value;
 }
 
-/** В контент-скрипте: хранилище через сообщения фону. */
-export function createDbClient(): VideoStore & TranslationStore {
+/** Что панель читает из БД: видео и его токены (F12 «Серия»). */
+export interface LibraryReader {
+	getVideo(key: string): Promise<VideoRow | null>;
+	usageOf(videoKey: string): Promise<UsageTotal>;
+}
+
+/** В контент-скрипте и панели: хранилище через сообщения фону. */
+export function createDbClient(): VideoStore &
+	TranslationStore &
+	LibraryReader {
 	return {
+		getVideo: async (key) =>
+			(await call({
+				channel: CHANNEL,
+				op: "getVideo",
+				key,
+			})) as VideoRow | null,
+		usageOf: async (videoKey) =>
+			(await call({ channel: CHANNEL, op: "usageOf", videoKey })) as UsageTotal,
 		openVideo: async (meta) => {
 			await call({ channel: CHANNEL, op: "openVideo", meta });
 		},

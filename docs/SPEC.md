@@ -296,7 +296,7 @@ README.txt   что это за файл
 ### F12. Боковая панель (Side Panel)
 - **«Серия»:**
   - по умолчанию — видео активной вкладки; через список последних серий можно открыть предыдущую (например, после автоперехода);
-  - статус: субтитры, прогресс перевода, стоимость;
+  - статус: субтитры, прогресс перевода (кто переводит, X из N, ждёт ответа), токены и стоимость серии по `usage` (этап 8b);
   - слова;
   - дневник;
   - «Собрать аудио» (только при пакетной записи), «Экспорт в Words», «Экспорт субтитров».
@@ -379,7 +379,7 @@ README.txt   что это за файл
 | `words` | `uuid` | `videoKey`, `cueId`, `startMs`, `endMs`, `term`, `lemma`, `meaning`, `generalMeanings`, `ipa`, `example`, `exampleTranslation`, `audioKey?`, `createdAt`, `exportedAt?` |
 | `peeks` | `videoKey:cueId` | `startMs`, `endMs`, `count`, `firstAt`, `lastAt`, `audioKey?`, `selected`, `exportedAt?` |
 | `audio` | `uuid` | `blob`, `mime`, `seconds` |
-| `usage` | автоинкремент | `videoKey`, `kind` (`prepare` \| `batch` \| `lookup` \| `explain`), `provider`, `model`, `tokensIn`, `tokensOut`, `costUsd`, `at` — одна строка на каждый реальный запрос, попадание в кэш не пишется |
+| `usage` | автоинкремент | `videoKey`, `kind` (`prepare` \| `batch` \| `lookup` \| `explain`), `provider`, `model`, `tokensIn` (весь вход: обычный, чтение и запись кэша промпта), `tokensOut`, `costUsd`, `at` — одна строка на каждый реальный запрос, включая повторы и половинки пачки; попадание в кэш не пишется (с этапа 8b, схема v3) |
 | `known` | `lemma` | `term`, `source: "words"`, `importedAt` |
 
 ### Словарь

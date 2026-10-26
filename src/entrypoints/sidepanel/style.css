@@ -97,3 +97,18 @@ button[type="submit"] {
 [role="status"] {
 	color: var(--muted);
 }
+.episode h2 {
+	font-size: 15px;
+	margin: 0 0 8px;
+}
+.episode dl {
+	margin: 0 0 12px;
+}
+.episode dt {
+	color: var(--muted);
+	font-size: 12px;
+	margin-top: 8px;
+}
+.episode dd {
+	margin: 2px 0 0;
+}

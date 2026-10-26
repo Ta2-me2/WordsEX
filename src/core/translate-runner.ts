@@ -36,6 +36,8 @@ export async function translateTrack(deps: {
 	translator: Translator;
 	store: TranslationStore;
 	trackKey: string;
+	/** Чьи фразы: уходит переводчику для учёта токенов (`usage`). */
+	videoKey?: string;
 	cues: readonly Cue[];
 	signal: AbortSignal;
 	onCues: (byCue: Record<string, CueTranslation>) => void;
@@ -75,7 +77,15 @@ export async function translateTrack(deps: {
 			: [];
 	});
 	const prep = pending.length
-		? await prepared(translator, store, head, record, cues, signal)
+		? await prepared(
+				translator,
+				store,
+				head,
+				record,
+				cues,
+				signal,
+				deps.videoKey,
+			)
 		: undefined;
 
 	const translateOne = async (batch: readonly Cue[]) => {
@@ -86,6 +96,7 @@ export async function translateTrack(deps: {
 			const out = await translator.translateBatch(batch, signal, {
 				...neighborsOf(cues, batch),
 				prep,
+				videoKey: deps.videoKey,
 			});
 			if (signal.aborted) return;
 			const ids = new Set(batch.map((cue) => cue.id));
@@ -138,6 +149,7 @@ async function prepared(
 	record: TranslationRecord | null,
 	cues: readonly Cue[],
 	signal: AbortSignal,
+	videoKey: string | undefined,
 ): Promise<Prep | undefined> {
 	if (!translator.prepare) return undefined;
 	if (record?.synopsis !== undefined)
@@ -147,7 +159,7 @@ async function prepared(
 			synopsis: record.synopsis,
 		};
 	try {
-		const prep = await translator.prepare(cues, signal);
+		const prep = await translator.prepare(cues, signal, { videoKey });
 		if (signal.aborted) return undefined;
 		await store
 			.putPrepared(head, prep)
@@ -187,7 +199,9 @@ export interface TranslationControl {
 	/** Переводы дорожки по id фразы: их показывает оверлей. */
 	translations: Signal<ReadonlyMap<string, CueTranslation>>;
 	/** Дорожка для перевода; `null` — нет дорожки, выключено или сменилось видео. */
-	setTrack(track: { trackKey: string; cues: readonly Cue[] } | null): void;
+	setTrack(
+		track: { trackKey: string; videoKey?: string; cues: readonly Cue[] } | null,
+	): void;
 	/** Клик по кнопке Words EX: если пакет надо скачать, качаем сейчас — пока есть жест. */
 	gesture(): void;
 	/**
@@ -225,7 +239,11 @@ export function createTranslation(deps: {
 	let badKey = false;
 	let translator: Translator | null = null;
 	let usingPack = false;
-	let wanted: { trackKey: string; cues: readonly Cue[] } | null = null;
+	let wanted: {
+		trackKey: string;
+		videoKey?: string;
+		cues: readonly Cue[];
+	} | null = null;
 	let job: { trackKey: string; abort: AbortController } | null = null;
 	let installing = false;
 	// Ответ держится для одной дорожки: следующая серия спрашивает заново.
@@ -249,6 +267,7 @@ export function createTranslation(deps: {
 			translator,
 			store,
 			trackKey: current.trackKey,
+			videoKey: wanted.videoKey,
 			cues: wanted.cues,
 			signal: current.abort.signal,
 			position: deps.position,

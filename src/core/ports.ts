@@ -55,8 +55,15 @@ export interface VideoStore {
 /** Переводчик (F14). Где он живёт — в документе или в фоне, — ядро не знает. */
 export interface Translator {
 	readonly info: TranslatorInfo;
-	/** Подготовка по всей дорожке: глоссарий, пол персонажей, синопсис. Есть только у LLM. */
-	prepare?(cues: readonly Cue[], signal?: AbortSignal): Promise<Prep>;
+	/**
+	 * Подготовка по всей дорожке: глоссарий, пол персонажей, синопсис. Есть только у LLM.
+	 * `videoKey` — чья дорожка: по нему фон пишет токены в `usage`.
+	 */
+	prepare?(
+		cues: readonly Cue[],
+		signal?: AbortSignal,
+		scope?: { videoKey?: string },
+	): Promise<Prep>;
 	/** Перевод пачки фраз; фразы без ответа остаются непереведёнными. Контекст переводчик может не брать. */
 	translateBatch(
 		cues: readonly Cue[],

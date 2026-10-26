@@ -92,6 +92,8 @@ export interface BatchContext {
 	before: readonly Cue[];
 	after: readonly Cue[];
 	prep?: Prep;
+	/** Чья пачка: по нему фон пишет токены и цену в `usage`. */
+	videoKey?: string;
 }
 
 export const CONTEXT_SIZE = 5;

@@ -6,7 +6,9 @@ import {
 	fakeTranslator,
 	fixture,
 	isOn,
+	openEpisodePanel,
 	readDb,
+	readUsage,
 	serveVideo,
 	setPower,
 	translatedLines,
@@ -816,5 +818,87 @@ test("настройки: «спрашивать» включено по умо�
 		await panel.reload();
 		await panel.getByRole("tab", { name: "Настройки" }).click();
 		await expect(panel.getByTestId("paid-confirm")).not.toBeChecked();
+	});
+});
+
+// Этап 8b: таблица `usage` и панель «Серия».
+test("usage: строка на каждый запрос к Claude; панель «Серия» — субтитры, прогресс, токены и цена; перезагрузка — новых строк нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		await expect
+			.poll(async () => (await readUsage(context, "youtube:e2e")).length)
+			.toBe(api.prepare + api.batch);
+		const rows = await readUsage(context, "youtube:e2e");
+		expect(rows.map((r) => r.kind).sort()).toEqual(["batch", "prepare"]);
+		expect(rows[0]).toMatchObject({
+			provider: "anthropic",
+			model: "claude-haiku-5-5",
+			tokensIn: 100,
+			tokensOut: 50,
+		});
+
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await expect(panel.getByTestId("episode-title")).toContainText(
+			"E2E video e2e",
+		);
+		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
+			"5 фраз, en.human",
+		);
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Claude Haiku 5.5: 5 из 5 — готово",
+		);
+		// 2 запроса по 100 + 50 токенов: (200 × 0,1 + 100 × 0,5) / 1M ≈ $0,0001.
+		await expect(panel.getByTestId("episode-cost")).toHaveText(
+			"2 запроса: вход 200, выход 100 токенов, ≈ $0,0001",
+		);
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		expect(await readUsage(context, "youtube:e2e")).toHaveLength(2);
+		await expect(panel.getByTestId("episode-cost")).toHaveText(
+			"2 запроса: вход 200, выход 100 токенов, ≈ $0,0001",
+		);
+	});
+});
+
+test("панель «Серия» обновляется сама: ждёт ответа → «да» на плеере → прогресс и цена", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page } = await openFakeYoutube(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			/^ждёт ответа: Claude Haiku 5\.5, ≈ 1 тыс\. токенов/,
+		);
+		await expect(panel.getByTestId("episode-cost")).toHaveText(
+			"запросов к платному переводчику не было",
+		);
+
+		await page.locator("#words-ex-menu").getByTestId("confirm-yes").click();
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Claude Haiku 5.5: 5 из 5 — готово",
+		);
+		await expect(panel.getByTestId("episode-cost")).toContainText("2 запроса");
+
+		await setPower(page, false);
+		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
+			"Words EX выключен на этой вкладке",
+		);
+	});
+});
+
+test("панель «Серия» без видео — подсказка", async () => {
+	await withExtension(BUILD_DIR, async (_context, id) => {
+		const panel = await _context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await expect(panel.getByTestId("episode-empty")).toBeVisible();
 	});
 });

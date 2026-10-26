@@ -121,11 +121,42 @@ describe("Claude: запрос", () => {
 		expect(content[1]?.text).toContain("Translate:\n#0\nHang in there 0");
 	});
 
-	it("токены каждого запроса отдаются наружу", async () => {
+	it("токены каждого запроса отдаются наружу — с видом запроса и серией", async () => {
 		const { client } = fakeClient();
 		const usage = vi.fn();
-		await createClaudeTranslator(client, usage).translateBatch(cuesOf(1));
-		expect(usage).toHaveBeenCalledWith({ input_tokens: 10, output_tokens: 5 });
+		await createClaudeTranslator(client, usage).translateBatch(
+			cuesOf(1),
+			undefined,
+			{ before: [], after: [], videoKey: "netflix:1" },
+		);
+		expect(usage).toHaveBeenCalledWith(
+			{ input_tokens: 10, output_tokens: 5 },
+			{ kind: "batch", videoKey: "netflix:1" },
+		);
+	});
+
+	it("подготовка — свой вид запроса и серия из scope", async () => {
+		const { client } = fakeClient(() => JSON.stringify(PREP));
+		const usage = vi.fn();
+		await createClaudeTranslator(client, usage).prepare?.(
+			cuesOf(2),
+			undefined,
+			{ videoKey: "youtube:x" },
+		);
+		expect(usage).toHaveBeenCalledWith(expect.anything(), {
+			kind: "prepare",
+			videoKey: "youtube:x",
+		});
+	});
+
+	it("повтор и деление пачки — по строке usage на каждый реальный запрос", async () => {
+		const { client, calls } = fakeClient((body, n) =>
+			n <= 2 ? "мусор" : translateAll(body),
+		);
+		const usage = vi.fn();
+		await createClaudeTranslator(client, usage).translateBatch(cuesOf(10));
+		expect(calls).toHaveLength(4);
+		expect(usage).toHaveBeenCalledTimes(4);
 	});
 
 	it("сигнал отмены уходит в SDK", async () => {
