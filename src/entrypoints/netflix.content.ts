@@ -59,12 +59,13 @@ export default defineContentScript({
 			nativeCss: ".player-timedtext{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
 		});
-		// Над «Skip Intro» и «Следующая серия»: они ~110 px над низом плеера в окне и на весь экран.
+		// Над «Skip Intro» и «Следующая серия»: их верх ~165 px над низом плеера в окне и на весь экран
+		// (MacBook Air 13", скриншоты пользователя).
 		const menu = mountPowerMenu(
 			container,
 			tab,
 			{ ...translation, display },
-			"max(20%, 125px)",
+			"max(22%, 190px)",
 		);
 		const chrome = createNetflixChrome(container);
 		chrome.placeButton(menu.button);

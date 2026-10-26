@@ -238,7 +238,13 @@ function Ask({
 	const state = translation.status.value;
 	if (!tab.enabled.value || state.kind !== "confirm") return null;
 	return (
-		<ConfirmBar state={state} onAnswer={(yes) => translation.answer(yes)} />
+		<ConfirmBar
+			state={state}
+			onAnswer={(yes) => translation.answer(yes)}
+			onClose={() => {
+				tab.enabled.value = false;
+			}}
+		/>
 	);
 }
 

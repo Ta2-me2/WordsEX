@@ -912,3 +912,20 @@ test("панель «Серия» без видео — подсказка", asy
 		await expect(panel.getByTestId("episode-empty")).toBeVisible();
 	});
 });
+
+test("крестик на вопросе о платном переводе выключает Words EX: плашки нет, запросов нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page } = await openFakeYoutube(context);
+		const ask = page.locator("#words-ex-menu").getByTestId("confirm");
+		await ask.getByTestId("confirm-close").click();
+		await expect(ask).toHaveCount(0);
+		expect(await isOn(page)).toBe("false");
+		// Выключено — сайт работает как обычно: родные субтитры на месте.
+		await expect(page.locator(".ytp-caption-window-container")).toBeVisible();
+		await page.waitForTimeout(500);
+		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(await translatedLines(page)).toBe(0);
+	});
+});

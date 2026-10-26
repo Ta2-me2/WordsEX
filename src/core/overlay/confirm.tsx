@@ -25,22 +25,43 @@ export const CONFIRM_STYLE = `
 }
 .ask button:hover { background: rgba(255, 255, 255, 0.24); }
 .ask button.yes { background: #e50914; }
-.ask button.yes:hover { background: #f6121d; }`;
+.ask button.yes:hover { background: #f6121d; }
+.ask .head { display: flex; align-items: flex-start; gap: 8px; }
+.ask .head span { flex: 1; }
+.ask button.close {
+	flex: none; padding: 0 2px; background: none; font-size: 20px; line-height: 1; opacity: 0.6;
+}
+.ask button.close:hover { background: none; opacity: 1; }`;
 
 /**
  * Вопрос о платном переводе поверх плеера: появляется сам, когда расширение включили
- * на серии без перевода. «Да» — облачный провайдер, «нет» — бесплатный Chrome.
+ * на серии без перевода. «Да» — облачный провайдер, «нет» — бесплатный Chrome,
+ * крестик — выключить Words EX на вкладке: включили случайно.
  */
 export function ConfirmBar({
 	state,
 	onAnswer,
+	onClose,
 }: {
 	state: Asking;
 	onAnswer(yes: boolean): void;
+	onClose(): void;
 }) {
 	return (
 		<div class="ask" role="alertdialog" data-testid="confirm">
-			<span>{confirmText(state)}</span>
+			<div class="head">
+				<span>{confirmText(state)}</span>
+				<button
+					type="button"
+					class="close"
+					title="Выключить Words EX"
+					aria-label="Выключить Words EX"
+					data-testid="confirm-close"
+					onClick={onClose}
+				>
+					×
+				</button>
+			</div>
 			<div class="buttons">
 				<button
 					type="button"
