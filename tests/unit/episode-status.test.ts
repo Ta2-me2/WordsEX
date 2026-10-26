@@ -25,6 +25,7 @@ const status = (over: Partial<EpisodeStatus> = {}): EpisodeStatus => ({
 	subtitles: track,
 	translation: { kind: "ready", by: "Claude Haiku 5.5" },
 	translated: 120,
+	fallback: 0,
 	...over,
 });
 
@@ -58,6 +59,15 @@ describe("панель «Серия»: перевод", () => {
 			"Claude Haiku 5.5: 120 из 374",
 		);
 		expect(text({ kind: "ready" }, 374)).toBe("Chrome: 374 из 374 — готово");
+		expect(
+			translationText(
+				status({
+					translation: { kind: "ready", by: "Claude Haiku 5.5" },
+					translated: 374,
+					fallback: 12,
+				}),
+			),
+		).toBe("Claude Haiku 5.5: 374 из 374 — готово, из них запасной Chrome: 12");
 	});
 
 	it("ждёт ответа — с оценкой", () => {
@@ -183,11 +193,15 @@ describe("watchEpisode", () => {
 
 		subtitles.value = track;
 		translation.status.value = { kind: "ready" };
-		translations.value = new Map([["0", { ru: "да", idioms: [] }]]);
+		translations.value = new Map([
+			["0", { ru: "да", idioms: [] }],
+			["1", { ru: "нет", idioms: [], fallback: "network" }],
+		]);
 		expect(sent.at(-1)).toMatchObject({
 			subtitles: track,
 			translation: { kind: "ready" },
-			translated: 1,
+			translated: 2,
+			fallback: 1,
 		});
 		const count = sent.length;
 		// Новый объект с тем же содержимым — не шлём.

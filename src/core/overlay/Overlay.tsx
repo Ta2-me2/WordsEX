@@ -51,6 +51,11 @@ export function Overlay({
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>
 					{view.text}
+					{view.source && (
+						<span class="src" data-testid="fallback">
+							{view.source}
+						</span>
+					)}
 				</div>
 			)}
 		</div>

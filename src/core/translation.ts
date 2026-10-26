@@ -228,11 +228,25 @@ export interface TranslationView {
 	text: string;
 	/** `note` — не перевод, а пояснение: готовится, нужен пакет, недоступен. */
 	look: "open" | "blur" | "note";
+	/** Подпись запасного перевода: кто перевёл и почему не основной (F4). */
+	source?: string;
+}
+
+/** «Chrome · нет сети» — подпись строки запасного перевода (решение 26.10.2026). */
+export function fallbackLabel(reason: FallbackReason): string {
+	const why = {
+		network: "нет сети",
+		limit: "лимит",
+		refusal: "отказ модели",
+		invalid: "ошибка ответа",
+	}[reason];
+	return `Chrome · ${why}`;
 }
 
 /**
  * Строка перевода под фразой (F2, F3). «На слух» — только по ↑ при любом способе.
  * «Всегда» — по способу; пояснение вместо перевода — только по ↑, чтобы не висело под каждой строкой.
+ * Запасной перевод показывается так же, с подписью.
  */
 export function translationView(input: {
 	mode: "hear" | "always";
@@ -240,15 +254,17 @@ export function translationView(input: {
 	reveal: boolean;
 	ru: string | undefined;
 	pack: PackKind;
+	fallback?: FallbackReason;
 }): TranslationView | null {
-	const { mode, display, reveal, ru, pack } = input;
+	const { mode, display, reveal, ru, pack, fallback } = input;
 	if (!ru) {
 		if (!reveal) return null;
 		return { text: noteFor(pack), look: "note" };
 	}
-	if (reveal) return { text: ru, look: "open" };
+	const source = fallback ? { source: fallbackLabel(fallback) } : {};
+	if (reveal) return { text: ru, look: "open", ...source };
 	if (mode === "hear" || display === "hidden") return null;
-	return { text: ru, look: display };
+	return { text: ru, look: display, ...source };
 }
 
 function noteFor(pack: PackKind): string {

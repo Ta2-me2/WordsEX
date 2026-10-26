@@ -22,7 +22,9 @@ const STYLE = `
 }
 .ru[data-look="blur"] { filter: blur(6px); }
 .ru[data-look="blur"]:hover { filter: none; }
-.ru[data-look="note"] { font-style: italic; color: #ccc; }`;
+.ru[data-look="note"] { font-style: italic; color: #ccc; }
+/* Подпись запасного перевода: мелко и серо, размывается вместе с переводом. */
+.src { margin-left: 0.6em; font-size: 0.7em; color: #9a9a9a; white-space: nowrap; }`;
 
 export interface OverlayOptions {
 	/** CSS, прячущий родные субтитры сайта, пока расширение включено. */
@@ -44,12 +46,14 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const translation = computed(() => {
 		const cue = shown.value;
 		if (!cue || !t) return null;
+		const translated = t.control.translations.value.get(cue.id);
 		return translationView({
 			mode: t.mode.value,
 			display: t.display.value,
 			reveal: reveal.value,
-			ru: t.control.translations.value.get(cue.id)?.ru,
+			ru: translated?.ru,
 			pack: t.control.status.value.kind,
+			fallback: translated?.fallback,
 		});
 	});
 	const host = document.createElement("div");

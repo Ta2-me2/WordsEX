@@ -16,6 +16,8 @@ export interface EpisodeStatus {
 	subtitles: Subtitles;
 	translation: PackState;
 	translated: number;
+	/** Из них переведено запасным Chrome (F4). */
+	fallback: number;
 }
 
 /** Шлёт статус при каждом изменении: включили, пришла дорожка, легла пачка перевода. */
@@ -34,6 +36,9 @@ export function watchEpisode(
 			subtitles: deps.subtitles.value,
 			translation: deps.translation.status.value,
 			translated: deps.translation.translations.value.size,
+			fallback: [...deps.translation.translations.value.values()].filter(
+				(t) => t.fallback,
+			).length,
 		};
 		const json = JSON.stringify(status);
 		if (json === last) return;
@@ -53,12 +58,13 @@ export function subtitlesText(status: EpisodeStatus): string {
 
 /** Прогресс перевода (F4): кто переводит и сколько готово, или почему не переводит. */
 export function translationText(status: EpisodeStatus): string | null {
-	const { subtitles, translation: state, translated } = status;
+	const { subtitles, translation: state, translated, fallback } = status;
 	if (!status.enabled || subtitles.kind !== "track") return null;
 	switch (state.kind) {
 		case "ready": {
 			const done = translated >= subtitles.cues ? " — готово" : "";
-			return `${state.by ?? "Chrome"}: ${translated} из ${subtitles.cues}${done}`;
+			const spare = fallback ? `, из них запасной Chrome: ${fallback}` : "";
+			return `${state.by ?? "Chrome"}: ${translated} из ${subtitles.cues}${done}${spare}`;
 		}
 		case "confirm":
 			return `ждёт ответа: ${state.by}, ${costText(state.cost)}`;

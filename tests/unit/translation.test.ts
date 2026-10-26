@@ -7,6 +7,7 @@ import {
 	costText,
 	type Display,
 	estimateCost,
+	fallbackLabel,
 	headOf,
 	missingCues,
 	neighborsOf,
@@ -342,5 +343,42 @@ describe("translationView", () => {
 		expect(translationView({ mode, display, reveal, ru: text, pack })).toEqual(
 			expected,
 		);
+	});
+
+	it("запасной перевод — с подписью причины; скрытый — без неё", () => {
+		const view = (
+			over: Partial<Parameters<typeof translationView>[0]>,
+		): TranslationView | null =>
+			translationView({
+				mode: "always",
+				display: "blur",
+				reveal: false,
+				ru: "привет",
+				pack: "ready",
+				fallback: "network",
+				...over,
+			});
+		expect(view({})).toEqual({
+			text: "привет",
+			look: "blur",
+			source: "Chrome · нет сети",
+		});
+		expect(view({ mode: "hear", reveal: true })).toEqual({
+			text: "привет",
+			look: "open",
+			source: "Chrome · нет сети",
+		});
+		expect(view({ mode: "hear" })).toBeNull();
+		expect(view({ fallback: undefined })).toEqual({
+			text: "привет",
+			look: "blur",
+		});
+		expect(
+			(["limit", "refusal", "invalid"] as const).map(fallbackLabel),
+		).toEqual([
+			"Chrome · лимит",
+			"Chrome · отказ модели",
+			"Chrome · ошибка ответа",
+		]);
 	});
 });

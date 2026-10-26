@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
 	chooseProvider,
+	type FakeClaudeOptions,
 	fakeClaudeApi,
 	fixture,
 	isOn,
@@ -588,6 +589,53 @@ test("Netflix: Claude переводит серию, ↑ показывает е
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText("claude: Second line.");
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+// Этап 9: сеть пропала посреди перевода серии — серия переведена, запасные строки помечены.
+test("Netflix: сеть пропала посреди перевода — серия переведена до конца, подпись «нет сети»; сеть вернулась — переводятся только они", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		// Пачки по 2 фразы: 3 пачки на серию.
+		await context.addInitScript(() =>
+			localStorage.setItem("words-ex:fake-batch-size", "2"),
+		);
+		const sent: string[][] = [];
+		const options: FakeClaudeOptions = {
+			offlineAfter: 1,
+			onBatch: (ids) => sent.push(ids),
+		};
+		await fakeClaudeApi(context, options);
+		await chooseProvider(context, id, "anthropic", "sk-ant-e2e-0000");
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 20_000 })
+			.toMatch(
+				/перевод netflix:1001:en\.human: из кэша 0, переведено [12], запасной [34],/,
+			);
+		const row = await readDb(
+			context,
+			"translations",
+			"netflix:1001:en.human:anthropic:claude-haiku-5-5:3",
+		);
+		const byCue = (row?.byCue ?? {}) as Record<string, { fallback?: string }>;
+		const spare = Object.keys(byCue).filter((k) => byCue[k]?.fallback);
+		expect(Object.keys(byCue)).toHaveLength(5);
+		expect(spare.length).toBe(5 - sent.flat().length);
+
+		const [start = 0] = CUES[Number(spare[0])] ?? [];
+		await userSeek(page, start + 1500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(page.getByTestId("fallback")).toHaveText("Chrome · нет сети");
+
+		options.offlineAfter = undefined;
+		sent.length = 0;
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`из кэша 5, переведено ${spare.length}`);
+		expect(sent.flat().sort()).toEqual([...spare].sort());
 	});
 });
 

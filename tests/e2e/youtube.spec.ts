@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
 	chooseProvider,
+	type FakeClaudeOptions,
 	fakeClaudeApi,
 	fakeTranslator,
 	fixture,
@@ -927,5 +928,159 @@ test("крестик на вопросе о платном переводе вы
 		await page.waitForTimeout(500);
 		expect(api).toEqual({ prepare: 0, batch: 0 });
 		expect(await translatedLines(page)).toBe(0);
+	});
+});
+
+// Этап 9: отказы, лимиты, офлайн. Запасной перевод — подделка Chrome (`ru: <строка>`).
+type CueRow = { ru: string; idioms: unknown[]; fallback?: string };
+
+const claudeCues = async (context: BrowserContext) =>
+	((await readDb(context, "translations", CLAUDE_TRANSLATION))?.byCue ??
+		{}) as Record<string, CueRow>;
+
+// Пачки по 2 фразы: в двойнике 5 фраз — 3 пачки, есть «посреди серии».
+const smallBatches = (context: BrowserContext) =>
+	context.addInitScript(() =>
+		localStorage.setItem("words-ex:fake-batch-size", "2"),
+	);
+
+/** ↑ на фразе `index`: перевод и подпись под ней. */
+async function revealAt(page: Page, index: number) {
+	const [start = 0] = CUES[index] ?? [];
+	await setTime(page, start + 1500);
+	await page.keyboard.press("ArrowLeft");
+	await page.keyboard.press("ArrowUp");
+}
+
+test("Claude: сеть пропала посреди перевода — серия переведена до конца, запасные строки с подписью; сеть вернулась — переводятся только они", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await smallBatches(context);
+		const sent: string[][] = [];
+		const options: FakeClaudeOptions = {
+			offlineAfter: 1,
+			onBatch: (ids) => sent.push(ids),
+		};
+		await fakeClaudeApi(context, options);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 20_000 })
+			.toMatch(
+				/перевод youtube:e2e:en\.human: из кэша 0, переведено [12], запасной [34],/,
+			);
+		const byCue = await claudeCues(context);
+		expect(Object.keys(byCue)).toHaveLength(5);
+		const spare = Object.keys(byCue).filter((k) => byCue[k]?.fallback);
+		// Дошла одна пачка (1 или 2 фразы), остальное — Chrome с пометкой «сеть».
+		expect(spare.length).toBe(5 - sent.flat().length);
+		for (const k of spare) {
+			expect(byCue[k]?.fallback).toBe("network");
+			expect(byCue[k]?.ru).toMatch(/^ru: /);
+		}
+		for (const k of sent.flat()) expect(byCue[k]?.ru).toMatch(/^claude: /);
+
+		await revealAt(page, Number(spare[0]));
+		await expect(page.getByTestId("fallback")).toHaveText("Chrome · нет сети");
+		await expect(ruText(page)).toContainText("ru: ");
+
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			`Claude Haiku 5.5: 5 из 5 — готово, из них запасной Chrome: ${spare.length}`,
+		);
+
+		// Сеть вернулась: при открытии к API уходят только помеченные строки.
+		options.offlineAfter = undefined;
+		sent.length = 0;
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(
+				`перевод youtube:e2e:en.human: из кэша 5, переведено ${spare.length}`,
+			);
+		expect(sent.flat().sort()).toEqual([...spare].sort());
+		const again = await claudeCues(context);
+		expect(Object.values(again).filter((t) => t.fallback)).toEqual([]);
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Claude Haiku 5.5: 5 из 5 — готово",
+		);
+		await revealAt(page, Number(spare[0]));
+		await expect(ruText(page)).toHaveText(/^claude: /);
+		await expect(page.getByTestId("fallback")).toHaveCount(0);
+	});
+});
+
+test("Claude: 429 дважды — повтор после паузы, переводит Claude, запасного нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { rateLimit: 2 });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5, за");
+		expect(api.batch).toBe(3);
+		expect(
+			Object.values(await claudeCues(context)).map((t) => t.fallback),
+		).toEqual([undefined, undefined, undefined, undefined, undefined]);
+	});
+});
+
+test("Claude: 429 всегда — после повторов Chrome с подписью «лимит»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { rateLimit: Infinity });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 20_000 })
+			.toContain("из кэша 0, переведено 0, запасной 5");
+		// Попытка и 3 повтора.
+		expect(api.batch).toBe(4);
+		await revealAt(page, 1);
+		await expect(ruText(page)).toContainText("ru: Second line.");
+		await expect(page.getByTestId("fallback")).toHaveText("Chrome · лимит");
+	});
+});
+
+test("Claude: отказ модели — Chrome с подписью «отказ модели»; повторное открытие — 0 запросов", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { refuse: true });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 0, запасной 5");
+		// Повтор той же пачки; 5 фраз пополам не делятся.
+		expect(api.batch).toBe(2);
+		expect((await claudeCues(context))["1"]).toEqual({
+			ru: "ru: Second line.",
+			idioms: [],
+			fallback: "refusal",
+		});
+		await revealAt(page, 1);
+		await expect(page.getByTestId("fallback")).toHaveText(
+			"Chrome · отказ модели",
+		);
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		expect(api.batch).toBe(2);
+	});
+});
+
+test("«всегда», размыт: подпись запасного перевода размыта вместе с ним", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context, { refuse: true });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect.poll(() => logs.join("\n")).toContain("запасной 5");
+		await setPower(page, true, "always");
+		await setTime(page, 4500);
+		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
+		await expect(ruText(page).getByTestId("fallback")).toHaveText(
+			"Chrome · отказ модели",
+		);
 	});
 });

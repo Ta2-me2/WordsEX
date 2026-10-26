@@ -310,6 +310,8 @@ export function createTranslation(deps: {
 	position?: () => number;
 	/** Есть ли сеть и чем ждать между повторами: в контент-скрипте — `navigator.onLine`. */
 	retry?: RetryDeps;
+	/** Размер пачки; задаёт только сборка E2E. */
+	batchSize?: number;
 }): TranslationControl {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
@@ -353,6 +355,7 @@ export function createTranslation(deps: {
 			signal: current.abort.signal,
 			position: deps.position,
 			retry: deps.retry,
+			batchSize: deps.batchSize,
 			// Запасной — Chrome, если пакет готов; берём на каждой пачке: пакет могли докачать.
 			fallback: usingPack ? undefined : () => packTranslator,
 			onCues: (byCue) => {

@@ -139,13 +139,13 @@ export async function chooseProvider(
 }
 
 // Ответ Messages API: текст и причина остановки.
-const claudeMessage = (text: string) => ({
+const claudeMessage = (text: string, stop = "end_turn") => ({
 	id: "msg_e2e",
 	type: "message",
 	role: "assistant",
 	model: "claude-haiku-5-5",
 	content: [{ type: "text", text }],
-	stop_reason: "end_turn",
+	stop_reason: stop,
 	stop_sequence: null,
 	usage: { input_tokens: 100, output_tokens: 50 },
 });
@@ -156,15 +156,32 @@ const CORS = {
 	"access-control-allow-methods": "POST, OPTIONS",
 };
 
+/** Как ведёт себя поддельный API. Объект читается на каждый запрос: тест может менять его на ходу. */
+export interface FakeClaudeOptions {
+	/** Сколько первых ответов на пачки испортить. */
+	garbage?: number;
+	/** Ответить на всё ошибкой HTTP. */
+	status?: number;
+	/** Сколько первых запросов пачек получат 429 с `retry-after: 0`; `Infinity` — всегда. */
+	rateLimit?: number;
+	/** После скольких пачек пропадает сеть (запросы пачек обрываются); подготовка проходит. */
+	offlineAfter?: number;
+	/** Модель отказывается отвечать на пачки (`stop_reason: refusal`). */
+	refuse?: boolean;
+	/** id фраз каждой пачки, дошедшей до API. */
+	onBatch?: (ids: string[]) => void;
+}
+
 /**
  * Поддельный API Anthropic: запросы фона перехватываются в контексте. Подготовка — глоссарий,
- * пачка — `claude: <фраза>` с идиомой из первых двух слов. `garbage` — сколько первых ответов
- * на пачки испортить, `status` — ответить ошибкой HTTP.
+ * пачка — `claude: <фраза>` с идиомой из первых двух слов. Сбои — по `FakeClaudeOptions`.
  */
 export async function fakeClaudeApi(
 	context: BrowserContext,
-	options: { garbage?: number; status?: number } = {},
+	options: FakeClaudeOptions = {},
 ) {
+	let limited = 0;
+	let answered = 0;
 	const seen = { prepare: 0, batch: 0 };
 	await context.route("https://api.anthropic.com/**", (route) => {
 		const request = route.request();
@@ -176,6 +193,42 @@ export async function fakeClaudeApi(
 		};
 		const prepare = body.system.startsWith("You prepare");
 		seen[prepare ? "prepare" : "batch"]++;
+		// Фразы для перевода — после «Translate:», до контекста после.
+		const all = body.messages[0]?.content.map((c) => c.text).join("\n") ?? "";
+		const part =
+			all.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? "";
+		const blocks = part.split(/^#/m).filter(Boolean);
+		if (!prepare) {
+			if (limited < (options.rateLimit ?? 0)) {
+				limited++;
+				return route.fulfill({
+					status: 429,
+					headers: {
+						...CORS,
+						"retry-after": "0",
+						"access-control-expose-headers": "retry-after",
+					},
+					contentType: "application/json",
+					body: JSON.stringify({
+						type: "error",
+						error: { type: "rate_limit_error", message: "rate limited" },
+					}),
+				});
+			}
+			if (
+				options.offlineAfter !== undefined &&
+				answered >= options.offlineAfter
+			)
+				return route.abort("internetdisconnected");
+			answered++;
+			options.onBatch?.(blocks.map((b) => b.split("\n")[0] ?? ""));
+			if (options.refuse)
+				return route.fulfill({
+					headers: CORS,
+					contentType: "application/json",
+					body: JSON.stringify(claudeMessage("", "refusal")),
+				});
+		}
 		if (options.status)
 			return route.fulfill({
 				status: options.status,
@@ -195,29 +248,22 @@ export async function fakeClaudeApi(
 			});
 		else if (seen.batch <= (options.garbage ?? 0)) text = "не JSON";
 		else {
-			// Фразы для перевода — после «Translate:», до контекста после.
-			const all = body.messages[0]?.content.map((c) => c.text).join("\n") ?? "";
-			const part =
-				all.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? "";
-			const items = part
-				.split(/^#/m)
-				.filter(Boolean)
-				.map((block) => {
-					const [id = "", ...lines] = block.trimEnd().split("\n");
-					const line = lines.join("\n");
-					return {
-						// Как живой Claude: иногда id с «#» из разметки.
-						id: Number(id) % 2 ? `#${id}` : id,
-						ru: `claude: ${line}`,
-						// Идиома — первые два слова реплики: номера слов найдёт расширение.
-						idioms: [
-							{
-								expr: line.split(" ").slice(0, 2).join(" "),
-								meaning: "идиома",
-							},
-						],
-					};
-				});
+			const items = blocks.map((block) => {
+				const [id = "", ...lines] = block.trimEnd().split("\n");
+				const line = lines.join("\n");
+				return {
+					// Как живой Claude: иногда id с «#» из разметки.
+					id: Number(id) % 2 ? `#${id}` : id,
+					ru: `claude: ${line}`,
+					// Идиома — первые два слова реплики: номера слов найдёт расширение.
+					idioms: [
+						{
+							expr: line.split(" ").slice(0, 2).join(" "),
+							meaning: "идиома",
+						},
+					],
+				};
+			});
 			text = JSON.stringify({ items });
 		}
 		return route.fulfill({

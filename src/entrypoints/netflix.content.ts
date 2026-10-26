@@ -7,7 +7,10 @@ import { createNetflixSource } from "../adapters/platforms/netflix/source";
 import { extensionSettings } from "../adapters/settings";
 import { sendTabStatus } from "../adapters/tab-status";
 import { loadTranslatorChoice } from "../adapters/translators/choice";
-import { createTranslatorPack } from "../adapters/translators/pack";
+import {
+	batchSizeOverride,
+	createTranslatorPack,
+} from "../adapters/translators/pack";
 import { loadDisplay } from "../core/display";
 import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
@@ -54,6 +57,7 @@ export default defineContentScript({
 			choice: loadTranslatorChoice(),
 			position: () => player.currentMs(),
 			retry: { online: () => navigator.onLine },
+			batchSize: batchSizeOverride(),
 		});
 		const display = loadDisplay(extensionSettings());
 		const overlay = mountOverlay(container, {

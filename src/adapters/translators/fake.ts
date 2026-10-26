@@ -8,7 +8,8 @@ import { CHROME_INFO } from "./chrome";
 // Подделка Chrome Translator для E2E (DECISIONS п. 54). Глобалы у страницы и контент-скрипта
 // разные, а localStorage и DOM общие. Тест ставит до загрузки страницы:
 //   localStorage `words-ex:fake-translator` — availability (по умолчанию available);
-//   localStorage `words-ex:fake-delay` — задержка перевода строки, мс.
+//   localStorage `words-ex:fake-delay` — задержка перевода строки, мс;
+//   localStorage `words-ex:fake-batch-size` — размер пачки перевода (`batchSizeOverride`).
 // Сама подделка пишет `data-words-ex-translated` на `<html>` — сколько строк перевела на этой странице.
 const root = () => document.documentElement;
 const setting = (key: string) => localStorage.getItem(`words-ex:fake-${key}`);
