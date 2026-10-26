@@ -20,6 +20,8 @@ import type { TranslationControl } from "./translate-runner";
 export interface OverlayControl {
 	show(cue: Cue): void;
 	hide(): void;
+	/** ↑: показать или скрыть перевод показанной фразы (F3). */
+	toggleReveal(): void;
 	/** Родные субтитры сайта: видны, пока расширение выключено. */
 	setNative(visible: boolean): void;
 }
@@ -48,6 +50,7 @@ export function startSession(deps: {
 			else if (effect.type === "pause") player.pause();
 			else if (effect.type === "show") overlay.show(effect.cue);
 			else if (effect.type === "hide") overlay.hide();
+			else if (effect.type === "reveal") overlay.toggleReveal();
 			else if (effect.type === "mode") tab.mode.value = effect.mode;
 		}
 		return ours;

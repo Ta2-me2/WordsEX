@@ -1,6 +1,9 @@
-import { signal } from "@preact/signals";
+import { computed, type Signal, signal } from "@preact/signals";
 import { h, render } from "preact";
 import type { Cue } from "../cues";
+import type { Mode } from "../navigation";
+import type { TranslationControl } from "../translate-runner";
+import { type Display, translationView } from "../translation";
 import { followFullscreen } from "./fullscreen";
 import { Overlay } from "./Overlay";
 
@@ -11,16 +14,44 @@ const STYLE = `
 	max-width: 80%; padding: 0.2em 0.6em; border-radius: 4px;
 	background: rgba(8, 8, 8, 0.75); color: #fff; text-align: center;
 	font: 500 28px/1.3 system-ui, sans-serif; white-space: pre-wrap;
-}`;
+}
+/* Перевод под репликой (F2): размытый раскрывается наведением — ему нужны события мыши. */
+.ru {
+	margin-top: 0.2em; font-size: 0.8em; color: #ffe9a8; pointer-events: auto;
+	transition: filter 0.15s;
+}
+.ru[data-look="blur"] { filter: blur(6px); }
+.ru[data-look="blur"]:hover { filter: none; }
+.ru[data-look="note"] { font-style: italic; color: #ccc; }`;
 
 export interface OverlayOptions {
 	/** CSS, прячущий родные субтитры сайта, пока расширение включено. */
 	nativeCss: string;
+	/** Перевод под репликой (F2, F3): переводы дорожки, режим и способ показа. */
+	translation?: {
+		control: Pick<TranslationControl, "translations" | "status">;
+		mode: Signal<Mode>;
+		display: Signal<Display>;
+	};
 }
 
 export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	let container = initial;
 	const shown = signal<Cue | null>(null);
+	// Перевод раскрыт ↑. Новая фраза приходит со скрытым, повтор той же (↓) — нет.
+	const reveal = signal(false);
+	const t = options.translation;
+	const translation = computed(() => {
+		const cue = shown.value;
+		if (!cue || !t) return null;
+		return translationView({
+			mode: t.mode.value,
+			display: t.display.value,
+			reveal: reveal.value,
+			ru: t.control.translations.value.get(cue.id)?.ru,
+			pack: t.control.status.value.kind,
+		});
+	});
 	const host = document.createElement("div");
 	host.id = "words-ex-overlay";
 	const root = host.attachShadow({ mode: "open" });
@@ -29,7 +60,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
-	render(h(Overlay, { shown }), mountPoint);
+	render(h(Overlay, { shown, translation }), mountPoint);
 
 	const hideNative = document.createElement("style");
 	hideNative.textContent = options.nativeCss;
@@ -43,12 +74,17 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			if (!document.fullscreenElement?.contains(host)) next.append(host);
 		},
 		show(cue: Cue) {
+			if (shown.peek()?.id !== cue.id) reveal.value = false;
 			shown.value = cue;
 			host.dataset.state = "shown";
 		},
 		hide() {
+			reveal.value = false;
 			shown.value = null;
 			host.dataset.state = "hidden";
+		},
+		toggleReveal() {
+			if (shown.peek()) reveal.value = !reveal.peek();
 		},
 		// Выключено (F2) — родные субтитры сайта на месте.
 		setNative(visible: boolean) {

@@ -66,7 +66,9 @@ const setTime = (page: Page, ms: number) =>
 	page.locator("video").evaluate((v: HTMLVideoElement, t) => {
 		v.currentTime = t / 1000;
 	}, ms);
-const cueText = (page: Page) => page.locator("#words-ex-overlay .cue");
+// Только реплика: перевод живёт в той же плашке ниже (`.ru`).
+const cueText = (page: Page) => page.locator("#words-ex-overlay .lines");
+const ruText = (page: Page) => page.getByTestId("translation");
 
 async function expectPausedAtEnd(page: Page, index: number) {
 	const [start, end] = CUES[index] ?? [0, 0];
@@ -518,5 +520,131 @@ test("перевод: пакет не скачан и кнопку не нажи
 			page.locator("#words-ex-menu").getByTestId("translator-status"),
 		).toHaveText("Перевод готов");
 		await expect.poll(() => translatedLines(page)).toBe(5);
+	});
+});
+
+test("↑ в «на слух»: перевод показанной фразы, ↑ ещё раз скрывает, новая фраза — без перевода", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await expect.poll(() => logs.join("\n")).toContain("переведено 5");
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect(ruText(page)).toHaveCount(0);
+
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("ru: Second line.");
+		await expect(ruText(page)).toHaveAttribute("data-look", "open");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveCount(0);
+
+		await page.keyboard.press("ArrowUp");
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Third line.");
+		await expect(ruText(page)).toHaveCount(0);
+		expect(await siteKeys(page)).not.toContain("ArrowUp");
+	});
+});
+
+test("↑ в «на слух» без показанной фразы ничего не делает и сайту не уходит", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 2000);
+		await page.keyboard.press("ArrowUp");
+		await expect(page.locator("#words-ex-overlay .cue")).toHaveCount(0);
+		expect(await siteKeys(page)).not.toContain("ArrowUp");
+		expect((await state(page)).paused).toBe(false);
+	});
+});
+
+test("выключено: ↑ уходит сайту", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false);
+		await page.keyboard.press("ArrowUp");
+		await expect.poll(() => siteKeys(page)).toContain("ArrowUp");
+	});
+});
+
+async function pickDisplay(page: Page, display: "open" | "blur" | "hidden") {
+	await page.locator("#words-ex-button").click();
+	await page
+		.locator(`#words-ex-menu [data-testid="display-${display}"]`)
+		.click();
+	await expect(
+		page.locator(`#words-ex-menu [data-testid="display-${display}"]`),
+	).toHaveAttribute("aria-checked", "true");
+	await page.keyboard.press("Escape");
+}
+
+test("«всегда»: способ показа из меню — размыт по умолчанию, открыт, скрыт до ↑; держится после перезагрузки", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false);
+		await setPower(page, true, "always");
+		await expect.poll(() => logs.join("\n")).toContain("переведено 5");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 4500);
+		await expect(cueText(page)).toHaveText("Second line.");
+
+		// По умолчанию — размыт; ↑ раскрывает.
+		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
+		await expect(ruText(page)).toHaveText("ru: Second line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveAttribute("data-look", "open");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
+
+		await pickDisplay(page, "open");
+		await expect(ruText(page)).toHaveAttribute("data-look", "open");
+
+		await pickDisplay(page, "hidden");
+		await expect(ruText(page)).toHaveCount(0);
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("ru: Second line.");
+		// Следующая строка — снова скрыта.
+		await setTime(page, 7500);
+		await expect(cueText(page)).toHaveText("Third line.");
+		await expect(ruText(page)).toHaveCount(0);
+
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain("из кэша 5");
+		await page.locator("#words-ex-button").click();
+		await expect(
+			page.locator('#words-ex-menu [data-testid="display-hidden"]'),
+		).toHaveAttribute("aria-checked", "true");
+	});
+});
+
+test("↑ до перевода фразы — «перевод готовится…», потом перевод сам", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await context.addInitScript(() =>
+			localStorage.setItem("words-ex:fake-delay", "1500"),
+		);
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 2900);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("перевод готовится…");
+		await expect(ruText(page)).toHaveAttribute("data-look", "note");
+		await expect(ruText(page)).toHaveText("ru: First line.", {
+			timeout: 10_000,
+		});
+	});
+});
+
+test("правый Shift на паузе подсмотра продолжает, как Пробел; при обычном просмотре видео не трогает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expectPausedAtEnd(page, 1);
+
+		await page.keyboard.press("ShiftRight");
+		await expect(cueText(page)).toHaveCount(0);
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+
+		await page.keyboard.press("ShiftRight");
+		await page.waitForTimeout(300);
+		expect((await state(page)).paused).toBe(false);
 	});
 });

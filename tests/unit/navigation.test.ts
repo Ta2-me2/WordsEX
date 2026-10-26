@@ -190,11 +190,14 @@ describe("клавиша × режим × состояние", () => {
 		["выкл", OFF, "ArrowDown", 2900, OFF, [P], null],
 		["выкл", OFF, "Space", 2900, OFF, [P], null],
 		["выкл", OFF, "KeyH", 2900, OFF, [P], null],
+		["выкл", OFF, "ArrowUp", 2900, OFF, [P], null],
 		// «На слух», ничего не показано.
 		["на слух", IDLE, "ArrowLeft", 2900, peek(0), ["seek", "show", "play"], 0],
 		["на слух", IDLE, "ArrowRight", 2900, peek(1), ["seek", "show", "play"], 1],
 		["на слух", IDLE, "ArrowDown", 2900, peek(0), ["seek", "show", "play"], 0],
 		["на слух", IDLE, "Space", 2900, IDLE, [P], null],
+		// ↑ без показанной фразы ничего не делает и сайту не уходит.
+		["на слух", IDLE, "ArrowUp", 2900, IDLE, [S], null],
 		["на слух", IDLE, "KeyH", 2900, follow(0), ["mode", "show"], null],
 		[
 			"на слух, между фразами",
@@ -234,6 +237,16 @@ describe("клавиша × режим × состояние", () => {
 			1,
 		],
 		["подсмотр", peek(1), "Space", 5500, IDLE, ["hide", "play"], null],
+		["подсмотр", peek(1), "ArrowUp", 5500, peek(1), ["reveal"], null],
+		[
+			"пауза подсмотра",
+			peek(1, false),
+			"ArrowUp",
+			7000,
+			peek(1, false),
+			["reveal"],
+			null,
+		],
 		[
 			"подсмотр: H отменяет паузу",
 			peek(1),
@@ -318,6 +331,7 @@ describe("клавиша × режим × состояние", () => {
 			0,
 		],
 		["всегда, нет фразы", follow(-1), "Space", 4000, follow(-1), [P], null],
+		["всегда, нет фразы", follow(-1), "ArrowUp", 4000, follow(-1), [S], null],
 		[
 			"всегда, нет фразы",
 			follow(-1),
@@ -365,6 +379,16 @@ describe("клавиша × режим × состояние", () => {
 			1,
 		],
 		["всегда, фраза", follow(1), "Space", 6000, follow(1), [P], null],
+		["всегда, фраза", follow(1), "ArrowUp", 6000, follow(1), ["reveal"], null],
+		[
+			"всегда, перемотка не дошла",
+			follow(-1, 1),
+			"ArrowUp",
+			4000,
+			follow(-1, 1),
+			["reveal"],
+			null,
+		],
 		["всегда, фраза", follow(1), "KeyH", 6000, IDLE, ["mode", "hide"], null],
 		// «Всегда», своя перемотка ещё не дошла: время старое, считаем от цели.
 		[

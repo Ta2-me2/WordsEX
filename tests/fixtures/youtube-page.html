@@ -27,6 +27,14 @@
 		if (e.key === "ArrowLeft" && !e.target.closest?.("input"))
 			video.currentTime = Math.max(0, video.currentTime - 5);
 	});
+	// Пробел — по отпусканию, как у живого YouTube (живая проверка 6b).
+	window.__siteKeyups = [];
+	document.addEventListener("keyup", (e) => {
+		window.__siteKeyups.push(e.key);
+		if (e.key === " " && !e.target.closest?.("input")) {
+			if (video.paused) video.play(); else video.pause();
+		}
+	});
 	window.__videoClicks = 0;
 	video.addEventListener("click", () => {
 		window.__videoClicks++;

@@ -35,6 +35,22 @@ describe("listenKeys", () => {
 			"ArrowLeft",
 		]);
 		expect(press({ key: " ", code: "Space" }).keys).toEqual(["Space"]);
+		expect(press({ key: "ArrowUp", code: "ArrowUp" })).toEqual({
+			keys: ["ArrowUp"],
+			prevented: true,
+		});
+	});
+
+	it("правый Shift — как Пробел, левый — не наш", () => {
+		expect(press({ key: "Shift", code: "ShiftRight", shiftKey: true })).toEqual(
+			{
+				keys: ["Space"],
+				prevented: true,
+			},
+		);
+		expect(
+			press({ key: "Shift", code: "ShiftLeft", shiftKey: true }).keys,
+		).toEqual([]);
 	});
 
 	it("с модификаторами и чужие клавиши не трогает", () => {
@@ -49,10 +65,37 @@ describe("listenKeys", () => {
 	it("в поле ввода не трогает", () => {
 		const input = document.createElement("input");
 		document.body.append(input);
+		expect(
+			press({ key: "Shift", code: "ShiftRight", shiftKey: true }, input).keys,
+		).toEqual([]);
 		expect(press({ key: "р", code: "KeyH" }, input)).toEqual({
 			keys: [],
 			prevented: false,
 		});
 		input.remove();
+	});
+});
+
+describe("отпускание клавиши", () => {
+	function release(init: KeyboardEventInit) {
+		const event = new KeyboardEvent("keyup", {
+			bubbles: true,
+			cancelable: true,
+			composed: true,
+			...init,
+		});
+		document.body.dispatchEvent(event);
+		return event.defaultPrevented;
+	}
+
+	it("погашенная клавиша гасится и при отпускании — один раз", () => {
+		press({ key: " ", code: "Space" });
+		expect(release({ key: " ", code: "Space" })).toBe(true);
+		expect(release({ key: " ", code: "Space" })).toBe(false);
+	});
+
+	it("клавиша, ушедшая сайту, при отпускании тоже уходит", () => {
+		press({ key: "j", code: "KeyJ" });
+		expect(release({ key: "j", code: "KeyJ" })).toBe(false);
 	});
 });

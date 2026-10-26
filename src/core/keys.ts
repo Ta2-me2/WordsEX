@@ -4,6 +4,7 @@ const KEYS: Record<string, NavKey> = {
 	ArrowLeft: "ArrowLeft",
 	ArrowRight: "ArrowRight",
 	ArrowDown: "ArrowDown",
+	ArrowUp: "ArrowUp",
 	" ": "Space",
 };
 
@@ -18,13 +19,24 @@ function isTyping(event: KeyboardEvent): boolean {
 	});
 }
 
-/** Клавиши F3 в capture-фазе на window. `handle` возвращает true, если клавиша наша и её надо погасить. */
+/**
+ * Клавиши F3 в capture-фазе на window. `handle` возвращает true, если клавиша наша и её надо погасить.
+ * Погашенная клавиша гасится и при отпускании: YouTube ставит паузу и play Пробелом по keyup
+ * (живая проверка 6b) — иначе он сразу снимает наш play.
+ */
 export function listenKeys(handle: (key: NavKey) => boolean): void {
+	const held = new Set<string>();
 	const swallow = (event: KeyboardEvent) => {
 		// H — по физической клавише: на русской раскладке `key` = «р».
-		const key = event.code === "KeyH" ? "KeyH" : KEYS[event.key];
+		// Правый Shift — второй Пробел: всё управление под правой рукой (F3).
+		const rightShift = event.code === "ShiftRight";
+		const key = rightShift
+			? "Space"
+			: event.code === "KeyH"
+				? "KeyH"
+				: KEYS[event.key];
 		if (!key || event.ctrlKey || event.metaKey || event.altKey) return false;
-		if (event.shiftKey || isTyping(event)) return false;
+		if ((event.shiftKey && !rightShift) || isTyping(event)) return false;
 		return key;
 	};
 	window.addEventListener(
@@ -32,6 +44,16 @@ export function listenKeys(handle: (key: NavKey) => boolean): void {
 		(event) => {
 			const key = swallow(event);
 			if (!key || !handle(key)) return;
+			held.add(event.code);
+			event.preventDefault();
+			event.stopImmediatePropagation();
+		},
+		true,
+	);
+	window.addEventListener(
+		"keyup",
+		(event) => {
+			if (!held.delete(event.code)) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 		},

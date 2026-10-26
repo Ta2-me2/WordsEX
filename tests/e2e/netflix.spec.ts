@@ -91,7 +91,9 @@ const userSeek = (page: Page, ms: number) =>
 			}),
 		ms,
 	);
-const cueText = (page: Page) => page.locator("#words-ex-overlay .cue");
+// Только реплика: перевод живёт в той же плашке ниже (`.ru`).
+const cueText = (page: Page) => page.locator("#words-ex-overlay .lines");
+const ruText = (page: Page) => page.getByTestId("translation");
 
 async function expectPausedAtEnd(page: Page, index: number) {
 	const [start, end] = CUES[index] ?? [0, 0];
@@ -553,5 +555,18 @@ test("Netflix: перевод серии в кэше; следующая сер�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод netflix:1002:en.human: из кэша 0, переведено 2");
+	});
+});
+
+test("Netflix: ↑ в «на слух» показывает перевод фразы", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await expect.poll(() => logs.join("\n")).toContain("переведено 5");
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("ru: Second line.");
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
 });

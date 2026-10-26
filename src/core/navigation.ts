@@ -10,6 +10,7 @@ export type NavKey =
 	| "ArrowLeft"
 	| "ArrowRight"
 	| "ArrowDown"
+	| "ArrowUp"
 	| "Space"
 	| "KeyH";
 
@@ -28,6 +29,8 @@ export type Effect =
 	| { type: "pause" }
 	| { type: "show"; cue: Cue }
 	| { type: "hide" }
+	// ↑: показать или скрыть перевод показанной фразы. Новая фраза приходит со скрытым (F3).
+	| { type: "reveal" }
 	| { type: "mode"; mode: Mode }
 	| { type: "swallow" }
 	| { type: "passThrough" };
@@ -42,6 +45,7 @@ export const IDLE: NavState = { kind: "idle" };
 
 const SWALLOW: Effect = { type: "swallow" };
 const PASS: Effect = { type: "passThrough" };
+const REVEAL: Effect = { type: "reveal" };
 
 function showFrom(index: number, cues: readonly Cue[]): Step {
 	const cue = cueAt(cues, index);
@@ -108,6 +112,9 @@ function hearKey(
 ): Step {
 	const peek = state.kind === "peek" ? state.index : null;
 	switch (key) {
+		// Без показанной фразы ↑ ничего не делает и сайту не уходит (решение 6b).
+		case "ArrowUp":
+			return { state, effects: [peek === null ? SWALLOW : REVEAL] };
 		case "ArrowLeft":
 		case "ArrowDown": {
 			if (key === "ArrowDown" && peek !== null) return showFrom(peek, cues);
@@ -148,6 +155,12 @@ function followKey(
 		case "ArrowDown":
 			target = pending ?? nextBase(cues, nowMs);
 			break;
+		// Перевод текущей строки; между строками показывать нечего.
+		case "ArrowUp":
+			return {
+				state,
+				effects: [(pending ?? state.shown) >= 0 ? REVEAL : SWALLOW],
+			};
 		default:
 			return { state, effects: [PASS] };
 	}

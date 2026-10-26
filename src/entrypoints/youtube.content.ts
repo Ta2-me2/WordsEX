@@ -2,7 +2,9 @@ import { defineContentScript } from "#imports";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
+import { extensionSettings } from "../adapters/settings";
 import { createTranslatorPack } from "../adapters/translators/pack";
+import { loadDisplay } from "../core/display";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
@@ -35,17 +37,19 @@ export default defineContentScript({
 		console.info("[Words EX] youtube.content");
 		const { video, container } = await whenPlayer();
 		const player = createYoutubePlayer(video);
-		const overlay = mountOverlay(container, {
-			nativeCss: ".ytp-caption-window-container{display:none!important}",
-		});
 		const tab = loadTabState(pageSessionStorage());
 		const db = createDbClient();
 		const translation = createTranslation({
 			pack: createTranslatorPack(),
 			store: db,
 		});
+		const display = loadDisplay(extensionSettings());
+		const overlay = mountOverlay(container, {
+			nativeCss: ".ytp-caption-window-container{display:none!important}",
+			translation: { control: translation, mode: tab.mode, display },
+		});
 		createYoutubeChrome(container).placeButton(
-			mountPowerMenu(container, tab, translation).button,
+			mountPowerMenu(container, tab, { ...translation, display }).button,
 		);
 		startSession({
 			player,

@@ -4,7 +4,9 @@ import { post } from "../adapters/platforms/netflix/bridge";
 import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
+import { extensionSettings } from "../adapters/settings";
 import { createTranslatorPack } from "../adapters/translators/pack";
+import { loadDisplay } from "../core/display";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
@@ -41,16 +43,18 @@ export default defineContentScript({
 		const player = createNetflixPlayer(video, (op, ms) =>
 			post({ source: BRIDGE, type: "cmd", op, ms }),
 		);
-		const overlay = mountOverlay(container, {
-			nativeCss: ".player-timedtext{display:none!important}",
-		});
 		const tab = loadTabState(pageSessionStorage());
 		const db = createDbClient();
 		const translation = createTranslation({
 			pack: createTranslatorPack(),
 			store: db,
 		});
-		const menu = mountPowerMenu(container, tab, translation);
+		const display = loadDisplay(extensionSettings());
+		const overlay = mountOverlay(container, {
+			nativeCss: ".player-timedtext{display:none!important}",
+			translation: { control: translation, mode: tab.mode, display },
+		});
+		const menu = mountPowerMenu(container, tab, { ...translation, display });
 		const chrome = createNetflixChrome(container);
 		chrome.placeButton(menu.button);
 		setInterval(() => {

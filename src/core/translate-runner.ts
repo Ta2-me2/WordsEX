@@ -6,6 +6,7 @@ import {
 	type CueTranslation,
 	headOf,
 	missingCues,
+	type PackKind,
 	type TranslationRecord,
 } from "./translation";
 
@@ -83,15 +84,12 @@ export async function translateTrack(deps: {
 
 /** Что с переводчиком без ключа: проверяем, нужен жест для скачивания, качается, готов. */
 export type PackState =
-	| { kind: "checking" }
-	| { kind: "unavailable" }
-	| { kind: "needs-download" }
-	| { kind: "downloading"; progress: number }
-	| { kind: "ready" };
+	| { kind: Exclude<PackKind, "downloading"> }
+	| { kind: "downloading"; progress: number };
 
 export interface TranslationControl {
 	status: Signal<PackState>;
-	/** Переводы показанной дорожки по id фразы; на этапе 6b их покажет оверлей. */
+	/** Переводы дорожки по id фразы: их показывает оверлей. */
 	translations: Signal<ReadonlyMap<string, CueTranslation>>;
 	/** Дорожка для перевода; `null` — нет дорожки, выключено или сменилось видео. */
 	setTrack(track: { trackKey: string; cues: readonly Cue[] } | null): void;

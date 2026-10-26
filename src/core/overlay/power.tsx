@@ -1,8 +1,9 @@
-import { effect, signal } from "@preact/signals";
+import { effect, type Signal, signal } from "@preact/signals";
 import { render } from "preact";
 import type { Mode } from "../navigation";
 import type { TabState } from "../tab-state";
 import type { PackState, TranslationControl } from "../translate-runner";
+import type { Display } from "../translation";
 import { followFullscreen } from "./fullscreen";
 
 const STYLE = `
@@ -11,7 +12,7 @@ const STYLE = `
 	position: absolute; pointer-events: auto; min-width: 200px; padding: 6px;
 	border-radius: 8px; background: rgba(28, 28, 28, 0.94); color: #fff;
 	font: 500 14px/1.3 system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-	transform: translateX(-50%);
+	transform: translateX(-50%); overflow-y: auto; box-sizing: border-box;
 }
 button {
 	all: unset; box-sizing: border-box; display: flex; width: 100%; align-items: center;
@@ -28,6 +29,7 @@ button[aria-disabled="true"]:hover { background: none; }
 [aria-checked="true"] .switch { background: #e50914; }
 [aria-checked="true"] .switch::after { left: 14px; }
 .radio { width: 14px; text-align: center; }
+.label { padding: 6px 10px 2px; opacity: 0.6; font-size: 12px; }
 hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.15); margin: 4px 0; }
 kbd { font: inherit; opacity: 0.6; }
 .status { padding: 6px 10px; opacity: 0.7; font-size: 13px; }`;
@@ -37,7 +39,50 @@ const MODES: { mode: Mode; label: string; key?: string }[] = [
 	{ mode: "always", label: "Всегда", key: "H" },
 ];
 
-type TranslationUi = Pick<TranslationControl, "status" | "gesture">;
+// Способ показа перевода в «всегда» (F2); до этапа 27 выбирается здесь.
+const DISPLAYS: { display: Display; label: string }[] = [
+	{ display: "open", label: "Открыт" },
+	{ display: "blur", label: "Размыт" },
+	{ display: "hidden", label: "Скрыт" },
+];
+
+function Radio({
+	id,
+	checked,
+	disabled,
+	label,
+	hint,
+	onPick,
+}: {
+	id: string;
+	checked: boolean;
+	disabled: boolean;
+	label: string;
+	hint?: string;
+	onPick(): void;
+}) {
+	return (
+		<button
+			type="button"
+			role="menuitemradio"
+			data-testid={id}
+			aria-checked={checked}
+			aria-disabled={disabled}
+			onClick={() => {
+				if (!disabled) onPick();
+			}}
+		>
+			<span>
+				<span class="radio">{checked ? "●" : "○"}</span> {label}
+			</span>
+			{hint && <kbd>{hint}</kbd>}
+		</button>
+	);
+}
+
+type TranslationUi = Pick<TranslationControl, "status" | "gesture"> & {
+	display: Signal<Display>;
+};
 
 // Перевод без ключа (F14): что с языковым пакетом.
 function packText(state: PackState): string {
@@ -81,7 +126,7 @@ function Menu({
 	translation,
 }: {
 	tab: TabState;
-	at: { left: number; bottom: number };
+	at: { left: number; bottom: number; maxHeight: number };
 	translation?: TranslationUi;
 }) {
 	const on = tab.enabled.value;
@@ -89,7 +134,11 @@ function Menu({
 		<div
 			class="menu"
 			role="menu"
-			style={{ left: `${at.left}px`, bottom: `${at.bottom}px` }}
+			style={{
+				left: `${at.left}px`,
+				bottom: `${at.bottom}px`,
+				maxHeight: `${at.maxHeight}px`,
+			}}
 		>
 			<button
 				type="button"
@@ -105,26 +154,34 @@ function Menu({
 			</button>
 			<hr />
 			{MODES.map(({ mode, label, key }) => (
-				<button
+				<Radio
 					key={mode}
-					type="button"
-					role="menuitemradio"
-					data-testid={`mode-${mode}`}
-					aria-checked={tab.mode.value === mode}
-					aria-disabled={!on}
-					onClick={() => {
-						if (on) tab.mode.value = mode;
+					id={`mode-${mode}`}
+					checked={tab.mode.value === mode}
+					disabled={!on}
+					label={label}
+					hint={key}
+					onPick={() => {
+						tab.mode.value = mode;
 					}}
-				>
-					<span>
-						<span class="radio">{tab.mode.value === mode ? "●" : "○"}</span>{" "}
-						{label}
-					</span>
-					{key && <kbd>{key}</kbd>}
-				</button>
+				/>
 			))}
 			{translation && (
 				<>
+					<hr />
+					<div class="label">Перевод в «всегда»</div>
+					{DISPLAYS.map(({ display, label }) => (
+						<Radio
+							key={display}
+							id={`display-${display}`}
+							checked={translation.display.value === display}
+							disabled={!on}
+							label={label}
+							onPick={() => {
+								translation.display.value = display;
+							}}
+						/>
+					))}
 					<hr />
 					<TranslatorStatus translation={translation} />
 				</>
@@ -198,7 +255,11 @@ export function mountPowerMenu(
 	isolate(button);
 
 	// Где открыто меню: над кнопкой, в координатах host.
-	const at = signal<{ left: number; bottom: number } | null>(null);
+	const at = signal<{
+		left: number;
+		bottom: number;
+		maxHeight: number;
+	} | null>(null);
 	const open = () => {
 		const b = button.getBoundingClientRect();
 		const h = host.getBoundingClientRect();
@@ -208,6 +269,8 @@ export function mountPowerMenu(
 				h.width - 110,
 			),
 			bottom: h.bottom - b.top + 8,
+			// Маленький плеер (мини-плеер, узкое окно): меню не вылезает за его верх, а прокручивается.
+			maxHeight: Math.max(b.top - h.top - 16, 120),
 		};
 	};
 	effect(() => {
