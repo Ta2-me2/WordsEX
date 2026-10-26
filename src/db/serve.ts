@@ -3,6 +3,7 @@ import {
 	getTrack,
 	getTranslation,
 	openVideo,
+	putPrepared,
 	putTrack,
 	putTranslated,
 } from "./library";
@@ -14,6 +15,7 @@ async function handle(db: WordsDb, req: DbRequest): Promise<unknown> {
 	if (req.op === "getTrack") return getTrack(db, req.key);
 	if (req.op === "putTrack") return putTrack(db, req.track);
 	if (req.op === "getTranslation") return getTranslation(db, req.key);
+	if (req.op === "putPrepared") return putPrepared(db, req.head, req.prep);
 	return putTranslated(db, req.head, req.byCue, req.batch);
 }
 

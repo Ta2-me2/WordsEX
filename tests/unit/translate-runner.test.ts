@@ -11,7 +11,9 @@ import {
 	translateTrack,
 } from "../../src/core/translate-runner";
 import type {
+	BatchContext,
 	CueTranslation,
+	Prep,
 	TranslationRecord,
 } from "../../src/core/translation";
 
@@ -53,10 +55,15 @@ function memoryStore() {
 		putTranslated: async (head, byCue, batch) => {
 			const old = rows.get(head.key);
 			rows.set(head.key, {
+				...old,
 				...head,
 				byCue: { ...old?.byCue, ...byCue },
 				batches: [...(old?.batches ?? []), batch],
 			});
+		},
+		putPrepared: async (head, prep) => {
+			const old = rows.get(head.key);
+			rows.set(head.key, { byCue: {}, batches: [], ...old, ...head, ...prep });
 		},
 	};
 	return { store, rows };
@@ -184,10 +191,130 @@ describe("translateTrack", () => {
 		const store: TranslationStore = {
 			getTranslation: () => Promise.reject(new Error("БД")),
 			putTranslated: () => Promise.reject(new Error("БД")),
+			putPrepared: () => Promise.reject(new Error("БД")),
 		};
 		expect(await run(translator, store, cuesOf(3)).done).toMatchObject({
 			translated: 3,
 		});
+	});
+});
+
+const PREP: Prep = {
+	glossary: [{ en: "Joey", ru: "Джоуи" }],
+	characters: [{ name: "Joey", gender: "m" }],
+	synopsis: "Друзья в кафе.",
+};
+
+// LLM-переводчик: подготовка и контекст пачки (F4, этап 7).
+function llmTranslator(prepare: () => Promise<Prep> = async () => PREP) {
+	const prepares: number[] = [];
+	const contexts: (BatchContext | undefined)[] = [];
+	const translator: Translator = {
+		info: INFO,
+		prepare: async (cues) => {
+			prepares.push(cues.length);
+			return prepare();
+		},
+		translateBatch: async (cues, _signal, context) => {
+			contexts.push(context);
+			return cues.map((c) => ({
+				id: c.id,
+				ru: `ru ${c.text}`,
+				idioms: [{ tokens: [0], expr: "line", meaning: "строка" }],
+			}));
+		},
+	};
+	return { translator, prepares, contexts };
+}
+
+describe("translateTrack: подготовка и контекст", () => {
+	it("подготовка — один раз по всей дорожке, ложится в кэш и уходит в каждую пачку", async () => {
+		const { translator, prepares, contexts } = llmTranslator();
+		const { store, rows } = memoryStore();
+		await run(translator, store, cuesOf(120)).done;
+		expect(prepares).toEqual([120]);
+		expect(contexts.map((c) => c?.prep)).toEqual([PREP, PREP, PREP]);
+		expect(rows.get(KEY)).toMatchObject(PREP);
+	});
+
+	it("идиомы из ответа ложатся в перевод фразы", async () => {
+		const { store, rows } = memoryStore();
+		const { done, seen } = run(llmTranslator().translator, store, cuesOf(2));
+		await done;
+		expect(seen["1"]?.idioms).toEqual([
+			{ tokens: [0], expr: "line", meaning: "строка" },
+		]);
+		expect(rows.get(KEY)?.byCue["1"]?.idioms).toHaveLength(1);
+	});
+
+	it("контекст — по 5 соседей из полной дорожки, у краёв меньше", async () => {
+		const { translator, contexts } = llmTranslator();
+		const { store } = memoryStore();
+		await run(translator, store, cuesOf(120)).done;
+		const ids = (cues: readonly Cue[] | undefined) => cues?.map((c) => c.id);
+		expect(ids(contexts[0]?.before)).toEqual([]);
+		expect(ids(contexts[0]?.after)).toEqual(["50", "51", "52", "53", "54"]);
+		expect(ids(contexts[1]?.before)).toEqual(["45", "46", "47", "48", "49"]);
+		expect(ids(contexts[2]?.after)).toEqual([]);
+	});
+
+	it("соседи берутся и из уже переведённых фраз", async () => {
+		const { store } = memoryStore();
+		await store.putTranslated(
+			{
+				key: KEY,
+				trackKey: TRACK,
+				provider: "fake",
+				model: "m",
+				promptVersion: 1,
+			},
+			Object.fromEntries(
+				["0", "1", "2"].map((id) => [id, { ru: "старое", idioms: [] }]),
+			),
+			{ range: ["0", "2"], status: "done" },
+		);
+		const { translator, contexts } = llmTranslator();
+		await run(translator, store, cuesOf(6)).done;
+		expect(contexts[0]?.before.map((c) => c.id)).toEqual(["0", "1", "2"]);
+	});
+
+	it("полный кэш с подготовкой — 0 запросов: ни подготовки, ни пачек", async () => {
+		const { store } = memoryStore();
+		await run(llmTranslator().translator, store, cuesOf(60)).done;
+		const again = llmTranslator();
+		const { done } = run(again.translator, store, cuesOf(60));
+		expect(await done).toMatchObject({ cached: 60, translated: 0 });
+		expect(again.prepares).toEqual([]);
+		expect(again.contexts).toEqual([]);
+	});
+
+	it("недостающие фразы при готовой подготовке — подготовка из кэша", async () => {
+		const { store } = memoryStore();
+		await run(llmTranslator().translator, store, cuesOf(10)).done;
+		const again = llmTranslator();
+		await run(again.translator, store, cuesOf(12)).done;
+		expect(again.prepares).toEqual([]);
+		expect(again.contexts[0]?.prep).toEqual(PREP);
+	});
+
+	it("подготовка не удалась — переводим без неё и в кэш её не пишем", async () => {
+		const { translator, contexts } = llmTranslator(() =>
+			Promise.reject(new Error("невалидно")),
+		);
+		const { store, rows } = memoryStore();
+		expect(await run(translator, store, cuesOf(3)).done).toMatchObject({
+			translated: 3,
+		});
+		expect(contexts[0]?.prep).toBeUndefined();
+		expect(rows.get(KEY)?.synopsis).toBeUndefined();
+	});
+
+	it("переводчик без подготовки (Chrome) — prepare не нужен", async () => {
+		const { translator, calls } = fakeTranslator();
+		const { store, rows } = memoryStore();
+		await run(translator, store, cuesOf(3)).done;
+		expect(calls).toHaveLength(1);
+		expect(rows.get(KEY)?.synopsis).toBeUndefined();
 	});
 });
 

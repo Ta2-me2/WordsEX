@@ -6,7 +6,10 @@ import {
 	type CueTranslation,
 	headOf,
 	missingCues,
+	neighborsOf,
 	type PackKind,
+	type Prep,
+	type TranslationHead,
 	type TranslationRecord,
 } from "./translation";
 
@@ -48,18 +51,25 @@ export async function translateTrack(deps: {
 		result.cached = Object.keys(known).length;
 		if (result.cached) deps.onCues(known);
 	}
-	for (const batch of batchesOf(missingCues(cues, record), deps.batchSize)) {
+	const missing = missingCues(cues, record);
+	const prep = missing.length
+		? await prepared(translator, store, head, record, cues, signal)
+		: undefined;
+	for (const batch of batchesOf(missing, deps.batchSize)) {
 		if (signal.aborted) break;
 		const first = batch[0];
 		const last = batch.at(-1);
 		if (!first || !last) continue;
 		try {
-			const out = await translator.translateBatch(batch, signal);
+			const out = await translator.translateBatch(batch, signal, {
+				...neighborsOf(cues, batch),
+				prep,
+			});
 			if (signal.aborted) break;
 			const ids = new Set(batch.map((cue) => cue.id));
 			const byCue: Record<string, CueTranslation> = {};
-			for (const { id, ru } of out)
-				if (ids.has(id) && ru.trim()) byCue[id] = { ru, idioms: [] };
+			for (const { id, ru, idioms } of out)
+				if (ids.has(id) && ru.trim()) byCue[id] = { ru, idioms: idioms ?? [] };
 			const done = Object.keys(byCue).length;
 			result.translated += done;
 			result.failed += batch.length - done;
@@ -80,6 +90,41 @@ export async function translateTrack(deps: {
 		}
 	}
 	return result;
+}
+
+/**
+ * Подготовка дорожки (F4, шаг 1): из кэша или одним запросом. Не вышло — переводим без неё
+ * и в кэш ничего не пишем: при следующем открытии попробуем снова.
+ */
+async function prepared(
+	translator: Translator,
+	store: TranslationStore,
+	head: TranslationHead,
+	record: TranslationRecord | null,
+	cues: readonly Cue[],
+	signal: AbortSignal,
+): Promise<Prep | undefined> {
+	if (!translator.prepare) return undefined;
+	if (record?.synopsis !== undefined)
+		return {
+			glossary: record.glossary ?? [],
+			characters: record.characters ?? [],
+			synopsis: record.synopsis,
+		};
+	try {
+		const prep = await translator.prepare(cues, signal);
+		if (signal.aborted) return undefined;
+		await store
+			.putPrepared(head, prep)
+			.catch((error: unknown) =>
+				console.warn("[Words EX] подготовка не сохранилась", error),
+			);
+		return prep;
+	} catch (error) {
+		if (!signal.aborted)
+			console.warn("[Words EX] подготовка не удалась", error);
+		return undefined;
+	}
 }
 
 /** Что с переводчиком без ключа: проверяем, нужен жест для скачивания, качается, готов. */

@@ -3,6 +3,7 @@ import type { TranslationStore, VideoStore } from "../core/ports";
 import type {
 	BatchMark,
 	CueTranslation,
+	Prep,
 	TranslationHead,
 	TranslationRecord,
 } from "../core/translation";
@@ -21,6 +22,12 @@ export type DbRequest =
 			head: TranslationHead;
 			byCue: Record<string, CueTranslation>;
 			batch: BatchMark;
+	  }
+	| {
+			channel: "words-ex:db";
+			op: "putPrepared";
+			head: TranslationHead;
+			prep: Prep;
 	  };
 
 export type DbResponse =
@@ -61,6 +68,9 @@ export function createDbClient(): VideoStore & TranslationStore {
 			})) as TranslationRecord | null,
 		putTranslated: async (head, byCue, batch) => {
 			await call({ channel: CHANNEL, op: "putTranslated", head, byCue, batch });
+		},
+		putPrepared: async (head, prep) => {
+			await call({ channel: CHANNEL, op: "putPrepared", head, prep });
 		},
 	};
 }

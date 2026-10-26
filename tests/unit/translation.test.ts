@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { CHROME_INFO } from "../../src/adapters/translators/chrome";
 import type { Cue } from "../../src/core/cues";
 import {
@@ -6,6 +7,7 @@ import {
 	type Display,
 	headOf,
 	missingCues,
+	neighborsOf,
 	type PackKind,
 	type TranslationRecord,
 	type TranslationView,
@@ -30,6 +32,53 @@ describe("translationKey", () => {
 			model: "en-ru",
 			promptVersion: 1,
 		});
+	});
+});
+
+describe("ключ кэша Claude", () => {
+	const track = "netflix:81946364:en.cc";
+	it("провайдер, модель и версия промпта в ключе", () => {
+		expect(translationKey(track, CLAUDE_INFO)).toBe(
+			"netflix:81946364:en.cc:anthropic:claude-haiku-5-5:1",
+		);
+	});
+
+	it("новая версия промпта — другой ключ, старый кэш не берётся", () => {
+		expect(
+			translationKey(track, { ...CLAUDE_INFO, promptVersion: 2 }),
+		).not.toBe(translationKey(track, CLAUDE_INFO));
+	});
+
+	it("Chrome и Claude не делят кэш", () => {
+		expect(translationKey(track, CHROME_INFO)).not.toBe(
+			translationKey(track, CLAUDE_INFO),
+		);
+	});
+});
+
+describe("neighborsOf", () => {
+	const all = Array.from({ length: 20 }, (_, i) => cue(String(i)));
+	const ids = (cues: Cue[]) => cues.map((c) => c.id);
+
+	it("по 5 с каждой стороны", () => {
+		const { before, after } = neighborsOf(all, all.slice(8, 10));
+		expect(ids(before)).toEqual(["3", "4", "5", "6", "7"]);
+		expect(ids(after)).toEqual(["10", "11", "12", "13", "14"]);
+	});
+
+	it("у краёв дорожки — сколько есть", () => {
+		expect(ids(neighborsOf(all, all.slice(0, 2)).before)).toEqual([]);
+		expect(ids(neighborsOf(all, all.slice(17)).after)).toEqual([]);
+		expect(ids(neighborsOf(all, all.slice(2, 4)).before)).toEqual(["0", "1"]);
+	});
+
+	it("по id, а не по объекту: в фоне фразы — копии", () => {
+		const copy = structuredClone(all.slice(5, 6));
+		expect(ids(neighborsOf(all, copy).before)).toHaveLength(5);
+	});
+
+	it("пачки нет в дорожке — без соседей", () => {
+		expect(neighborsOf(all, [cue("x")])).toEqual({ before: [], after: [] });
 	});
 });
 

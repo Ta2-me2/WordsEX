@@ -371,7 +371,7 @@ README.txt   что это за файл
 |---|---|---|
 | `videos` | `platform:videoId` | `platform`, `videoId`, `title` (у серии — название серии), `show?`, `season?`, `episode?`, `channel?`, `durationMs`, `lastOpenedAt` |
 | `tracks` | `videoKey:trackId`, `trackId` = `язык.вид` (`en.human`, `en.cc`, `en.asr`) | `lang`, `kind` (`human` \| `asr` \| `cc`), `cues: Cue[]` (до очистки), `words?` (поток слов ASR с метками времени), `fetchedAt` |
-| `translations` | `trackKey:provider:model:promptVersion` | `trackKey`, `provider`, `model`, `promptVersion`, `glossary?`, `synopsis?` (с этапа 7), `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
+| `translations` | `trackKey:provider:model:promptVersion` | `trackKey`, `provider`, `model`, `promptVersion`, `glossary?`, `characters?` (пол персонажей), `synopsis?` (с этапа 7), `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
 | `lookups` | `hash(lemma|expr, cueText)` | `meaningInContext`, `model`, `createdAt` |
 | `explanations` | `hash(cueText + context)` | `text`, `model` |
 | `words` | `uuid` | `videoKey`, `cueId`, `startMs`, `endMs`, `term`, `lemma`, `meaning`, `generalMeanings`, `ipa`, `example`, `exampleTranslation`, `audioKey?`, `createdAt`, `exportedAt?` |

@@ -1,6 +1,7 @@
 import type {
 	BatchMark,
 	CueTranslation,
+	Prep,
 	TranslationHead,
 	TranslationRecord,
 } from "../core/translation";
@@ -69,6 +70,24 @@ export function putTranslated(
 			...head,
 			byCue: { ...old?.byCue, ...byCue },
 			batches: [...(old?.batches.filter((b) => !same(b)) ?? []), batch],
+		});
+	});
+}
+
+/** Подготовка дорожки дополняет запись: переводы и пачки остаются как были. */
+export function putPrepared(
+	db: WordsDb,
+	head: TranslationHead,
+	prep: Prep,
+): Promise<void> {
+	return db.transaction("rw", db.translations, async () => {
+		const old = await db.translations.get(head.key);
+		await db.translations.put({
+			byCue: {},
+			batches: [],
+			...old,
+			...head,
+			...prep,
 		});
 	});
 }

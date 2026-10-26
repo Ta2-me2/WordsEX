@@ -1,0 +1,115 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import type { Cue } from "../../core/cues";
+import { type Parsed, parseBatch, parsePrep } from "../../core/llm/parse";
+import {
+	BATCH_SCHEMA,
+	BATCH_SYSTEM,
+	batchText,
+	PREP_SCHEMA,
+	PREP_SYSTEM,
+	prepBlock,
+	prepText,
+} from "../../core/llm/prompt";
+import { translateWithSplit } from "../../core/llm/split";
+import type { Translator } from "../../core/ports";
+import type { TranslatorInfo } from "../../core/translation";
+
+/** Claude Haiku 5.5 (F14, SPEC §6). Версия растёт с любой правкой промпта, схемы или нумерации слов. */
+export const CLAUDE_INFO: TranslatorInfo = {
+	provider: "anthropic",
+	model: "claude-haiku-5-5",
+	promptVersion: 1,
+	kind: "cloud",
+};
+
+const MAX_TOKENS = 16000;
+
+/** Что берём у SDK: в фоне — настоящий клиент, в тестах — подделка. */
+export interface MessagesClient {
+	messages: {
+		create(
+			body: Anthropic.MessageCreateParamsNonStreaming,
+			options?: { signal?: AbortSignal },
+		): Promise<Anthropic.Message>;
+	};
+}
+
+/** Переводчик на Claude. Живёт в service worker: ключ не уходит на страницу. */
+export function createClaudeTranslator(client: MessagesClient): Translator {
+	const ask = async <T>(
+		request: {
+			system: string;
+			content: Anthropic.TextBlockParam[];
+			schema: Record<string, unknown>;
+		},
+		parse: (text: string) => Parsed<T>,
+		signal?: AbortSignal,
+	): Promise<Parsed<T>> => {
+		const message = await client.messages.create(
+			{
+				model: CLAUDE_INFO.model,
+				max_tokens: MAX_TOKENS,
+				// Thinking у Haiku 5.5 адаптивный по умолчанию; `low` — меньше думать на простой задаче.
+				output_config: {
+					effort: "low",
+					format: { type: "json_schema", schema: request.schema },
+				},
+				system: request.system,
+				messages: [{ role: "user", content: request.content }],
+			},
+			{ signal },
+		);
+		// Отказ модели и обрыв по длине — тот же невалидный ответ: повтор, потом деление.
+		if (message.stop_reason !== "end_turn")
+			return { ok: false, reason: `stop_reason ${message.stop_reason}` };
+		const text = message.content
+			.flatMap((block) => (block.type === "text" ? [block.text] : []))
+			.join("");
+		return parse(text);
+	};
+
+	return {
+		info: CLAUDE_INFO,
+		async prepare(cues, signal) {
+			const answer = await ask(
+				{
+					system: PREP_SYSTEM,
+					content: [{ type: "text", text: prepText(cues) }],
+					schema: PREP_SCHEMA,
+				},
+				parsePrep,
+				signal,
+			);
+			if (!answer.ok) throw new Error(`подготовка: ${answer.reason}`);
+			return answer.value;
+		},
+		async translateBatch(cues, signal, context) {
+			// Подготовка — общий префикс всех пачек дорожки: его кэширует API.
+			const prep: Anthropic.TextBlockParam = {
+				type: "text",
+				text: prepBlock(context?.prep),
+				cache_control: { type: "ephemeral" },
+			};
+			const { items, failed } = await translateWithSplit(
+				cues,
+				{ before: context?.before ?? [], after: context?.after ?? [] },
+				(part: readonly Cue[], around) =>
+					ask(
+						{
+							system: BATCH_SYSTEM,
+							content: [prep, { type: "text", text: batchText(part, around) }],
+							schema: BATCH_SCHEMA,
+						},
+						(text) => parseBatch(text, part),
+						signal,
+					),
+				signal,
+			);
+			if (failed.length)
+				console.warn(
+					`[Words EX] Claude не перевёл фразы: ${failed.join(", ")}`,
+				);
+			return items;
+		},
+	};
+}

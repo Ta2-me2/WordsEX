@@ -7,6 +7,7 @@ import {
 	getTrack,
 	getTranslation,
 	openVideo,
+	putPrepared,
 	putTrack,
 	putTranslated,
 } from "../../src/db/library";
@@ -181,6 +182,41 @@ describe("translations", () => {
 		const row = await getTranslation(db, head.key);
 		expect(row?.batches).toHaveLength(1);
 		expect(row?.byCue["0"]?.ru).toBe("новое");
+	});
+
+	const prep = {
+		glossary: [{ en: "Joey", ru: "Джоуи" }],
+		characters: [{ name: "Joey", gender: "m" as const }],
+		synopsis: "Друзья в кафе.",
+	};
+
+	it("подготовка до перевода — запись с пустыми переводами", async () => {
+		await putPrepared(db, head, prep);
+		expect(await getTranslation(db, head.key)).toEqual({
+			...head,
+			...prep,
+			byCue: {},
+			batches: [],
+		});
+	});
+
+	it("подготовка не затирает переводы, переводы — подготовку", async () => {
+		const batch: BatchMark = { range: ["0", "0"], status: "done" };
+		await putTranslated(db, head, { "0": ru("ноль") }, batch);
+		await putPrepared(db, head, prep);
+		await putTranslated(
+			db,
+			head,
+			{ "1": ru("один") },
+			{
+				range: ["1", "1"],
+				status: "done",
+			},
+		);
+		const row = await getTranslation(db, head.key);
+		expect(row).toMatchObject(prep);
+		expect(Object.keys(row?.byCue ?? {})).toEqual(["0", "1"]);
+		expect(row?.batches).toHaveLength(2);
 	});
 });
 

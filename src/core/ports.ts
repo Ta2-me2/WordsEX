@@ -1,7 +1,10 @@
 import type { Cue } from "./cues";
 import type {
+	BatchContext,
+	BatchItem,
 	BatchMark,
 	CueTranslation,
+	Prep,
 	TranslationHead,
 	TranslationRecord,
 	TranslatorInfo,
@@ -52,11 +55,14 @@ export interface VideoStore {
 /** Переводчик (F14). Где он живёт — в документе или в фоне, — ядро не знает. */
 export interface Translator {
 	readonly info: TranslatorInfo;
-	/** Перевод пачки фраз; фразы без ответа остаются непереведёнными. */
+	/** Подготовка по всей дорожке: глоссарий, пол персонажей, синопсис. Есть только у LLM. */
+	prepare?(cues: readonly Cue[], signal?: AbortSignal): Promise<Prep>;
+	/** Перевод пачки фраз; фразы без ответа остаются непереведёнными. Контекст переводчик может не брать. */
 	translateBatch(
 		cues: readonly Cue[],
 		signal?: AbortSignal,
-	): Promise<{ id: string; ru: string }[]>;
+		context?: BatchContext,
+	): Promise<BatchItem[]>;
 }
 
 /** Состояние встроенного переводчика: языковой пакет скачивается только по жесту (F14). */
@@ -83,4 +89,6 @@ export interface TranslationStore {
 		byCue: Record<string, CueTranslation>,
 		batch: BatchMark,
 	): Promise<void>;
+	/** Подготовка ложится в ту же запись, переводы не трогает. */
+	putPrepared(head: TranslationHead, prep: Prep): Promise<void>;
 }

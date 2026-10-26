@@ -40,10 +40,64 @@ export interface TranslationHead {
 	promptVersion: number;
 }
 
-/** Перевод дорожки (SPEC §5, `translations`). Глоссарий и синопсис добавит этап 7. */
-export interface TranslationRecord extends TranslationHead {
+/** Имя или термин серии и как его писать по-русски. */
+export interface GlossaryItem {
+	en: string;
+	ru: string;
+	note?: string;
+}
+
+/** Пол персонажа: по нему род глаголов в переводе. */
+export interface Character {
+	name: string;
+	gender: "m" | "f" | "unknown";
+}
+
+/** Подготовка (F4, шаг 1): один запрос на всю дорожку, дальше уходит в каждую пачку. */
+export interface Prep {
+	glossary: GlossaryItem[];
+	characters: Character[];
+	synopsis: string;
+}
+
+/** Перевод дорожки (SPEC §5, `translations`). Подготовка есть только у облачных провайдеров. */
+export interface TranslationRecord extends TranslationHead, Partial<Prep> {
 	byCue: Record<string, CueTranslation>;
 	batches: BatchMark[];
+}
+
+/** Перевод фразы из пачки; идиомы даёт только LLM. */
+export interface BatchItem {
+	id: string;
+	ru: string;
+	idioms?: Idiom[];
+}
+
+/** Что пачка видит вокруг себя (F4, шаг 2): соседи только для контекста, их не переводим. */
+export interface BatchContext {
+	before: readonly Cue[];
+	after: readonly Cue[];
+	prep?: Prep;
+}
+
+export const CONTEXT_SIZE = 5;
+
+/** До `n` соседей пачки с каждой стороны — по полной дорожке, переведены они или нет. */
+export function neighborsOf(
+	cues: readonly Cue[],
+	batch: readonly Cue[],
+	n = CONTEXT_SIZE,
+): { before: Cue[]; after: Cue[] } {
+	const first = batch[0];
+	const last = batch.at(-1);
+	// По id: в фоне фразы — копии из сообщения.
+	const from = first ? cues.findIndex((c) => c.id === first.id) : -1;
+	const to = last ? cues.findIndex((c) => c.id === last.id) : -1;
+	if (from < 0 || to < 0) return { before: [], after: [] };
+	return {
+		before: cues.slice(Math.max(0, from - n), from),
+		after: cues.slice(to + 1, to + 1 + n),
+	};
 }
 
 export const translationKey = (trackKey: string, info: TranslatorInfo) =>
