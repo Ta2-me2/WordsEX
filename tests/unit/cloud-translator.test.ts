@@ -6,9 +6,10 @@ import {
 	type PortLike,
 	serveLlmPort,
 } from "../../src/adapters/translators/cloud";
+import { geminiInfo } from "../../src/adapters/translators/gemini";
 import type { Cue } from "../../src/core/cues";
 import type { Translator } from "../../src/core/ports";
-import type { Prep } from "../../src/core/translation";
+import type { Prep, TranslatorInfo } from "../../src/core/translation";
 
 const cues: Cue[] = [
 	{ id: "0", startMs: 0, endMs: 1, text: "Hi" },
@@ -128,6 +129,33 @@ describe("облачный переводчик через фон", () => {
 	it("нет ключа — ошибка, пачка пропускается", async () => {
 		const { proxy } = bridge(null);
 		await expect(proxy.translateBatch(cues)).rejects.toThrow("нет ключа");
+	});
+
+	it("фон берёт переводчик по info прокси — и для пачки, и для подготовки", async () => {
+		const [content, background] = portPair();
+		const asked: TranslatorInfo[] = [];
+		const info = geminiInfo("gemini-2.5-flash-lite", true);
+		serveLlmPort(background, async (wanted) => {
+			asked.push(wanted);
+			return {
+				info: wanted,
+				prepare: async () => PREP,
+				translateBatch: async () => ({ items: [] }),
+			};
+		});
+		const proxy = createCloudTranslator(info, () => content);
+		await proxy.prepare?.(cues);
+		await proxy.translateBatch(cues);
+		expect(asked).toEqual([info, info]);
+	});
+
+	it("нет ключа Gemini — ошибка с именем провайдера", async () => {
+		const [content, background] = portPair();
+		serveLlmPort(background, async () => null);
+		const proxy = createCloudTranslator(geminiInfo(), () => content);
+		await expect(proxy.translateBatch(cues)).rejects.toThrow(
+			"нет ключа: Gemini 3.5 Flash-Lite",
+		);
 	});
 
 	it("ошибка переводчика в фоне доходит до контент-скрипта", async () => {

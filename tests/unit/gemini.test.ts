@@ -1,0 +1,251 @@
+import type {
+	GenerateContentParameters,
+	GenerateContentResponse,
+} from "@google/genai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	createGeminiTranslator,
+	type GenerateClient,
+	geminiInfo,
+	geminiTokens,
+	isGeminiModel,
+	retryDelayOf,
+} from "../../src/adapters/translators/gemini";
+import type { Cue } from "../../src/core/cues";
+import type { Prep } from "../../src/core/translation";
+
+// Своё у Gemini; общее с Claude — в `cloud-contract.test.ts`.
+
+const cuesOf = (n: number): Cue[] =>
+	Array.from({ length: n }, (_, i) => ({
+		id: String(i),
+		startMs: i * 1000,
+		endMs: i * 1000 + 900,
+		text: `Hang in there ${i}`,
+	}));
+
+const PREP: Prep = {
+	glossary: [{ en: "Joey", ru: "Джоуи" }],
+	characters: [{ name: "Joey", gender: "m" }],
+	synopsis: "Друзья в кафе.",
+};
+
+const ok = (text: string) =>
+	({
+		candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }],
+	}) as unknown as GenerateContentResponse;
+
+/** Поддельный SDK: на всё отвечает `reply`, запросы копит. */
+function fakeClient(reply: (params: GenerateContentParameters) => unknown) {
+	const calls: GenerateContentParameters[] = [];
+	const client: GenerateClient = {
+		models: {
+			generateContent: async (params) => {
+				calls.push(params);
+				return reply(params) as GenerateContentResponse;
+			},
+		},
+	};
+	return { client, calls };
+}
+
+const partsOf = (params: GenerateContentParameters | undefined) =>
+	(
+		params?.contents as
+			| { role: string; parts: { text: string }[] }[]
+			| undefined
+	)?.[0];
+
+beforeEach(() => {
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.spyOn(console, "info").mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("Gemini: запрос", () => {
+	it("3.5 Flash-Lite по умолчанию: thinking minimal, JSON Schema, фильтры выключены", async () => {
+		const { client, calls } = fakeClient(() => ok('{"items":[]}'));
+		await createGeminiTranslator(client).translateBatch([]);
+		expect(calls[0]?.model).toBe("gemini-3.5-flash-lite");
+		const config = calls[0]?.config;
+		expect(config?.thinkingConfig).toEqual({ thinkingLevel: "MINIMAL" });
+		expect(config?.responseMimeType).toBe("application/json");
+		expect(config?.responseJsonSchema).toMatchObject({ required: ["items"] });
+		expect(config?.systemInstruction).toMatch(/^You translate/);
+		expect(config?.safetySettings?.length).toBeGreaterThan(0);
+		for (const s of config?.safetySettings ?? [])
+			expect(s.threshold).toBe("OFF");
+	});
+
+	it("2.5 Flash-Lite — мышление выключено бюджетом 0", async () => {
+		const { client, calls } = fakeClient(() => ok('{"items":[]}'));
+		await createGeminiTranslator(
+			client,
+			geminiInfo("gemini-2.5-flash-lite"),
+		).translateBatch([]);
+		expect(calls[0]?.model).toBe("gemini-2.5-flash-lite");
+		expect(calls[0]?.config?.thinkingConfig).toEqual({ thinkingBudget: 0 });
+	});
+
+	it("подготовка — первой частью, пачка — второй", async () => {
+		const { client, calls } = fakeClient((params) => {
+			const text = partsOf(params)?.parts.at(-1)?.text ?? "";
+			const ids = [...text.matchAll(/^#(\S+)$/gm)].map((m) => m[1]);
+			return ok(
+				JSON.stringify({
+					items: ids.map((id) => ({ id, ru: "да", idioms: [] })),
+				}),
+			);
+		});
+		await createGeminiTranslator(client).translateBatch(cuesOf(2), undefined, {
+			before: [],
+			after: [],
+			prep: PREP,
+		});
+		const content = partsOf(calls[0]);
+		expect(content?.role).toBe("user");
+		expect(content?.parts).toHaveLength(2);
+		expect(content?.parts[0]?.text).toContain("Джоуи");
+		expect(content?.parts[1]?.text).toContain("Translate:\n#0");
+	});
+
+	it("запрос подготовки — одна часть", async () => {
+		const { client, calls } = fakeClient(() => ok(JSON.stringify(PREP)));
+		await createGeminiTranslator(client).prepare?.(cuesOf(2));
+		expect(partsOf(calls[0])?.parts).toHaveLength(1);
+		expect(calls[0]?.config?.responseJsonSchema).toMatchObject({
+			required: ["glossary", "characters", "synopsis"],
+		});
+	});
+});
+
+describe("Gemini: ответ", () => {
+	it("мысли модели в ответ не входят", async () => {
+		const { client } = fakeClient(() => ({
+			candidates: [
+				{
+					content: {
+						parts: [
+							{ text: "думаю…", thought: true },
+							{ text: JSON.stringify(PREP) },
+						],
+					},
+					finishReason: "STOP",
+				},
+			],
+		}));
+		expect(await createGeminiTranslator(client).prepare?.(cuesOf(1))).toEqual(
+			PREP,
+		);
+	});
+
+	it("запрос заблокирован целиком (promptFeedback) — отказ", async () => {
+		const { client } = fakeClient(() => ({
+			promptFeedback: { blockReason: "PROHIBITED_CONTENT" },
+		}));
+		const out = await createGeminiTranslator(client).translateBatch(cuesOf(3));
+		expect(out.failed).toEqual(
+			cuesOf(3).map((c) => ({ id: c.id, reason: "refusal" })),
+		);
+	});
+
+	it.each([
+		["PROHIBITED_CONTENT", "refusal"],
+		["RECITATION", "refusal"],
+		["OTHER", "invalid"],
+	])("finishReason %s — %s", async (finishReason, reason) => {
+		const { client } = fakeClient(() => ({
+			candidates: [{ content: { parts: [] }, finishReason }],
+		}));
+		const out = await createGeminiTranslator(client).translateBatch(cuesOf(3));
+		expect(out.failed?.[0]?.reason).toBe(reason);
+	});
+
+	it("нет кандидатов — невалидный ответ", async () => {
+		const { client } = fakeClient(() => ({}));
+		const out = await createGeminiTranslator(client).translateBatch(cuesOf(3));
+		expect(out.failed?.[0]?.reason).toBe("invalid");
+	});
+});
+
+describe("retryDelayOf", () => {
+	const body = (details: unknown[]) =>
+		JSON.stringify({ error: { code: 429, details } });
+
+	it.each<[string, string, number | undefined]>([
+		[
+			"целые секунды",
+			body([
+				{ "@type": "type.googleapis.com/google.rpc.QuotaFailure" },
+				{
+					"@type": "type.googleapis.com/google.rpc.RetryInfo",
+					retryDelay: "17s",
+				},
+			]),
+			17000,
+		],
+		["дробные", body([{ retryDelay: "1.5s" }]), 1500],
+		["нет RetryInfo", body([]), undefined],
+		["не JSON", "quota exceeded", undefined],
+		["мусор в поле", body([{ retryDelay: "soon" }]), undefined],
+	])("%s", (_, message, ms) => {
+		expect(retryDelayOf(message)).toBe(ms);
+	});
+});
+
+describe("geminiTokens", () => {
+	it("неявный кэш — чтение, мысли — в выходе", () => {
+		expect(
+			geminiTokens({
+				promptTokenCount: 1000,
+				cachedContentTokenCount: 600,
+				candidatesTokenCount: 200,
+				thoughtsTokenCount: 50,
+			}),
+		).toEqual({ input: 400, output: 250, cacheRead: 600, cacheWrite: 0 });
+	});
+
+	it("без метаданных — нули", () => {
+		expect(geminiTokens(undefined)).toEqual({
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+		});
+	});
+});
+
+describe("geminiInfo", () => {
+	it("платный: цена модели, 3 пачки сразу", () => {
+		expect(geminiInfo()).toMatchObject({
+			provider: "gemini",
+			model: "gemini-3.5-flash-lite",
+			kind: "cloud",
+			label: "Gemini 3.5 Flash-Lite",
+			parallel: 3,
+			price: { input: 0.3, output: 2.5 },
+		});
+		expect(geminiInfo("gemini-2.5-flash-lite").price).toMatchObject({
+			input: 0.1,
+			output: 0.4,
+		});
+	});
+
+	it("бесплатный тариф: цена 0, одна пачка за раз, подпись", () => {
+		const free = geminiInfo("gemini-3.5-flash-lite", true);
+		expect(free.parallel).toBe(1);
+		expect(free.price).toEqual({
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+		});
+		expect(free.label).toBe("Gemini 3.5 Flash-Lite (бесплатно)");
+	});
+
+	it("isGeminiModel — только известные модели", () => {
+		expect(isGeminiModel("gemini-2.5-flash-lite")).toBe(true);
+		expect(isGeminiModel("gemini-9")).toBe(false);
+		expect(isGeminiModel(undefined)).toBe(false);
+	});
+});

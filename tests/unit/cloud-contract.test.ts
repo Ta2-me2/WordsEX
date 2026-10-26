@@ -1,0 +1,527 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import {
+	ApiError,
+	type GenerateContentParameters,
+	type GenerateContentResponse,
+} from "@google/genai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	CLAUDE_INFO,
+	createClaudeTranslator,
+	type MessagesClient,
+} from "../../src/adapters/translators/anthropic";
+import {
+	createGeminiTranslator,
+	type GenerateClient,
+	geminiInfo,
+} from "../../src/adapters/translators/gemini";
+import type { Cue } from "../../src/core/cues";
+import type { OnUsage } from "../../src/core/llm/translator";
+import type { TranslationStore, Translator } from "../../src/core/ports";
+import { translateTrack } from "../../src/core/translate-runner";
+import {
+	type Prep,
+	type TranslationRecord,
+	type TranslatorInfo,
+	translationKey,
+} from "../../src/core/translation";
+
+// Общий контракт облачных адаптеров (F14, этап 10): одни и те же случаи на поддельных SDK
+// Claude и Gemini. Своё у каждого (параметры запроса, кэш промпта) — в его тестах.
+
+const cuesOf = (n: number): Cue[] =>
+	Array.from({ length: n }, (_, i) => ({
+		id: String(i),
+		startMs: i * 1000,
+		endMs: i * 1000 + 900,
+		text: `Hang in there ${i}`,
+	}));
+
+const PREP: Prep = {
+	glossary: [{ en: "Joey", ru: "Джоуи" }],
+	characters: [{ name: "Joey", gender: "m" }],
+	synopsis: "Друзья в кафе.",
+};
+
+/** Ответ модели: текст с нормальной остановкой, отказ или обрыв по длине. */
+type Reply = string | { refusal: true } | { truncated: string };
+
+/** Что ушло в API, без обёрток SDK. */
+interface Sent {
+	system: string;
+	text: string;
+	signal?: AbortSignal;
+}
+
+/** Сбой запроса: HTTP-код (у 429 — пауза в секундах) или обрыв связи. */
+type Failure = { status: number; retrySeconds?: number } | "network" | "abort";
+
+interface Stand {
+	name: string;
+	info: TranslatorInfo;
+	/** Переводчик на поддельном SDK; `answer` решает, что ответить на каждый запрос. */
+	make(
+		answer: (sent: Sent, n: number) => Reply,
+		onUsage?: OnUsage,
+	): { translator: Translator; sent: Sent[] };
+	/** Переводчик, у которого каждый запрос падает так. */
+	failing(failure: Failure): Translator;
+}
+
+// У обоих поддельных SDK на каждый ответ — 10 токенов входа и 5 выхода.
+const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 };
+
+const claude: Stand = {
+	name: "Claude",
+	info: CLAUDE_INFO,
+	make(answer, onUsage) {
+		const sent: Sent[] = [];
+		const client: MessagesClient = {
+			messages: {
+				create: async (body, options) => {
+					const content = body.messages[0]?.content;
+					const text = Array.isArray(content)
+						? content.map((b) => (b.type === "text" ? b.text : "")).join("\n")
+						: String(content);
+					const s = {
+						system: String(body.system),
+						text,
+						signal: options?.signal,
+					};
+					sent.push(s);
+					const reply = answer(s, sent.length);
+					const [out, stop] =
+						typeof reply === "string"
+							? [reply, "end_turn"]
+							: "refusal" in reply
+								? ["", "refusal"]
+								: [reply.truncated, "max_tokens"];
+					return {
+						id: "msg",
+						type: "message",
+						role: "assistant",
+						model: CLAUDE_INFO.model,
+						content: [{ type: "text", text: out, citations: null }],
+						stop_reason: stop,
+						stop_sequence: null,
+						usage: { input_tokens: 10, output_tokens: 5 },
+					} as unknown as Anthropic.Message;
+				},
+			},
+		};
+		return { translator: createClaudeTranslator(client, onUsage), sent };
+	},
+	failing(failure) {
+		const error =
+			failure === "network"
+				? new Error("Connection error.")
+				: failure === "abort"
+					? new Error("aborted")
+					: Object.assign(new Error(`${failure.status} ошибка`), {
+							status: failure.status,
+							headers: new Headers(
+								failure.retrySeconds !== undefined
+									? { "retry-after": String(failure.retrySeconds) }
+									: {},
+							),
+						});
+		return createClaudeTranslator({
+			messages: { create: () => Promise.reject(error) },
+		});
+	},
+};
+
+const gemini: Stand = {
+	name: "Gemini",
+	info: geminiInfo(),
+	make(answer, onUsage) {
+		const sent: Sent[] = [];
+		const client: GenerateClient = {
+			models: {
+				generateContent: async (params: GenerateContentParameters) => {
+					const contents = params.contents as {
+						parts: { text: string }[];
+					}[];
+					const s = {
+						system: String(params.config?.systemInstruction),
+						text: (contents[0]?.parts ?? []).map((p) => p.text).join("\n"),
+						signal: params.config?.abortSignal,
+					};
+					sent.push(s);
+					const reply = answer(s, sent.length);
+					const [out, finishReason] =
+						typeof reply === "string"
+							? [reply, "STOP"]
+							: "refusal" in reply
+								? ["", "SAFETY"]
+								: [reply.truncated, "MAX_TOKENS"];
+					return {
+						candidates: [
+							{
+								content: { role: "model", parts: [{ text: out }] },
+								finishReason,
+							},
+						],
+						usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+					} as unknown as GenerateContentResponse;
+				},
+			},
+		};
+		return {
+			translator: createGeminiTranslator(client, geminiInfo(), onUsage),
+			sent,
+		};
+	},
+	failing(failure) {
+		const error =
+			failure === "network"
+				? new TypeError("Failed to fetch")
+				: failure === "abort"
+					? new Error("aborted")
+					: new ApiError({
+							status: failure.status,
+							// Как SDK: тело ответа JSON-строкой в `message`.
+							message: JSON.stringify({
+								error: {
+									code: failure.status,
+									message: "ошибка",
+									details:
+										failure.retrySeconds !== undefined
+											? [
+													{
+														"@type": "type.googleapis.com/google.rpc.RetryInfo",
+														retryDelay: `${failure.retrySeconds}s`,
+													},
+												]
+											: [],
+								},
+							}),
+						});
+		return createGeminiTranslator({
+			models: { generateContent: () => Promise.reject(error) },
+		});
+	},
+};
+
+const isPrep = (sent: Sent) => sent.system.startsWith("You prepare");
+
+// Валидный ответ на пачку — по номерам из текста запроса.
+function translateAll(sent: Sent): string {
+	const translate = sent.text
+		.split("Translate:\n")[1]
+		?.split("\n\nContext after")[0];
+	const ids = [...(translate ?? "").matchAll(/^#(\S+)$/gm)].map((m) => m[1]);
+	return JSON.stringify({
+		items: ids.map((id) => ({
+			id,
+			ru: `Держись ${id}`,
+			idioms: [{ expr: "Hang in", meaning: "держись" }],
+		})),
+	});
+}
+
+const prepOrBatch = (sent: Sent): Reply =>
+	isPrep(sent) ? JSON.stringify(PREP) : translateAll(sent);
+
+// Хранилище в памяти, как в db/library: пачки и подготовка сливаются в запись.
+function memoryStore() {
+	const rows = new Map<string, TranslationRecord>();
+	const store: TranslationStore = {
+		getTranslation: async (key) => structuredClone(rows.get(key) ?? null),
+		putTranslated: async (head, byCue, batch) => {
+			const old = rows.get(head.key);
+			rows.set(head.key, {
+				...old,
+				...head,
+				byCue: { ...old?.byCue, ...byCue },
+				batches: [...(old?.batches ?? []), batch],
+			});
+		},
+		putPrepared: async (head, prep) => {
+			const old = rows.get(head.key);
+			rows.set(head.key, { byCue: {}, batches: [], ...old, ...head, ...prep });
+		},
+	};
+	return { store, rows };
+}
+
+const TRACK = "netflix:81946364:en.cc";
+
+const translate = (
+	translator: Translator,
+	store: TranslationStore,
+	n: number,
+) =>
+	translateTrack({
+		translator,
+		store,
+		trackKey: TRACK,
+		cues: cuesOf(n),
+		signal: new AbortController().signal,
+		onCues: () => {},
+	});
+
+beforeEach(() => {
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.spyOn(console, "info").mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe.each([claude, gemini])(
+	"$name: контракт облачного адаптера",
+	(stand) => {
+		describe("ответ", () => {
+			it("валидный JSON — переводы с идиомами, номера слов найдены", async () => {
+				const { translator } = stand.make(translateAll);
+				const out = await translator.translateBatch(cuesOf(2));
+				expect(out.failed).toEqual([]);
+				expect(out.items).toEqual(
+					["0", "1"].map((id) => ({
+						id,
+						ru: `Держись ${id}`,
+						idioms: [{ tokens: [0, 1], expr: "Hang in", meaning: "держись" }],
+					})),
+				);
+			});
+
+			it.each<[string, Reply]>([
+				["мусор вместо JSON", "I can't do JSON today"],
+				["отказ модели", { refusal: true }],
+				["обрыв по длине", { truncated: '{"items":[' }],
+			])("%s один раз — повтор той же пачки", async (_, bad) => {
+				const { translator, sent } = stand.make((s, n) =>
+					n === 1 ? bad : translateAll(s),
+				);
+				const out = await translator.translateBatch(cuesOf(10));
+				expect(sent).toHaveLength(2);
+				expect(out.items).toHaveLength(10);
+			});
+
+			it("невалидно дважды — пачка пополам, все фразы переведены", async () => {
+				const { translator, sent } = stand.make((s, n) =>
+					n <= 2 ? "мусор" : translateAll(s),
+				);
+				const out = await translator.translateBatch(cuesOf(10));
+				expect(sent).toHaveLength(4);
+				expect(out.items.map((i) => i.id)).toEqual(cuesOf(10).map((c) => c.id));
+			});
+
+			it("невалидно всегда — фразы в failed с причиной invalid, без исключения", async () => {
+				const { translator } = stand.make(() => "мусор");
+				const out = await translator.translateBatch(cuesOf(10));
+				expect(out.items).toEqual([]);
+				expect(out.failed).toEqual(
+					cuesOf(10).map((c) => ({ id: c.id, reason: "invalid" })),
+				);
+			});
+
+			it("отказ всегда — причина refusal", async () => {
+				const { translator } = stand.make(() => ({ refusal: true }));
+				const out = await translator.translateBatch(cuesOf(3));
+				expect(out.failed).toEqual(
+					cuesOf(3).map((c) => ({ id: c.id, reason: "refusal" })),
+				);
+			});
+
+			it("отказ на одной половине — refusal только у её фраз", async () => {
+				const { translator } = stand.make((s, n) => {
+					if (n <= 2) return "мусор";
+					// Левая половина (с фразой 0) — отказ, правая — перевод.
+					const answer = translateAll(s);
+					return answer.includes('"id":"0"') ? { refusal: true } : answer;
+				});
+				const out = await translator.translateBatch(cuesOf(10));
+				expect(out.items.map((i) => i.id)).toEqual(["5", "6", "7", "8", "9"]);
+				expect(out.failed).toEqual(
+					["0", "1", "2", "3", "4"].map((id) => ({ id, reason: "refusal" })),
+				);
+			});
+		});
+
+		describe("сбой запроса", () => {
+			it("401 — исключение с кодом: по нему ядро видит, что ключ не подошёл", async () => {
+				await expect(
+					stand.failing({ status: 401 }).translateBatch(cuesOf(3)),
+				).rejects.toMatchObject({ status: 401 });
+			});
+
+			it("429 — с паузой из ответа API", async () => {
+				await expect(
+					stand
+						.failing({ status: 429, retrySeconds: 7 })
+						.translateBatch(cuesOf(3)),
+				).rejects.toMatchObject({ status: 429, retryAfterMs: 7000 });
+			});
+
+			it("429 без паузы — код без retryAfterMs: ядро ждёт по степени двойки", async () => {
+				const error = await stand
+					.failing({ status: 429 })
+					.translateBatch(cuesOf(3))
+					.catch((e: unknown) => e);
+				expect(error).toMatchObject({ status: 429 });
+				expect(
+					(error as { retryAfterMs?: number }).retryAfterMs,
+				).toBeUndefined();
+			});
+
+			it("обрыв связи (ошибка без кода) — network", async () => {
+				const error = await stand
+					.failing("network")
+					.translateBatch(cuesOf(3))
+					.catch((e: unknown) => e);
+				expect(error).toMatchObject({ network: true });
+				expect(error).not.toHaveProperty("status");
+			});
+
+			it("отмена — исключение как есть, без признаков сбоя", async () => {
+				const abort = new AbortController();
+				abort.abort();
+				const error = await stand
+					.failing("abort")
+					.translateBatch(cuesOf(3), abort.signal)
+					.catch((e: unknown) => e);
+				expect(error).not.toHaveProperty("network");
+				expect(error).not.toHaveProperty("status");
+			});
+
+			it("сигнал отмены уходит в SDK", async () => {
+				const { translator, sent } = stand.make(translateAll);
+				const abort = new AbortController();
+				await translator.translateBatch(cuesOf(1), abort.signal);
+				expect(sent[0]?.signal).toBe(abort.signal);
+			});
+		});
+
+		describe("подготовка", () => {
+			it("валидная — глоссарий, персонажи, синопсис", async () => {
+				const { translator, sent } = stand.make(() => JSON.stringify(PREP));
+				expect(await translator.prepare?.(cuesOf(3))).toEqual(PREP);
+				expect(sent[0] && isPrep(sent[0])).toBe(true);
+			});
+
+			it("невалидная — исключение", async () => {
+				const { translator } = stand.make(() => "{}");
+				await expect(translator.prepare?.(cuesOf(3))).rejects.toThrow(
+					"подготовка",
+				);
+			});
+
+			it("подготовка уходит в каждую пачку", async () => {
+				const { translator, sent } = stand.make(translateAll);
+				await translator.translateBatch(cuesOf(3), undefined, {
+					before: [],
+					after: [],
+					prep: PREP,
+				});
+				expect(sent[0]?.text).toContain("Джоуи");
+				expect(sent[0]?.text).toContain("Translate:\n#0\nHang in there 0");
+			});
+		});
+
+		describe("usage", () => {
+			it("токены пачки — с видом запроса и серией", async () => {
+				const usage = vi.fn();
+				const { translator } = stand.make(translateAll, usage);
+				await translator.translateBatch(cuesOf(1), undefined, {
+					before: [],
+					after: [],
+					videoKey: "netflix:1",
+				});
+				expect(usage).toHaveBeenCalledWith(TOKENS, {
+					kind: "batch",
+					videoKey: "netflix:1",
+				});
+			});
+
+			it("подготовка — свой вид запроса и серия из scope", async () => {
+				const usage = vi.fn();
+				const { translator } = stand.make(() => JSON.stringify(PREP), usage);
+				await translator.prepare?.(cuesOf(2), undefined, {
+					videoKey: "youtube:x",
+				});
+				expect(usage).toHaveBeenCalledWith(TOKENS, {
+					kind: "prepare",
+					videoKey: "youtube:x",
+				});
+			});
+
+			it("повтор и деление пачки — по строке на каждый реальный запрос", async () => {
+				const usage = vi.fn();
+				const { translator, sent } = stand.make(
+					(s, n) => (n <= 2 ? "мусор" : translateAll(s)),
+					usage,
+				);
+				await translator.translateBatch(cuesOf(10));
+				expect(sent).toHaveLength(4);
+				expect(usage).toHaveBeenCalledTimes(4);
+			});
+		});
+
+		describe("дорожка целиком", () => {
+			it("подготовка + пачки, всё в кэше под ключом провайдера и модели", async () => {
+				const { translator, sent } = stand.make(prepOrBatch);
+				const { store, rows } = memoryStore();
+				expect(await translate(translator, store, 120)).toEqual({
+					cached: 0,
+					translated: 120,
+					fallback: 0,
+					failed: 0,
+				});
+				expect(sent.filter(isPrep)).toHaveLength(1);
+				expect(sent.filter((s) => !isPrep(s))).toHaveLength(3);
+				const key = translationKey(TRACK, stand.info);
+				expect(key).toContain(`:${stand.info.provider}:${stand.info.model}:`);
+				const row = rows.get(key);
+				expect(row).toMatchObject(PREP);
+				expect(row?.byCue["7"]?.idioms).toHaveLength(1);
+			});
+
+			it("повторное открытие — 0 запросов", async () => {
+				const { store } = memoryStore();
+				await translate(stand.make(prepOrBatch).translator, store, 120);
+				const again = stand.make(prepOrBatch);
+				expect(await translate(again.translator, store, 120)).toMatchObject({
+					cached: 120,
+					translated: 0,
+				});
+				expect(again.sent).toHaveLength(0);
+			});
+		});
+	},
+);
+
+describe("кэш у каждого провайдера свой", () => {
+	it("Claude, потом Gemini — две записи; снова Claude — 0 запросов", async () => {
+		const { store, rows } = memoryStore();
+		const first = claude.make(prepOrBatch);
+		await translate(first.translator, store, 60);
+		const second = gemini.make(prepOrBatch);
+		expect(await translate(second.translator, store, 60)).toMatchObject({
+			cached: 0,
+			translated: 60,
+		});
+		expect(second.sent.length).toBeGreaterThan(0);
+		expect([...rows.keys()].sort()).toEqual(
+			[
+				translationKey(TRACK, CLAUDE_INFO),
+				translationKey(TRACK, geminiInfo()),
+			].sort(),
+		);
+		const third = claude.make(prepOrBatch);
+		expect(await translate(third.translator, store, 60)).toMatchObject({
+			cached: 60,
+			translated: 0,
+		});
+		expect(third.sent).toHaveLength(0);
+	});
+
+	it("у моделей Gemini кэш свой, у тарифов одной модели — общий", () => {
+		const fast = translationKey(TRACK, geminiInfo("gemini-3.5-flash-lite"));
+		expect(translationKey(TRACK, geminiInfo("gemini-2.5-flash-lite"))).not.toBe(
+			fast,
+		);
+		expect(
+			translationKey(TRACK, geminiInfo("gemini-3.5-flash-lite", true)),
+		).toBe(fast);
+	});
+});

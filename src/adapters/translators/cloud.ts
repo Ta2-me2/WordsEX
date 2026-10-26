@@ -17,9 +17,23 @@ import type {
 
 export const LLM_PORT = "words-ex:llm";
 
+// Каждый запрос несёт `info` прокси: фон переводит тем провайдером и моделью, под чей ключ кэша
+// вкладка положит ответ, даже если настройки сменились посреди перевода.
 type Request =
-	| { id: number; op: "prepare"; cues: Cue[]; videoKey?: string }
-	| { id: number; op: "batch"; cues: Cue[]; context?: BatchContext }
+	| {
+			id: number;
+			op: "prepare";
+			info: TranslatorInfo;
+			cues: Cue[];
+			videoKey?: string;
+	  }
+	| {
+			id: number;
+			op: "batch";
+			info: TranslatorInfo;
+			cues: Cue[];
+			context?: BatchContext;
+	  }
 	| { id: number; op: "cancel" }
 	| { id: number; op: "ping" };
 
@@ -38,12 +52,12 @@ export interface PortLike {
 }
 
 /**
- * В фоне: отвечает на запросы одного порта. Переводчик берётся на каждый запрос —
- * ключ могли поменять в настройках. Порт закрылся — запросы в полёте отменяются.
+ * В фоне: отвечает на запросы одного порта. Переводчик берётся на каждый запрос по его `info` —
+ * ключ могли поменять в настройках; нет ключа — `null`. Порт закрылся — запросы в полёте отменяются.
  */
 export function serveLlmPort(
 	port: PortLike,
-	translator: () => Promise<Translator | null>,
+	translator: (info: TranslatorInfo) => Promise<Translator | null>,
 ) {
 	const running = new Map<number, AbortController>();
 	let closed = false;
@@ -68,8 +82,9 @@ export function serveLlmPort(
 			if (!closed) port.postMessage(res);
 		};
 		(async () => {
-			const t = await translator();
-			if (!t) throw new Error("нет ключа Anthropic");
+			const t = await translator(req.info);
+			if (!t)
+				throw new Error(`нет ключа: ${req.info.label ?? req.info.provider}`);
 			if (req.op === "prepare") {
 				if (!t.prepare) throw new Error("переводчик без подготовки");
 				return t.prepare(req.cues, abort.signal, { videoKey: req.videoKey });
@@ -167,6 +182,7 @@ export function createCloudTranslator(
 				{
 					id: nextId++,
 					op: "prepare",
+					info,
 					cues: [...cues],
 					videoKey: scope?.videoKey,
 				},
@@ -174,7 +190,7 @@ export function createCloudTranslator(
 			)) as Prep,
 		translateBatch: async (cues, signal, context) =>
 			(await call(
-				{ id: nextId++, op: "batch", cues: [...cues], context },
+				{ id: nextId++, op: "batch", info, cues: [...cues], context },
 				signal,
 			)) as BatchOutcome,
 	};

@@ -1,14 +1,14 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
 import { browser, defineBackground } from "#imports";
-import { ANTHROPIC_KEY } from "../adapters/settings";
+import { ANTHROPIC_KEY, GEMINI_KEY } from "../adapters/settings";
 import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
-import {
-	CLAUDE_INFO,
-	createClaudeTranslator,
-	type UsageMeta,
-} from "../adapters/translators/anthropic";
+import { createClaudeTranslator } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
+import { createGeminiTranslator } from "../adapters/translators/gemini";
+import type { UsageMeta } from "../core/llm/translator";
 import type { Translator } from "../core/ports";
+import type { TranslatorInfo } from "../core/translation";
 import { costOf, type Tokens } from "../core/usage";
 import { addUsage } from "../db/library";
 import { openDb, type WordsDb } from "../db/schema";
@@ -19,68 +19,85 @@ let db: WordsDb | null = null;
 const spent = { input: 0, output: 0, usd: 0 };
 
 /**
- * Каждый реальный запрос к Claude — строка `usage` (F4): по ней панель считает цену серии.
- * В консоль фона — то же с начала его жизни: для сверки с консолью Anthropic.
+ * Каждый реальный запрос к облачному провайдеру — строка `usage` (F4): по ней панель считает
+ * цену серии. В консоль фона — то же с начала его жизни: для сверки с консолью провайдера.
  */
-function recordUsage(usage: Anthropic.Usage, meta: UsageMeta) {
-	const tokens: Tokens = {
-		input: usage.input_tokens,
-		output: usage.output_tokens,
-		cacheRead: usage.cache_read_input_tokens ?? 0,
-		cacheWrite: usage.cache_creation_input_tokens ?? 0,
-	};
-	const costUsd = CLAUDE_INFO.price ? costOf(tokens, CLAUDE_INFO.price) : 0;
-	const tokensIn = tokens.input + tokens.cacheRead + tokens.cacheWrite;
-	spent.input += tokensIn;
-	spent.output += tokens.output;
-	spent.usd += costUsd;
-	console.info(
-		`[Words EX] Claude ${meta.kind}: вход ${tokens.input} (кэш ${tokens.cacheRead}/${tokens.cacheWrite}), выход ${tokens.output}; ` +
-			`всего вход ${spent.input}, выход ${spent.output}, ≈ $${spent.usd.toFixed(4)}`,
-	);
-	if (!meta.videoKey || !db) return;
-	addUsage(db, {
-		videoKey: meta.videoKey,
-		kind: meta.kind,
-		provider: CLAUDE_INFO.provider,
-		model: CLAUDE_INFO.model,
-		tokensIn,
-		tokensOut: tokens.output,
-		costUsd,
-		at: Date.now(),
-	})
-		.then(() => browser.storage.session.set({ [USAGE_AT_KEY]: Date.now() }))
-		.catch((error: unknown) =>
-			console.warn("[Words EX] usage не записался", error),
+const recordUsage =
+	(info: TranslatorInfo) => (tokens: Tokens, meta: UsageMeta) => {
+		const costUsd = info.price ? costOf(tokens, info.price) : 0;
+		const tokensIn = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+		spent.input += tokensIn;
+		spent.output += tokens.output;
+		spent.usd += costUsd;
+		console.info(
+			`[Words EX] ${info.label ?? info.provider} ${meta.kind}: вход ${tokens.input} (кэш ${tokens.cacheRead}/${tokens.cacheWrite}), выход ${tokens.output}; ` +
+				`всего вход ${spent.input}, выход ${spent.output}, ≈ $${spent.usd.toFixed(4)}`,
 		);
-}
+		if (!meta.videoKey || !db) return;
+		addUsage(db, {
+			videoKey: meta.videoKey,
+			kind: meta.kind,
+			provider: info.provider,
+			model: info.model,
+			tokensIn,
+			tokensOut: tokens.output,
+			costUsd,
+			at: Date.now(),
+		})
+			.then(() => browser.storage.session.set({ [USAGE_AT_KEY]: Date.now() }))
+			.catch((error: unknown) =>
+				console.warn("[Words EX] usage не записался", error),
+			);
+	};
 
-// Подготовка и пачка у Haiku 5.5 отвечают за секунды — десятки секунд.
+// Подготовка и пачка у облачных провайдеров отвечают за секунды — десятки секунд.
 const REQUEST_TIMEOUT_MS = 90_000;
 
-// Переводчик на текущий ключ: ключ читаем на каждый запрос, клиент держим, пока ключ тот же.
-let claude: { key: string; translator: Translator } | null = null;
+// Ключ каждого провайдера — свой.
+const KEYS: Record<string, string> = {
+	anthropic: ANTHROPIC_KEY,
+	gemini: GEMINI_KEY,
+};
 
-async function claudeTranslator(): Promise<Translator | null> {
-	const key = (await browser.storage.local.get(ANTHROPIC_KEY))[ANTHROPIC_KEY];
+// Без повторов SDK: лимит и сбой сети повторяет ядро (`core/retry.ts`), потом — запасной Chrome.
+// Запрос, повисший на соединении после смены сети, — сбой сети через 90 с, а не через 10 мин
+// по умолчанию: его повторит ядро.
+function createTranslator(info: TranslatorInfo, key: string): Translator {
+	if (info.provider === "gemini")
+		return createGeminiTranslator(
+			new GoogleGenAI({
+				apiKey: key,
+				httpOptions: { timeout: REQUEST_TIMEOUT_MS },
+			}),
+			info,
+			recordUsage(info),
+		);
+	return createClaudeTranslator(
+		new Anthropic({
+			apiKey: key,
+			dangerouslyAllowBrowser: true,
+			maxRetries: 0,
+			timeout: REQUEST_TIMEOUT_MS,
+		}),
+		recordUsage(info),
+	);
+}
+
+// Переводчики на текущие ключи: ключ читаем на каждый запрос, клиент держим, пока ключ тот же.
+const translators = new Map<string, { key: string; translator: Translator }>();
+
+/** Переводчик под `info` запроса: провайдер, модель и тариф — те, под чей кэш ляжет ответ. */
+async function translatorFor(info: TranslatorInfo): Promise<Translator | null> {
+	const name = KEYS[info.provider];
+	if (!name) return null;
+	const key = (await browser.storage.local.get(name))[name];
 	if (typeof key !== "string" || !key) return null;
-	if (claude?.key !== key)
-		claude = {
-			key,
-			// Без повторов SDK: лимит и сбой сети повторяет ядро (`core/retry.ts`), потом — запасной Chrome.
-			translator: createClaudeTranslator(
-				new Anthropic({
-					apiKey: key,
-					dangerouslyAllowBrowser: true,
-					maxRetries: 0,
-					// Запрос, повисший на соединении после смены сети, — сбой сети через 90 с,
-					// а не через 10 мин по умолчанию: его повторит ядро.
-					timeout: REQUEST_TIMEOUT_MS,
-				}),
-				recordUsage,
-			),
-		};
-	return claude.translator;
+	const id = JSON.stringify(info);
+	const held = translators.get(id);
+	if (held?.key === key) return held.translator;
+	const translator = createTranslator(info, key);
+	translators.set(id, { key, translator });
+	return translator;
 }
 
 export default defineBackground(() => {
@@ -92,6 +109,6 @@ export default defineBackground(() => {
 	serveDb(db);
 	serveTabStatus();
 	browser.runtime.onConnect.addListener((port) => {
-		if (port.name === LLM_PORT) serveLlmPort(port, claudeTranslator);
+		if (port.name === LLM_PORT) serveLlmPort(port, translatorFor);
 	});
 });

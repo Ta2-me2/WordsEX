@@ -7,6 +7,9 @@ import type { SettingsStore } from "../core/display";
  */
 export const ANTHROPIC_KEY = "words-ex:anthropic-key";
 
+/** Ключ Gemini (SPEC §5): как ключ Anthropic — не шифруется, запросы с ним делает только фон. */
+export const GEMINI_KEY = "words-ex:gemini-key";
+
 /** Провайдер перевода (F12, F14): Chrome без ключа или Claude. */
 export const PROVIDER_KEY = "words-ex:provider";
 

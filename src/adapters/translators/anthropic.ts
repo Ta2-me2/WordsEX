@@ -1,19 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Cue } from "../../core/cues";
-import { type Parsed, parseBatch, parsePrep } from "../../core/llm/parse";
-import {
-	BATCH_SCHEMA,
-	BATCH_SYSTEM,
-	batchText,
-	PREP_SCHEMA,
-	PREP_SYSTEM,
-	prepBlock,
-	prepText,
-} from "../../core/llm/prompt";
-import { translateWithSplit } from "../../core/llm/split";
+import { createLlmTranslator, type OnUsage } from "../../core/llm/translator";
 import type { Translator } from "../../core/ports";
 import { failureOf, providerError, retryAfterOf } from "../../core/retry";
 import type { TranslatorInfo } from "../../core/translation";
+import type { Tokens } from "../../core/usage";
 
 /** Claude Haiku 5.5 (F14, SPEC §6). Версия растёт с любой правкой промпта, схемы или поиска слов идиом. */
 export const CLAUDE_INFO: TranslatorInfo = {
@@ -56,28 +46,33 @@ export interface MessagesClient {
 	};
 }
 
-/** Чей и какой запрос: по этому фон пишет строку `usage`. */
-export interface UsageMeta {
-	kind: "prepare" | "batch";
-	videoKey?: string;
-}
+/** Токены ответа в формате `usage`: вход без кэша, выход, чтение и запись кэша. */
+export const claudeTokens = (usage: Anthropic.Usage): Tokens => ({
+	input: usage.input_tokens,
+	output: usage.output_tokens,
+	cacheRead: usage.cache_read_input_tokens ?? 0,
+	cacheWrite: usage.cache_creation_input_tokens ?? 0,
+});
 
 /** Переводчик на Claude. Живёт в service worker: ключ не уходит на страницу. */
 export function createClaudeTranslator(
 	client: MessagesClient,
-	/** Токены каждого реального запроса, включая повторы и половинки пачки (`usage`, F4). */
-	onUsage?: (usage: Anthropic.Usage, meta: UsageMeta) => void,
+	onUsage?: OnUsage,
 ): Translator {
-	const ask = async <T>(
-		request: {
-			system: string;
-			content: Anthropic.TextBlockParam[];
-			schema: Record<string, unknown>;
-		},
-		parse: (text: string) => Parsed<T>,
-		meta: UsageMeta,
-		signal?: AbortSignal,
-	): Promise<Parsed<T>> => {
+	return createLlmTranslator(CLAUDE_INFO, async (request, signal) => {
+		// Подготовка — первым блоком: общий префикс всех пачек дорожки, его кэширует API.
+		const content: Anthropic.TextBlockParam[] = [
+			...(request.prep !== undefined
+				? [
+						{
+							type: "text" as const,
+							text: request.prep,
+							cache_control: { type: "ephemeral" as const },
+						},
+					]
+				: []),
+			{ type: "text", text: request.text },
+		];
 		let message: Anthropic.Message;
 		try {
 			message = await client.messages.create(
@@ -90,7 +85,7 @@ export function createClaudeTranslator(
 						format: { type: "json_schema", schema: request.schema },
 					},
 					system: request.system,
-					messages: [{ role: "user", content: request.content }],
+					messages: [{ role: "user", content }],
 				},
 				{ signal },
 			);
@@ -98,7 +93,7 @@ export function createClaudeTranslator(
 			if (signal?.aborted) throw error;
 			throw asFailure(error);
 		}
-		onUsage?.(message.usage, meta);
+		onUsage?.(claudeTokens(message.usage), request.meta);
 		// Отказ модели и обрыв по длине — тот же невалидный ответ: повтор, потом деление.
 		if (message.stop_reason !== "end_turn")
 			return {
@@ -109,53 +104,6 @@ export function createClaudeTranslator(
 		const text = message.content
 			.flatMap((block) => (block.type === "text" ? [block.text] : []))
 			.join("");
-		return parse(text);
-	};
-
-	return {
-		info: CLAUDE_INFO,
-		async prepare(cues, signal, scope) {
-			const answer = await ask(
-				{
-					system: PREP_SYSTEM,
-					content: [{ type: "text", text: prepText(cues) }],
-					schema: PREP_SCHEMA,
-				},
-				parsePrep,
-				{ kind: "prepare", videoKey: scope?.videoKey },
-				signal,
-			);
-			if (!answer.ok) throw new Error(`подготовка: ${answer.reason}`);
-			return answer.value;
-		},
-		async translateBatch(cues, signal, context) {
-			// Подготовка — общий префикс всех пачек дорожки: его кэширует API.
-			const prep: Anthropic.TextBlockParam = {
-				type: "text",
-				text: prepBlock(context?.prep),
-				cache_control: { type: "ephemeral" },
-			};
-			const { items, failed } = await translateWithSplit(
-				cues,
-				{ before: context?.before ?? [], after: context?.after ?? [] },
-				(part: readonly Cue[], around) =>
-					ask(
-						{
-							system: BATCH_SYSTEM,
-							content: [prep, { type: "text", text: batchText(part, around) }],
-							schema: BATCH_SCHEMA,
-						},
-						(text) => parseBatch(text, part),
-						{ kind: "batch", videoKey: context?.videoKey },
-						signal,
-					),
-				signal,
-			);
-			if (failed.length)
-				console.warn(
-					`[Words EX] Claude не перевёл фразы: ${failed.map((f) => `${f.id} (${f.reason})`).join(", ")}`,
-				);
-			return { items, failed };
-		},
-	};
+		return { ok: true, text };
+	});
 }
