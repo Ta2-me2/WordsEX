@@ -3,6 +3,7 @@ import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
 import { extensionSettings } from "../adapters/settings";
+import { loadTranslatorChoice } from "../adapters/translators/choice";
 import { createTranslatorPack } from "../adapters/translators/pack";
 import { loadDisplay } from "../core/display";
 import { mountOverlay } from "../core/overlay/mount";
@@ -42,6 +43,7 @@ export default defineContentScript({
 		const translation = createTranslation({
 			pack: createTranslatorPack(),
 			store: db,
+			choice: loadTranslatorChoice(),
 		});
 		const display = loadDisplay(extensionSettings());
 		const overlay = mountOverlay(container, {

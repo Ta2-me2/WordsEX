@@ -1,11 +1,31 @@
 import { browser } from "#imports";
 import type { SettingsStore } from "../core/display";
 
-/** Ключ Anthropic (SPEC §5): не шифруется, читает его только фон. Поле ввода — этап 7b. */
+/**
+ * Ключ Anthropic (SPEC §5): не шифруется. Запросы с ним делает только фон; контент-скрипт
+ * смотрит лишь, есть ли ключ (его мир изолирован от страницы).
+ */
 export const ANTHROPIC_KEY = "words-ex:anthropic-key";
+
+/** Провайдер перевода (F12, F14): Chrome без ключа или Claude. */
+export const PROVIDER_KEY = "words-ex:provider";
+
+export type Provider = "chrome" | "anthropic";
+
+export const DEFAULT_PROVIDER: Provider = "chrome";
+
+export const isProvider = (v: unknown): v is Provider =>
+	v === "chrome" || v === "anthropic";
 
 /** Настройки в `chrome.storage.local` (SPEC §5): общие для всех вкладок и сайтов. */
 export const extensionSettings = (): SettingsStore => ({
 	get: async (key) => (await browser.storage.local.get(key))[key],
 	set: (key, value) => browser.storage.local.set({ [key]: value }),
 });
+
+/** Изменения настроек с этими ключами: вкладка подхватывает их на лету. */
+export function onSettingsChange(keys: string[], cb: () => void) {
+	browser.storage.local.onChanged.addListener((changes) => {
+		if (keys.some((key) => key in changes)) cb();
+	});
+}

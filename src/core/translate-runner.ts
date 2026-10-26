@@ -1,4 +1,9 @@
-import { type Signal, signal } from "@preact/signals";
+import {
+	effect,
+	type ReadonlySignal,
+	type Signal,
+	signal,
+} from "@preact/signals";
 import type { Cue } from "./cues";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
 import {
@@ -30,6 +35,8 @@ export async function translateTrack(deps: {
 	cues: readonly Cue[];
 	signal: AbortSignal;
 	onCues: (byCue: Record<string, CueTranslation>) => void;
+	/** Пачка не перевелась (не отмена): по ошибке видно, например, что ключ отвергнут. */
+	onError?: (error: unknown) => void;
 	batchSize?: number;
 }): Promise<TranslateResult> {
 	const { translator, store, cues, signal } = deps;
@@ -87,6 +94,7 @@ export async function translateTrack(deps: {
 			// Отказы и повторы — этап 9. Пока пропускаем пачку и идём дальше.
 			console.warn("[Words EX] пачка не переведена", error);
 			result.failed += batch.length;
+			deps.onError?.(error);
 		}
 	}
 	return result;
@@ -127,10 +135,18 @@ async function prepared(
 	}
 }
 
-/** Что с переводчиком без ключа: проверяем, нужен жест для скачивания, качается, готов. */
+/** Что с переводчиком: проверяем, нужен жест или ключ, качается, готов. `by` — облачный провайдер. */
 export type PackState =
-	| { kind: Exclude<PackKind, "downloading"> }
-	| { kind: "downloading"; progress: number };
+	| { kind: Exclude<PackKind, "downloading" | "ready"> }
+	| { kind: "downloading"; progress: number }
+	| { kind: "ready"; by?: string };
+
+/** Переводчик из настроек (F12): ещё читаем; Chrome без ключа; Claude без ключа; Claude. */
+export type TranslatorChoice =
+	| { kind: "loading" }
+	| { kind: "pack" }
+	| { kind: "needs-key" }
+	| { kind: "cloud"; translator: Translator };
 
 export interface TranslationControl {
 	status: Signal<PackState>;
@@ -142,14 +158,26 @@ export interface TranslationControl {
 	gesture(): void;
 }
 
-/** Перевод на вкладке: один переводчик, одна дорожка, перевод в фоне (F4, F14). */
+// Ключ отвергнут (HTTP 401): дальше пачки не шлём, пока ключ не сменят.
+const isBadKey = (error: unknown) =>
+	(error as { status?: unknown } | null)?.status === 401;
+
+/**
+ * Перевод на вкладке: один переводчик, одна дорожка, перевод в фоне (F4, F14).
+ * Переводчик — из `choice` (настройки, меняются на лету); без него — встроенный Chrome.
+ */
 export function createTranslation(deps: {
 	pack: TranslatorPack;
 	store: TranslationStore;
+	choice?: ReadonlySignal<TranslatorChoice>;
 }): TranslationControl {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
 	const translations = signal<ReadonlyMap<string, CueTranslation>>(new Map());
+	let packState: PackState = { kind: "checking" };
+	let packTranslator: Translator | null = null;
+	let choice: TranslatorChoice = deps.choice?.peek() ?? { kind: "pack" };
+	let badKey = false;
 	let translator: Translator | null = null;
 	let wanted: { trackKey: string; cues: readonly Cue[] } | null = null;
 	let job: { trackKey: string; abort: AbortController } | null = null;
@@ -179,6 +207,11 @@ export function createTranslation(deps: {
 				for (const [id, t] of Object.entries(byCue)) next.set(id, t);
 				translations.value = next;
 			},
+			onError: (error) => {
+				if (job !== current || !isBadKey(error)) return;
+				badKey = true;
+				refresh();
+			},
 		}).then(({ cached, translated, failed }) => {
 			if (job !== current) return;
 			job = null;
@@ -189,26 +222,61 @@ export function createTranslation(deps: {
 		});
 	};
 
-	const ready = (t: Translator) => {
-		translator = t;
-		status.value = { kind: "ready" };
+	// Кто переводит сейчас и что показать в меню. Сменился переводчик — другой кэш: переводим заново.
+	const refresh = () => {
+		let next: Translator | null = null;
+		if (choice.kind === "loading") status.value = { kind: "checking" };
+		else if (choice.kind === "pack") {
+			next = packTranslator;
+			status.value = packState;
+		} else if (choice.kind === "needs-key")
+			status.value = { kind: "needs-key" };
+		else if (badKey) status.value = { kind: "bad-key" };
+		else {
+			next = choice.translator;
+			status.value = {
+				kind: "ready",
+				by: choice.translator.info.label ?? choice.translator.info.provider,
+			};
+		}
+		if (next !== translator) {
+			stop();
+			translator = next;
+			translations.value = new Map();
+		}
 		start();
+	};
+
+	const setPack = (state: PackState, t?: Translator) => {
+		packState = state;
+		if (t) packTranslator = t;
+		refresh();
 	};
 
 	pack.availability().then(async (availability) => {
 		console.info(`[Words EX] переводчик: ${availability}`);
 		if (availability === "available") {
 			try {
-				ready(await pack.open());
+				setPack({ kind: "ready" }, await pack.open());
 			} catch (error) {
 				console.warn("[Words EX] переводчик не открылся", error);
-				status.value = { kind: "unavailable" };
+				setPack({ kind: "unavailable" });
 			}
-		} else if (availability === "unavailable")
-			status.value = { kind: "unavailable" };
+		} else if (availability === "unavailable") setPack({ kind: "unavailable" });
 		// «Качается» в другой вкладке — эта всё равно ждёт своего жеста: без него `create` не пустят.
-		else status.value = { kind: "needs-download" };
+		else setPack({ kind: "needs-download" });
 	});
+
+	if (deps.choice)
+		effect(() => {
+			const next = deps.choice?.value;
+			if (!next || next === choice) return;
+			choice = next;
+			// Новый ключ или провайдер — пробуем снова.
+			badKey = false;
+			refresh();
+		});
+	refresh();
 
 	return {
 		status,
@@ -220,21 +288,26 @@ export function createTranslation(deps: {
 			else start();
 		},
 		gesture() {
-			if (status.peek().kind !== "needs-download" || installing) return;
+			if (
+				choice.kind !== "pack" ||
+				packState.kind !== "needs-download" ||
+				installing
+			)
+				return;
 			installing = true;
-			status.value = { kind: "downloading", progress: 0 };
+			setPack({ kind: "downloading", progress: 0 });
 			pack
 				.install((loaded) => {
-					status.value = { kind: "downloading", progress: loaded };
+					setPack({ kind: "downloading", progress: loaded });
 				})
 				.then(
 					(t) => {
 						console.info("[Words EX] переводчик: пакет скачан");
-						ready(t);
+						setPack({ kind: "ready" }, t);
 					},
 					(error: unknown) => {
 						console.warn("[Words EX] пакет перевода не скачался", error);
-						status.value = { kind: "needs-download" };
+						setPack({ kind: "needs-download" });
 					},
 				)
 				.finally(() => {

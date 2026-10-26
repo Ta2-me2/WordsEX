@@ -115,3 +115,111 @@ export const translatedLines = (page: Page) =>
 	page.evaluate(() =>
 		Number(document.documentElement.dataset.wordsExTranslated ?? 0),
 	);
+
+/** Настройки в боковой панели (F12): провайдер и, если задан, ключ. */
+export async function chooseProvider(
+	context: BrowserContext,
+	id: string,
+	provider: "chrome" | "anthropic",
+	key?: string,
+) {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+	await panel.getByRole("tab", { name: "Настройки" }).click();
+	await panel.getByTestId(`provider-${provider}`).check();
+	if (key) await panel.getByTestId("anthropic-key").fill(key);
+	await panel.getByTestId("save").click();
+	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+	await panel.close();
+}
+
+// Ответ Messages API: текст и причина остановки.
+const claudeMessage = (text: string) => ({
+	id: "msg_e2e",
+	type: "message",
+	role: "assistant",
+	model: "claude-haiku-5-5",
+	content: [{ type: "text", text }],
+	stop_reason: "end_turn",
+	stop_sequence: null,
+	usage: { input_tokens: 100, output_tokens: 50 },
+});
+
+const CORS = {
+	"access-control-allow-origin": "*",
+	"access-control-allow-headers": "*",
+	"access-control-allow-methods": "POST, OPTIONS",
+};
+
+/**
+ * Поддельный API Anthropic: запросы фона перехватываются в контексте. Подготовка — глоссарий,
+ * пачка — `claude: <фраза>` с идиомой из первых двух слов. `garbage` — сколько первых ответов
+ * на пачки испортить, `status` — ответить ошибкой HTTP.
+ */
+export async function fakeClaudeApi(
+	context: BrowserContext,
+	options: { garbage?: number; status?: number } = {},
+) {
+	const seen = { prepare: 0, batch: 0 };
+	await context.route("https://api.anthropic.com/**", (route) => {
+		const request = route.request();
+		if (request.method() === "OPTIONS")
+			return route.fulfill({ status: 204, headers: CORS });
+		const body = request.postDataJSON() as {
+			system: string;
+			messages: { content: { text: string }[] }[];
+		};
+		const prepare = body.system.startsWith("You prepare");
+		seen[prepare ? "prepare" : "batch"]++;
+		if (options.status)
+			return route.fulfill({
+				status: options.status,
+				headers: CORS,
+				contentType: "application/json",
+				body: JSON.stringify({
+					type: "error",
+					error: { type: "authentication_error", message: "invalid x-api-key" },
+				}),
+			});
+		let text: string;
+		if (prepare)
+			text = JSON.stringify({
+				glossary: [{ en: "Joey", ru: "Джоуи" }],
+				characters: [{ name: "Joey", gender: "m" }],
+				synopsis: "Тестовое видео.",
+			});
+		else if (seen.batch <= (options.garbage ?? 0)) text = "не JSON";
+		else {
+			// Фразы для перевода — после «Translate:», до контекста после.
+			const all = body.messages[0]?.content.map((c) => c.text).join("\n") ?? "";
+			const part =
+				all.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? "";
+			const items = part
+				.split(/^#/m)
+				.filter(Boolean)
+				.map((block) => {
+					const [id = "", ...lines] = block.trimEnd().split("\n");
+					const line = lines.join("\n");
+					return {
+						// Как живой Claude: иногда id с «#» из разметки.
+						id: Number(id) % 2 ? `#${id}` : id,
+						ru: `claude: ${line}`,
+						// Идиома — первые два слова реплики: номера слов найдёт расширение.
+						idioms: [
+							{
+								expr: line.split(" ").slice(0, 2).join(" "),
+								meaning: "идиома",
+							},
+						],
+					};
+				});
+			text = JSON.stringify({ items });
+		}
+		return route.fulfill({
+			headers: CORS,
+			contentType: "application/json",
+			body: JSON.stringify(claudeMessage(text)),
+		});
+	});
+	return seen;
+}

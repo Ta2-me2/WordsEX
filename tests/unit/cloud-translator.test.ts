@@ -108,6 +108,19 @@ describe("облачный переводчик через фон", () => {
 		await expect(proxy.translateBatch(cues)).rejects.toThrow("429");
 	});
 
+	it("HTTP-код ошибки API доходит до контент-скрипта: по 401 видно, что ключ не подошёл", async () => {
+		const { proxy } = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: () =>
+				Promise.reject(
+					Object.assign(new Error("invalid x-api-key"), { status: 401 }),
+				),
+		});
+		await expect(proxy.translateBatch(cues)).rejects.toMatchObject({
+			status: 401,
+		});
+	});
+
 	it("отмена в контент-скрипте отменяет запрос в фоне", async () => {
 		let seen: AbortSignal | undefined;
 		const { proxy } = bridge({

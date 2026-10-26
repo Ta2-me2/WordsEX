@@ -5,6 +5,7 @@ import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
 import { extensionSettings } from "../adapters/settings";
+import { loadTranslatorChoice } from "../adapters/translators/choice";
 import { createTranslatorPack } from "../adapters/translators/pack";
 import { loadDisplay } from "../core/display";
 import { mountOverlay } from "../core/overlay/mount";
@@ -48,6 +49,7 @@ export default defineContentScript({
 		const translation = createTranslation({
 			pack: createTranslatorPack(),
 			store: db,
+			choice: loadTranslatorChoice(),
 		});
 		const display = loadDisplay(extensionSettings());
 		const overlay = mountOverlay(container, {

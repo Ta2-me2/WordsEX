@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
+	chooseProvider,
+	fakeClaudeApi,
 	fixture,
 	isOn,
 	readDb,
@@ -567,6 +569,24 @@ test("Netflix: ↑ в «на слух» показывает перевод фр
 		await expect(cueText(page)).toHaveText("Second line.");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText("ru: Second line.");
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+test("Netflix: Claude переводит серию, ↑ показывает его перевод", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", "sk-ant-e2e-0000");
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод netflix:1001:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("claude: Second line.");
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
 });

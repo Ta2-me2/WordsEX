@@ -84,7 +84,7 @@ type TranslationUi = Pick<TranslationControl, "status" | "gesture"> & {
 	display: Signal<Display>;
 };
 
-// Перевод без ключа (F14): что с языковым пакетом.
+// Что с переводчиком (F14): языковой пакет Chrome или ключ облачного провайдера.
 function packText(state: PackState): string {
 	switch (state.kind) {
 		case "checking":
@@ -96,7 +96,11 @@ function packText(state: PackState): string {
 		case "downloading":
 			return `Перевод: скачивается ${Math.round(state.progress * 100)} %`;
 		case "ready":
-			return "Перевод готов";
+			return state.by ? `Перевод: ${state.by}` : "Перевод готов";
+		case "needs-key":
+			return "Перевод: нужен ключ Anthropic в настройках";
+		case "bad-key":
+			return "Перевод: ключ Anthropic не подошёл";
 	}
 }
 

@@ -1,4 +1,4 @@
-import { type Cue, tokenize } from "../cues";
+import type { Cue } from "../cues";
 import type { BatchContext, Prep } from "../translation";
 
 // Промпты облачного перевода (F4). Любая правка здесь, в схемах или в нумерации токенов —
@@ -15,13 +15,14 @@ Return:
 export const BATCH_SYSTEM = `You translate English subtitles of a TV episode or video into Russian for a learner who watches by ear and peeks at the translation.
 
 Rules:
-- Translate every subtitle in the "Translate" section, keep its id. Subtitles in the "Context" sections are only there to help you understand the scene: never translate or return them.
+- Translate every subtitle in the "Translate" section. Each one starts with a line "#<id>"; return that id without the "#" sign (for "#12" the id is "12"). Subtitles in the "Context" sections are only there to help you understand the scene: never translate or return them.
 - Natural spoken Russian, as short as a good subtitle. Convey meaning and tone, not word order.
+- Russian only. Never leave English words or interjections in "ru" ("Ah", "serious"): translate them. Latin script is allowed only for names the glossary keeps in Latin.
 - Keep the register. Profanity, slang, insults and crude jokes are translated with the same strength. Never soften, censor or skip them.
 - Names and terms: follow the glossary.
 - Pick the gender of Russian verbs and adjectives from the character list and the speaker of each line.
-- A subtitle may have several lines separated by a line break; each line is a different speaker. Return "ru" with the same number of lines in the same order, separated by "\\n".
-- Words of the subtitles to translate are numbered: word[3]. Mark idioms, phrasal verbs with a non-literal meaning, set expressions and slang phrases a learner would not understand word by word. For each one return the numbers of its words in "tokens" (all of them, in order, even if the expression is split by other words), "expr" — the expression as it is written in the subtitle, and "meaning" — a short explanation in Russian. Most subtitles have no idioms: return an empty list.`;
+- A subtitle with several lines is a dialogue: each line is a different speaker. Return "ru" with the same number of lines in the same order, separated by "\n". Never merge the lines of a dialogue.
+- Idioms: mark idioms, phrasal verbs with a non-literal meaning, set expressions and slang phrases a learner would not understand word by word. Do not mark single ordinary words, a lone swear word, or phrases that mean exactly what their words say. For each one return "expr" — its words exactly as they are written in the subtitle, in the same order (if other words split the expression, leave them out: "gave it up" → "gave up"), and "meaning" — a short explanation in Russian. Most subtitles have no idioms: return an empty list.`;
 
 /** Подготовка: весь текст дорожки, говорящий — перед двоеточием. */
 export function prepText(cues: readonly Cue[]): string {
@@ -44,7 +45,7 @@ export function prepBlock(prep: Prep | undefined): string {
 	].join("\n\n");
 }
 
-/** Пачка: соседи для контекста без номеров, переводимые фразы — с id и номерами слов. */
+/** Пачка: соседи для контекста — просто текст, переводимые фразы — с id. */
 export function batchText(
 	cues: readonly Cue[],
 	context: Pick<BatchContext, "before" | "after">,
@@ -64,17 +65,8 @@ export function batchText(
 
 const plain = (cue: Cue) => linesOf(cue).join("\n");
 
-function numbered(cue: Cue): string {
-	// Номер — после слова: «You[0] gotta[1]». Нумерация сквозная по всем строкам фразы, как в `tokenize`.
-	let text = "";
-	let at = 0;
-	for (const token of tokenize(cue.text)) {
-		text += `${cue.text.slice(at, token.end)}[${token.i}]`;
-		at = token.end;
-	}
-	text += cue.text.slice(at);
-	return `#${cue.id}\n${withSpeakers(text.split("\n"), cue.speakers).join("\n")}`;
-}
+// Номера слов модель путает (живой прогон 7b): идиому она называет словами, номера ищет `locateExpr`.
+const numbered = (cue: Cue) => `#${cue.id}\n${linesOf(cue).join("\n")}`;
 
 const linesOf = (cue: Cue) => withSpeakers(cue.text.split("\n"), cue.speakers);
 
@@ -101,11 +93,10 @@ export const BATCH_SCHEMA = {
 						items: {
 							type: "object",
 							properties: {
-								tokens: { type: "array", items: { type: "integer" } },
 								expr: { type: "string" },
 								meaning: { type: "string" },
 							},
-							required: ["tokens", "expr", "meaning"],
+							required: ["expr", "meaning"],
 							additionalProperties: false,
 						},
 					},

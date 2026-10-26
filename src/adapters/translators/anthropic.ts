@@ -14,12 +14,13 @@ import { translateWithSplit } from "../../core/llm/split";
 import type { Translator } from "../../core/ports";
 import type { TranslatorInfo } from "../../core/translation";
 
-/** Claude Haiku 5.5 (F14, SPEC §6). Версия растёт с любой правкой промпта, схемы или нумерации слов. */
+/** Claude Haiku 5.5 (F14, SPEC §6). Версия растёт с любой правкой промпта, схемы или поиска слов идиом. */
 export const CLAUDE_INFO: TranslatorInfo = {
 	provider: "anthropic",
 	model: "claude-haiku-5-5",
-	promptVersion: 1,
+	promptVersion: 3,
 	kind: "cloud",
+	label: "Claude Haiku 5.5",
 };
 
 const MAX_TOKENS = 16000;
@@ -35,7 +36,11 @@ export interface MessagesClient {
 }
 
 /** Переводчик на Claude. Живёт в service worker: ключ не уходит на страницу. */
-export function createClaudeTranslator(client: MessagesClient): Translator {
+export function createClaudeTranslator(
+	client: MessagesClient,
+	/** Токены каждого запроса; таблица `usage` — этап 8. */
+	onUsage?: (usage: Anthropic.Usage) => void,
+): Translator {
 	const ask = async <T>(
 		request: {
 			system: string;
@@ -59,6 +64,7 @@ export function createClaudeTranslator(client: MessagesClient): Translator {
 			},
 			{ signal },
 		);
+		onUsage?.(message.usage);
 		// Отказ модели и обрыв по длине — тот же невалидный ответ: повтор, потом деление.
 		if (message.stop_reason !== "end_turn")
 			return { ok: false, reason: `stop_reason ${message.stop_reason}` };

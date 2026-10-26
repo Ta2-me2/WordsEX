@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
+	chooseProvider,
+	fakeClaudeApi,
 	fakeTranslator,
 	fixture,
 	isOn,
@@ -646,5 +648,123 @@ test("правый Shift на паузе подсмотра продолжает
 		await page.keyboard.press("ShiftRight");
 		await page.waitForTimeout(300);
 		expect((await state(page)).paused).toBe(false);
+	});
+});
+
+// Этап 7b: Claude через фон; API Anthropic подделан в контексте (`fakeClaudeApi`).
+const CLAUDE_TRANSLATION = "youtube:e2e:en.human:anthropic:claude-haiku-5-5:3";
+const TEST_KEY = "sk-ant-e2e-0000";
+
+const translatorStatus = async (page: Page) => {
+	await page.locator("#words-ex-button").click();
+	const text = await page
+		.locator("#words-ex-menu")
+		.getByTestId("translator-status")
+		.textContent();
+	await page.keyboard.press("Escape");
+	return text;
+};
+
+test("Claude: подготовка и перевод с идиомами ложатся в кэш; ↑ показывает его; перезагрузка — 0 запросов к API", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		const row = await readDb(context, "translations", CLAUDE_TRANSLATION);
+		expect(row?.synopsis).toBe("Тестовое видео.");
+		const cues = row?.byCue as Record<
+			string,
+			{ ru: string; idioms: unknown[] }
+		>;
+		expect(cues["1"]).toEqual({
+			ru: "claude: Second line.",
+			idioms: [{ tokens: [0, 1], expr: "Second line.", meaning: "идиома" }],
+		});
+		// Встроенный переводчик не звали.
+		expect(await translatedLines(page)).toBe(0);
+		expect(await translatorStatus(page)).toBe("Перевод: Claude Haiku 5.5");
+
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("claude: Second line.");
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+	});
+});
+
+test("Claude: мусор вместо JSON — повтор пачки, перевод всё равно есть", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { garbage: 1 });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+		expect(api.batch).toBe(2);
+	});
+});
+
+test("Claude без ключа: ↑ — «нужен ключ», запросов нет, Chrome не переводит", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic");
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText(
+			"нужен ключ Anthropic в настройках Words EX",
+		);
+		expect(await translatorStatus(page)).toBe(
+			"Перевод: нужен ключ Anthropic в настройках",
+		);
+		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(await translatedLines(page)).toBe(0);
+	});
+});
+
+test("смена провайдера на лету: Chrome → Claude на открытой вкладке", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+		expect(await translatedLines(page)).toBe(5);
+
+		logs.length = 0;
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+		expect(api.batch).toBe(1);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("claude: Second line.");
+	});
+});
+
+test("Claude: ключ отвергнут (401) — в меню «ключ не подошёл», остальные пачки не шлём", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { status: 401 });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openFakeYoutube(context);
+		await expect
+			.poll(() => translatorStatus(page))
+			.toBe("Перевод: ключ Anthropic не подошёл");
+		expect(api.batch).toBe(1);
 	});
 });

@@ -39,13 +39,16 @@ describe("ключ кэша Claude", () => {
 	const track = "netflix:81946364:en.cc";
 	it("провайдер, модель и версия промпта в ключе", () => {
 		expect(translationKey(track, CLAUDE_INFO)).toBe(
-			"netflix:81946364:en.cc:anthropic:claude-haiku-5-5:1",
+			"netflix:81946364:en.cc:anthropic:claude-haiku-5-5:3",
 		);
 	});
 
 	it("новая версия промпта — другой ключ, старый кэш не берётся", () => {
 		expect(
-			translationKey(track, { ...CLAUDE_INFO, promptVersion: 2 }),
+			translationKey(track, {
+				...CLAUDE_INFO,
+				promptVersion: CLAUDE_INFO.promptVersion + 1,
+			}),
 		).not.toBe(translationKey(track, CLAUDE_INFO));
 	});
 
@@ -225,6 +228,36 @@ describe("translationView", () => {
 			undefined,
 			"unavailable",
 			{ text: "перевод недоступен в этом браузере", look: "note" },
+		],
+		[
+			"Claude без ключа",
+			"hear",
+			"blur",
+			true,
+			undefined,
+			"needs-key",
+			{ text: "нужен ключ Anthropic в настройках Words EX", look: "note" },
+		],
+		[
+			"ключ отвергнут",
+			"always",
+			"open",
+			true,
+			undefined,
+			"bad-key",
+			{
+				text: "ключ Anthropic не подошёл — проверьте его в настройках Words EX",
+				look: "note",
+			},
+		],
+		[
+			"Claude без ключа, без ↑",
+			"always",
+			"open",
+			false,
+			undefined,
+			"needs-key",
+			null,
 		],
 	];
 	it.each(rows)("%s", (_name, mode, display, reveal, text, pack, expected) => {

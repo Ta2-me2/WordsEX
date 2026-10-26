@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "../../src/core/cues";
-import { parseBatch, parsePrep } from "../../src/core/llm/parse";
+import { locateExpr, parseBatch, parsePrep } from "../../src/core/llm/parse";
 
 const cue = (id: string, text: string): Cue => ({
 	id,
@@ -23,13 +23,13 @@ const item = (id: string, ru: string, idioms: unknown[] = []) => ({
 const answer = (items: unknown[]) => JSON.stringify({ items });
 
 describe("parseBatch: валидный ответ", () => {
-	it("переводы и идиомы с номерами слов фразы", () => {
+	it("переводы и идиомы; номера слов — по `tokenize` реплики", () => {
 		const parsed = parseBatch(
 			answer([
 				item("1", "Ты, блин, издеваешься."),
 				item("2", "Он бросил это.\nНасовсем.", [
-					{ tokens: [1, 3], expr: "gave up", meaning: "бросил" },
-					{ tokens: [4, 5], expr: "for good", meaning: "навсегда" },
+					{ expr: "gave up", meaning: "бросил" },
+					{ expr: "For good", meaning: "навсегда" },
 				]),
 			]),
 			batch,
@@ -43,21 +43,35 @@ describe("parseBatch: валидный ответ", () => {
 					ru: "Он бросил это.\nНасовсем.",
 					idioms: [
 						{ tokens: [1, 3], expr: "gave up", meaning: "бросил" },
-						{ tokens: [4, 5], expr: "for good", meaning: "навсегда" },
+						{ tokens: [4, 5], expr: "For good", meaning: "навсегда" },
 					],
 				},
 			],
 		});
 	});
 
-	it("идиома с номером вне фразы отброшена, перевод принят", () => {
+	it("номера слов идиомы ищет расширение: регистр и апостроф не важны", () => {
+		const parsed = parseBatch(
+			answer([
+				item("1", "Шутишь.", [{ expr: "Kidding me", meaning: "шутишь" }]),
+				item("2", "Бросил.", [{ expr: "he gave up", meaning: "бросил" }]),
+			]),
+			batch,
+		);
+		expect(parsed.ok && parsed.value.map((i) => i.idioms)).toEqual([
+			[{ tokens: [3, 4], expr: "Kidding me", meaning: "шутишь" }],
+			[{ tokens: [0, 1, 3], expr: "he gave up", meaning: "бросил" }],
+		]);
+	});
+
+	it("идиому, которой нет в реплике, отбрасываем, перевод принят", () => {
 		const parsed = parseBatch(
 			answer([
 				item("1", "Шутишь.", [
-					{ tokens: [3, 4], expr: "kidding me", meaning: "шутишь" },
-					{ tokens: [4, 5], expr: "me.", meaning: "?" },
-					{ tokens: [-1], expr: "x", meaning: "?" },
-					{ tokens: [], expr: "x", meaning: "?" },
+					{ expr: "pull my leg", meaning: "?" },
+					{ expr: "me kidding", meaning: "порядок не тот" },
+					{ expr: "", meaning: "?" },
+					{ expr: "kidding me", meaning: "шутишь" },
 				]),
 				item("2", "Бросил."),
 			]),
@@ -68,17 +82,12 @@ describe("parseBatch: валидный ответ", () => {
 		]);
 	});
 
-	it("номера идиомы — по порядку и без повторов", () => {
+	it("id с «#» из разметки промпта — тот же id (живой прогон 7b)", () => {
 		const parsed = parseBatch(
-			answer([
-				item("1", "Шутишь.", [
-					{ tokens: [4, 3, 3], expr: "kidding me", meaning: "" },
-				]),
-				item("2", "Бросил."),
-			]),
+			answer([item("#1", "А"), item(" #2 ", "Б")]),
 			batch,
 		);
-		expect(parsed.ok && parsed.value[0]?.idioms?.[0]?.tokens).toEqual([3, 4]);
+		expect(parsed.ok && parsed.value.map((i) => i.id)).toEqual(["1", "2"]);
 	});
 
 	it("порядок фраз в ответе не важен", () => {
@@ -133,5 +142,24 @@ describe("parsePrep", () => {
 
 	it("мусор — невалидно", () => {
 		expect(parsePrep("nope").ok).toBe(false);
+	});
+});
+
+describe("locateExpr", () => {
+	it.each<[string, string, string, number[] | null]>([
+		["подряд", "You gotta be kidding me.", "kidding me", [3, 4]],
+		["с разрывом", "He gave it all up.", "gave up", [1, 4]],
+		["самое плотное вхождение", "Up, up, give it up now.", "give up", [2, 4]],
+		["апостроф ’ и '", "We’re scrollin' 'im.", "we're scrollin'", [0, 1]],
+		[
+			"разрыв больше 4 слов — нет",
+			"Give me one two three four five up",
+			"give up",
+			null,
+		],
+		["слова нет — нет", "You gotta be kidding me.", "pull my leg", null],
+		["пустое выражение — нет", "Hi.", "...", null],
+	])("%s", (_, text, expr, tokens) => {
+		expect(locateExpr(text, expr)).toEqual(tokens);
 	});
 });

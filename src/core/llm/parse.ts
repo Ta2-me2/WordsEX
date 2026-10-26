@@ -3,10 +3,9 @@ import { type Cue, tokenize } from "../cues";
 import type { BatchItem, Idiom, Prep } from "../translation";
 
 // Ответ LLM (F4, шаг 3). Форму держит структурный вывод API, но проверяем всё заново:
-// ответ мог оборваться, а id и номера слов схема не проверит.
+// ответ мог оборваться, а id и слова идиом схема не проверит.
 
 const IdiomSchema = v.object({
-	tokens: v.array(v.pipe(v.number(), v.integer())),
 	expr: v.string(),
 	meaning: v.string(),
 });
@@ -63,7 +62,9 @@ export function parseBatch(
 	const byId = new Map(batch.map((cue) => [cue.id, cue]));
 	const seen = new Set<string>();
 	const items: BatchItem[] = [];
-	for (const item of parsed.output.items) {
+	for (const raw of parsed.output.items) {
+		// Живой прогон 7b: модель иногда отдаёт id вместе с «#» из разметки промпта.
+		const item = { ...raw, id: raw.id.trim().replace(/^#/, "") };
 		const cue = byId.get(item.id);
 		if (!cue) return { ok: false, reason: `чужой id ${item.id}` };
 		if (seen.has(item.id)) return { ok: false, reason: `дубль id ${item.id}` };
@@ -73,7 +74,7 @@ export function parseBatch(
 		items.push({
 			id: item.id,
 			ru: item.ru.trim(),
-			idioms: validIdioms(item.idioms, tokenize(cue.text).length),
+			idioms: validIdioms(item.idioms, cue.text),
 		});
 	}
 	const lost = batch.find((cue) => !seen.has(cue.id));
@@ -81,13 +82,44 @@ export function parseBatch(
 	return { ok: true, value: items };
 }
 
-function validIdioms(idioms: Idiom[], count: number): Idiom[] {
-	return idioms.flatMap((idiom) => {
-		const tokens = [...new Set(idiom.tokens)].sort((a, b) => a - b);
-		const inside =
-			tokens.length > 0 && tokens.every((i) => i >= 0 && i < count);
-		if (!inside || !idiom.expr.trim()) return [];
-		return [{ tokens, expr: idiom.expr.trim(), meaning: idiom.meaning.trim() }];
+// Слово для сравнения: регистр и вид апострофа не важны.
+const key = (word: string) => word.toLowerCase().replace(/’/g, "'");
+
+// Между первым и последним словом идиомы — не больше стольких чужих слов: «gave it all up».
+const MAX_GAP = 4;
+
+/**
+ * Номера слов `tokenize`, из которых состоит выражение: слова `expr` по порядку, с пропусками
+ * не длиннее `MAX_GAP`, самое плотное вхождение. Не нашлось — `null`.
+ */
+export function locateExpr(text: string, expr: string): number[] | null {
+	const words = tokenize(text).map((t) => key(t.text));
+	const want = tokenize(expr).map((t) => key(t.text));
+	if (!want.length) return null;
+	let best: number[] | null = null;
+	words.forEach((word, start) => {
+		if (word !== want[0]) return;
+		const found = [start];
+		for (let i = start + 1; i < words.length && found.length < want.length; i++)
+			if (words[i] === want[found.length]) found.push(i);
+		if (found.length < want.length) return;
+		const span = (found.at(-1) ?? start) - start + 1;
+		if (span - want.length > MAX_GAP) return;
+		if (!best || span < (best.at(-1) ?? 0) - (best[0] ?? 0) + 1) best = found;
+	});
+	return best;
+}
+
+// Идиома, которую не нашли в реплике, отбрасывается: попап её не покажет.
+function validIdioms(
+	idioms: { expr: string; meaning: string }[],
+	text: string,
+): Idiom[] {
+	return idioms.flatMap(({ expr, meaning }) => {
+		const tokens = locateExpr(text, expr);
+		return tokens
+			? [{ tokens, expr: expr.trim(), meaning: meaning.trim() }]
+			: [];
 	});
 }
 

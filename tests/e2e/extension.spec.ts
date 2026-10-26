@@ -3,9 +3,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { EXTENSION_ID } from "../../tools/extension-id";
-import { withExtension } from "./helpers";
+import { chooseProvider, withExtension } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
+
+// `chrome` есть в service worker расширения; типов Chrome в тестах нет.
+type LocalArea = { get(keys: string[]): Promise<Record<string, unknown>> };
+const SETTINGS = ["words-ex:provider", "words-ex:anthropic-key"];
 
 test("боковая панель открывается без ошибок", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
@@ -34,4 +38,52 @@ test("ID не зависит от папки, из которой загруже
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test("Настройки: провайдер и ключ сохраняются; ключ на экран не выводится", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await chooseProvider(context, id, "anthropic", "sk-ant-e2e-1234");
+		const worker = context.serviceWorkers()[0];
+		expect(
+			await worker?.evaluate(
+				(keys) =>
+					(
+						globalThis as unknown as {
+							chrome: { storage: { local: LocalArea } };
+						}
+					).chrome.storage.local.get(keys),
+				SETTINGS,
+			),
+		).toEqual({
+			"words-ex:provider": "anthropic",
+			"words-ex:anthropic-key": "sk-ant-e2e-1234",
+		});
+
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await expect(panel.getByTestId("provider-anthropic")).toBeChecked();
+		const key = panel.getByTestId("anthropic-key");
+		await expect(key).toHaveValue("");
+		await expect(key).toHaveAttribute("placeholder", "сохранён …1234");
+
+		// Пустое поле при сохранении не стирает ключ.
+		await panel.getByTestId("provider-chrome").check();
+		await panel.getByTestId("save").click();
+		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		expect(
+			await worker?.evaluate(
+				(keys) =>
+					(
+						globalThis as unknown as {
+							chrome: { storage: { local: LocalArea } };
+						}
+					).chrome.storage.local.get(keys),
+				SETTINGS,
+			),
+		).toEqual({
+			"words-ex:provider": "chrome",
+			"words-ex:anthropic-key": "sk-ant-e2e-1234",
+		});
+	});
 });

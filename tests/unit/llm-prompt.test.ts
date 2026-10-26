@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTtml } from "../../src/adapters/platforms/netflix/ttml";
 import { cleanCues } from "../../src/core/clean";
-import { type Cue, tokenize } from "../../src/core/cues";
+import type { Cue } from "../../src/core/cues";
 import {
 	BATCH_SYSTEM,
 	batchText,
@@ -21,7 +21,7 @@ const cue = (id: string, text: string, speakers?: (string | null)[]): Cue => ({
 });
 
 describe("batchText", () => {
-	it("переводимые — с id и номерами слов, соседи — без, с пометкой «не переводить»", () => {
+	it("переводимые — с id, соседи — без, с пометкой «не переводить»", () => {
 		const text = batchText([cue("12", "You gotta be kidding me.", ["JOEY"])], {
 			before: [cue("11", "Guess what?", ["ROSS"])],
 			after: [cue("13", "No.")],
@@ -33,7 +33,7 @@ describe("batchText", () => {
 				"",
 				"Translate:",
 				"#12",
-				"JOEY: You[0] gotta[1] be[2] kidding[3] me[4].",
+				"JOEY: You gotta be kidding me.",
 				"",
 				"Context after (do not translate):",
 				"No.",
@@ -41,17 +41,15 @@ describe("batchText", () => {
 		);
 	});
 
-	it("диалог: номера слов сквозные по строкам, говорящий у каждой строки", () => {
+	it("диалог: говорящий у каждой строки", () => {
 		const text = batchText(
 			[cue("3", "Don't go.\nI'm already gone.", ["MONICA", null])],
 			{ before: [], after: [] },
 		);
-		expect(text).toBe(
-			"Translate:\n#3\nMONICA: Don't[0] go[1].\nI'm[2] already[3] gone[4].",
-		);
+		expect(text).toBe("Translate:\n#3\nMONICA: Don't go.\nI'm already gone.");
 	});
 
-	it("на фикстуре серии: у каждой фразы ровно столько номеров, сколько слов у `tokenize`", () => {
+	it("на фикстуре серии: текст фразы уходит без номеров слов (живой прогон 7b)", () => {
 		const cues = cleanCues(
 			parseTtml(readFileSync(resolve("tests/fixtures/netflix-cc.ttml"), "utf8"))
 				.cues,
@@ -59,12 +57,8 @@ describe("batchText", () => {
 		expect(cues.length).toBeGreaterThan(10);
 		for (const c of cues) {
 			const block = batchText([c], { before: [], after: [] });
-			const marks = [...block.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
-			expect(marks).toEqual(tokenize(c.text).map((t) => t.i));
-			// Без номеров текст фразы — тот же, что в субтитре.
-			expect(block.replace(/\[\d+\]/g, "")).toContain(
-				c.text.split("\n").at(-1),
-			);
+			expect(block).not.toMatch(/\[\d+\]/);
+			expect(block).toContain(c.text.split("\n").at(-1));
 		}
 	});
 });
@@ -100,8 +94,14 @@ describe("системный промпт", () => {
 		expect(BATCH_SYSTEM).toMatch(/Never soften, censor or skip/);
 	});
 
-	it("контекст не переводить, идиомы — номерами слов", () => {
+	it("контекст не переводить, идиомы — словами из субтитра, без номеров", () => {
 		expect(BATCH_SYSTEM).toMatch(/never translate or return them/);
-		expect(BATCH_SYSTEM).toMatch(/"tokens"/);
+		expect(BATCH_SYSTEM).toMatch(/exactly as they are written in the subtitle/);
+		expect(BATCH_SYSTEM).not.toMatch(/"tokens"/);
+	});
+
+	it("только русский; диалог не склеивать (живой прогон 7b)", () => {
+		expect(BATCH_SYSTEM).toMatch(/Russian only/);
+		expect(BATCH_SYSTEM).toMatch(/Never merge the lines of a dialogue/);
 	});
 });

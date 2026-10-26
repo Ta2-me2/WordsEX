@@ -18,9 +18,10 @@ type Request =
 	| { id: number; op: "cancel" }
 	| { id: number; op: "ping" };
 
+// `status` — HTTP-код ошибки API: по 401 вкладка понимает, что ключ не подошёл.
 type Response =
 	| { id: number; ok: true; value: unknown }
-	| { id: number; ok: false; error: string };
+	| { id: number; ok: false; error: string; status?: number };
 
 /** То, что берём у `runtime.Port`: в тестах — пара поддельных портов. */
 export interface PortLike {
@@ -72,10 +73,20 @@ export function serveLlmPort(
 		})().then(
 			(value) => reply({ id: req.id, ok: true, value }),
 			(error: unknown) =>
-				reply({ id: req.id, ok: false, error: String(error) }),
+				reply({
+					id: req.id,
+					ok: false,
+					error: String(error),
+					status: statusOf(error),
+				}),
 		);
 	});
 }
+
+const statusOf = (error: unknown) => {
+	const status = (error as { status?: unknown } | null)?.status;
+	return typeof status === "number" ? status : undefined;
+};
 
 // Пока ждём ответа, напоминаем фону о себе: сообщение продлевает жизнь service worker.
 const PING_MS = 20_000;
@@ -109,7 +120,10 @@ export function createCloudTranslator(
 			pending.delete(res.id);
 			settle();
 			if (res.ok) waiting.resolve(res.value);
-			else waiting.reject(new Error(res.error));
+			else
+				waiting.reject(
+					Object.assign(new Error(res.error), { status: res.status }),
+				);
 		});
 		// Фон перезапустился или выгрузился: ждущие падают, следующий запрос откроет новый порт.
 		p.onDisconnect.addListener(() => {

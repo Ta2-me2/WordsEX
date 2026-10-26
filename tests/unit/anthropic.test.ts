@@ -56,7 +56,7 @@ function translateAll(body: Anthropic.MessageCreateParamsNonStreaming): string {
 		items: ids.map((id) => ({
 			id,
 			ru: `Держись ${id}`,
-			idioms: [{ tokens: [0, 1], expr: "Hang in", meaning: "держись" }],
+			idioms: [{ expr: "Hang in", meaning: "держись" }],
 		})),
 	});
 }
@@ -118,7 +118,14 @@ describe("Claude: запрос", () => {
 			?.content as Anthropic.TextBlockParam[];
 		expect(content[0]?.cache_control).toEqual({ type: "ephemeral" });
 		expect(content[0]?.text).toContain("Джоуи");
-		expect(content[1]?.text).toContain("#0\nHang[0] in[1] there[2] 0[3]");
+		expect(content[1]?.text).toContain("Translate:\n#0\nHang in there 0");
+	});
+
+	it("токены каждого запроса отдаются наружу", async () => {
+		const { client } = fakeClient();
+		const usage = vi.fn();
+		await createClaudeTranslator(client, usage).translateBatch(cuesOf(1));
+		expect(usage).toHaveBeenCalledWith({ input_tokens: 10, output_tokens: 5 });
 	});
 
 	it("сигнал отмены уходит в SDK", async () => {
@@ -257,7 +264,7 @@ describe("Claude: дорожка целиком", () => {
 		});
 		expect(calls.filter(isPrep)).toHaveLength(1);
 		expect(batchesIn(calls)).toHaveLength(3);
-		const row = rows.get("netflix:81946364:en.cc:anthropic:claude-haiku-5-5:1");
+		const row = rows.get("netflix:81946364:en.cc:anthropic:claude-haiku-5-5:3");
 		expect(row).toMatchObject(PREP);
 		expect(row?.byCue["7"]?.idioms).toHaveLength(1);
 	});

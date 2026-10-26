@@ -7,6 +7,8 @@ export interface TranslatorInfo {
 	/** Растёт, когда меняется то, что уходит переводчику: промпт, очистка, разбиение строк. */
 	promptVersion: number;
 	kind: "local" | "cloud";
+	/** Имя для меню; в ключ кэша не входит. */
+	label?: string;
 }
 
 /** Идиома от LLM (F4): номера токенов `tokenize` и само выражение. Chrome Translator их не даёт. */
@@ -139,7 +141,9 @@ export type PackKind =
 	| "unavailable"
 	| "needs-download"
 	| "downloading"
-	| "ready";
+	| "ready"
+	| "needs-key"
+	| "bad-key";
 
 export interface TranslationView {
 	text: string;
@@ -174,6 +178,10 @@ function noteFor(pack: PackKind): string {
 			return "перевод недоступен в этом браузере";
 		case "needs-download":
 			return "нажмите кнопку Words EX, чтобы скачать перевод";
+		case "needs-key":
+			return "нужен ключ Anthropic в настройках Words EX";
+		case "bad-key":
+			return "ключ Anthropic не подошёл — проверьте его в настройках Words EX";
 		default:
 			return "перевод готовится…";
 	}

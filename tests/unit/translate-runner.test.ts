@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Cue } from "../../src/core/cues";
 import type {
@@ -8,6 +9,7 @@ import type {
 } from "../../src/core/ports";
 import {
 	createTranslation,
+	type TranslatorChoice,
 	translateTrack,
 } from "../../src/core/translate-runner";
 import type {
@@ -406,5 +408,155 @@ describe("createTranslation", () => {
 		t.setTrack({ trackKey: "youtube:other:en.human", cues: cuesOf(1) });
 		await flush();
 		expect([...t.translations.value.keys()]).toEqual(["0"]);
+	});
+});
+
+// Облачный переводчик с ключом: info как у настоящего, ответ помечен «claude».
+function cloudTranslator(fail?: Error) {
+	const calls: string[][] = [];
+	const translator: Translator = {
+		info: {
+			provider: "cloud",
+			model: "c",
+			promptVersion: 1,
+			kind: "cloud",
+			label: "Claude",
+		},
+		translateBatch: async (cues) => {
+			calls.push(cues.map((c) => c.id));
+			if (fail) throw fail;
+			return cues.map((c) => ({ id: c.id, ru: `claude ${c.text}` }));
+		},
+	};
+	return { translator, calls };
+}
+
+describe("createTranslation: переводчик из настроек", () => {
+	it("настройки ещё читаются — ничего не переводим, статус «проверяем»", async () => {
+		const { pack, calls } = fakePack("available");
+		const choice = signal<TranslatorChoice>({ kind: "loading" });
+		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "checking" });
+		expect(calls).toHaveLength(0);
+	});
+
+	it("Claude с ключом: переводит он, кэш под его ключом, в меню — его имя", async () => {
+		const { pack, calls } = fakePack("available");
+		const cloud = cloudTranslator();
+		const { store, rows } = memoryStore();
+		const choice = signal<TranslatorChoice>({
+			kind: "cloud",
+			translator: cloud.translator,
+		});
+		const t = createTranslation({ pack, store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(calls).toHaveLength(0);
+		expect(cloud.calls).toHaveLength(1);
+		expect(t.translations.value.get("1")?.ru).toBe("claude line 1");
+		expect([...rows.keys()]).toEqual([`${TRACK}:cloud:c:1`]);
+	});
+
+	it("Claude без ключа — «нужен ключ», ничего не переводим, жест не качает пакет", async () => {
+		const p = fakePack("downloadable");
+		const choice = signal<TranslatorChoice>({ kind: "needs-key" });
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice,
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.gesture();
+		expect(t.status.value).toEqual({ kind: "needs-key" });
+		expect(p.pack.install).not.toHaveBeenCalled();
+		expect(p.calls).toHaveLength(0);
+	});
+
+	it("смена на лету Chrome → Claude: переводы сброшены, дорожка переводится заново", async () => {
+		const { pack, calls } = fakePack("available");
+		const cloud = cloudTranslator();
+		const choice = signal<TranslatorChoice>({ kind: "pack" });
+		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.translations.value.get("0")?.ru).toBe("ru line 0");
+		expect(calls).toHaveLength(1);
+
+		choice.value = { kind: "cloud", translator: cloud.translator };
+		expect(t.translations.value.size).toBe(0);
+		await flush();
+		expect(cloud.calls).toHaveLength(1);
+		expect(t.translations.value.get("0")?.ru).toBe("claude line 0");
+
+		choice.value = { kind: "pack" };
+		await flush();
+		// Chrome-перевод уже в кэше: переводчик не зовём.
+		expect(calls).toHaveLength(1);
+		expect(t.translations.value.get("0")?.ru).toBe("ru line 0");
+	});
+
+	it("смена посреди перевода — старая работа отменена", async () => {
+		const { pack } = fakePack("available");
+		let seen: AbortSignal | undefined;
+		const slow: Translator = {
+			info: { provider: "slow", model: "s", promptVersion: 1, kind: "cloud" },
+			translateBatch: (_cues, signal) => {
+				seen = signal;
+				return new Promise(() => {});
+			},
+		};
+		const choice = signal<TranslatorChoice>({
+			kind: "cloud",
+			translator: slow,
+		});
+		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(seen?.aborted).toBe(false);
+		choice.value = { kind: "pack" };
+		expect(seen?.aborted).toBe(true);
+	});
+
+	it("401 — «ключ не подошёл», перевод остановлен; новый ключ — пробуем снова", async () => {
+		const { pack } = fakePack("available");
+		const bad = cloudTranslator(
+			Object.assign(new Error("401"), { status: 401 }),
+		);
+		const choice = signal<TranslatorChoice>({
+			kind: "cloud",
+			translator: bad.translator,
+		});
+		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(120) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "bad-key" });
+		// Первая пачка упала — остальные не шлём.
+		expect(bad.calls).toHaveLength(1);
+
+		const good = cloudTranslator();
+		choice.value = { kind: "cloud", translator: good.translator };
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(good.calls).toHaveLength(3);
+	});
+
+	it("другая ошибка пачки ключ не винит", async () => {
+		const { pack } = fakePack("available");
+		const flaky = cloudTranslator(
+			Object.assign(new Error("500"), { status: 500 }),
+		);
+		const choice = signal<TranslatorChoice>({
+			kind: "cloud",
+			translator: flaky.translator,
+		});
+		const t = createTranslation({ pack, store: memoryStore().store, choice });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(60) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(flaky.calls).toHaveLength(2);
 	});
 });
