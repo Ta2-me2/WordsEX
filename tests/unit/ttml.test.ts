@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
 	parseTime,
 	parseTtml,
+	ttmlEndMs,
 } from "../../src/adapters/platforms/netflix/ttml";
 
 const fixture = (name: string) =>
@@ -78,5 +79,17 @@ describe("parseTime", () => {
 		["garbage", 1, null],
 	])("%s при tickRate %d → %s", (value, rate, ms) => {
 		expect(parseTime(value, rate)).toBe(ms);
+	});
+});
+
+describe("ttmlEndMs", () => {
+	it("конец последней реплики серии, как у парсера", () => {
+		const text = fixture("netflix-cc.ttml");
+		const { cues } = parseTtml(text);
+		expect(ttmlEndMs(text)).toBe(Math.max(...cues.map((c) => c.endMs)));
+	});
+
+	it("не TTML — 0", () => {
+		expect(ttmlEndMs("<html></html>")).toBe(0);
 	});
 });

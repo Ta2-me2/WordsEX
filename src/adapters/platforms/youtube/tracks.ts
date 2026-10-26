@@ -1,3 +1,5 @@
+import { trackIdOf } from "../../../core/video";
+
 export interface CaptionTrack {
 	baseUrl: string;
 	languageCode: string;
@@ -14,6 +16,10 @@ export function pickHumanEnglish(
 		) ?? null
 	);
 }
+
+/** Свой id дорожки (DECISIONS п. 44): автосубтитры появятся на этапе 11. */
+export const youtubeTrackId = (track: CaptionTrack) =>
+	trackIdOf(track.languageCode, track.kind === "asr" ? "asr" : "human");
 
 export function json3Url(track: CaptionTrack, pot: string | null): string {
 	const url = new URL(track.baseUrl, "https://www.youtube.com");

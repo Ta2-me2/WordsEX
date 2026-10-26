@@ -6,6 +6,7 @@ import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
 import { loadTabState, pageSessionStorage } from "../core/tab-state";
+import { createDbClient } from "../db/messages";
 
 const POLL_MS = 250;
 
@@ -36,12 +37,14 @@ export default defineContentScript({
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 		});
 		const tab = loadTabState(pageSessionStorage());
-		createYoutubeChrome(container).placeButton(mountPowerMenu(container, tab));
+		createYoutubeChrome(container).placeButton(
+			mountPowerMenu(container, tab).button,
+		);
 		startSession({
 			player,
 			overlay,
 			tab,
-			source: createYoutubeSource(),
+			source: createYoutubeSource(createDbClient()),
 			label: "YouTube, дорожка от людей",
 		});
 	},

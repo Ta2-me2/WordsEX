@@ -5,9 +5,11 @@ import {
 	carryOver,
 	fileMatches,
 	findSame,
+	keepOnReset,
 	pickTrack,
 	type TextTrack,
 } from "../../src/adapters/platforms/netflix/tracks";
+import { coversVideo } from "../../src/core/video";
 
 const tracks: TextTrack[] = JSON.parse(
 	readFileSync(resolve("tests/fixtures/netflix-text-tracks.json"), "utf8"),
@@ -122,5 +124,46 @@ describe("carryOver", () => {
 
 	it("дорожка прошлой серии не уходила — переносить нечего", () => {
 		expect(carryOver([f("e2-en", 1)], null)).toEqual([]);
+	});
+});
+
+describe("keepOnReset — что из пойманного переходит к новому адресу", () => {
+	const f = (ttml: string, at: number, watch: string | null) => ({
+		ttml,
+		at,
+		watch,
+	});
+
+	it("ушли в каталог — ничего", () => {
+		expect(keepOnReset([f("a", 1, "1")], "1", null, 0)).toEqual([]);
+	});
+
+	it("из каталога в серию: трейлеры каталога выбрасываются, файлы нового адреса остаются", () => {
+		const trailer = f("trailer", 1, null);
+		const own = f("episode", 2, "81946369");
+		expect(keepOnReset([trailer, own], null, "81946369", null)).toEqual([own]);
+	});
+
+	it("первая загрузка: всё пойманное на этом адресе", () => {
+		const a = f("a", 1, "1");
+		expect(keepOnReset([a], null, "1", null)).toEqual([a]);
+	});
+
+	it("автопереход: файл следующей серии, пойманный на прошлой, переходит", () => {
+		const old = f("ep1", 1, "1");
+		const next = f("ep2", 5, "1");
+		expect(keepOnReset([old, next], "1", "2", 3)).toEqual([next]);
+	});
+});
+
+describe("coversVideo — субтитры трейлера не выдать за серию", () => {
+	it.each([
+		[120_000, 1_680_000, false],
+		[1_600_000, 1_680_000, true],
+		[840_000, 1_680_000, true],
+		[15_000, 20_000, true],
+		[1_000, 0, true],
+	])("конец %i мс, видео %i мс → %s", (end, duration, ok) => {
+		expect(coversVideo(end, duration)).toBe(ok);
 	});
 });

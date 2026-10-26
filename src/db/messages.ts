@@ -1,0 +1,43 @@
+import { browser } from "#imports";
+import type { VideoStore } from "../core/ports";
+import type { TrackRecord, VideoMeta } from "../core/video";
+
+// Контент-скрипт → фон: БД живёт в фоне, в origin расширения (DECISIONS п. 42).
+// Клиент без Dexie: в контент-скрипт на чужой странице она не попадает.
+export type DbRequest =
+	| { channel: "words-ex:db"; op: "openVideo"; meta: VideoMeta }
+	| { channel: "words-ex:db"; op: "getTrack"; key: string }
+	| { channel: "words-ex:db"; op: "putTrack"; track: TrackRecord };
+
+export type DbResponse =
+	| { ok: true; value: unknown }
+	| { ok: false; error: string };
+
+export const CHANNEL = "words-ex:db";
+
+async function call(req: DbRequest): Promise<unknown> {
+	const res = (await browser.runtime.sendMessage(req)) as
+		| DbResponse
+		| undefined;
+	if (!res) throw new Error("фон не ответил");
+	if (!res.ok) throw new Error(res.error);
+	return res.value;
+}
+
+/** В контент-скрипте: хранилище через сообщения фону. */
+export function createDbClient(): VideoStore {
+	return {
+		openVideo: async (meta) => {
+			await call({ channel: CHANNEL, op: "openVideo", meta });
+		},
+		getTrack: async (key) =>
+			(await call({
+				channel: CHANNEL,
+				op: "getTrack",
+				key,
+			})) as TrackRecord | null,
+		putTrack: async (track) => {
+			await call({ channel: CHANNEL, op: "putTrack", track });
+		},
+	};
+}

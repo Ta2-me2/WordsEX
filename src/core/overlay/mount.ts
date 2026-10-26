@@ -18,7 +18,8 @@ export interface OverlayOptions {
 	nativeCss: string;
 }
 
-export function mountOverlay(container: HTMLElement, options: OverlayOptions) {
+export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
+	let container = initial;
 	const shown = signal<Cue | null>(null);
 	const host = document.createElement("div");
 	host.id = "words-ex-overlay";
@@ -33,9 +34,14 @@ export function mountOverlay(container: HTMLElement, options: OverlayOptions) {
 	const hideNative = document.createElement("style");
 	hideNative.textContent = options.nativeCss;
 
-	followFullscreen(host, container);
+	followFullscreen(host, () => container);
 
 	return {
+		/** Сайт заменил контейнер плеера: оверлей переезжает в новый. */
+		moveTo(next: HTMLElement) {
+			container = next;
+			if (!document.fullscreenElement?.contains(host)) next.append(host);
+		},
 		show(cue: Cue) {
 			shown.value = cue;
 			host.dataset.state = "shown";

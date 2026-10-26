@@ -23,7 +23,7 @@ npx playwright install chromium   # один раз, для e2e
 | `npm run zip` | Zip для друзей в `.output/` |
 | `npm run e2e` | Сборка и E2E-тесты в Chromium из Playwright |
 
-**Dev-профиль.** `npm run dev` запускает Chrome с профилем в `.chrome-profile/`. Вход в Netflix и настройки YouTube сохраняются между запусками.
+**Dev-профиль.** `npm run dev` запускает Chrome с профилем в `.chrome-profile/`. Вход в Netflix и настройки YouTube сохраняются между запусками. В этом профиле один раз включите «Режим разработчика» в `chrome://extensions`: без него Chrome stable выключает распакованное расширение, и на сайтах нет ни кнопки, ни скриптов.
 
 **Другой браузер.** Если Chrome не установлен, `npm run dev` падает с «No Chrome installations found». Тогда путь к любому Chromium передаётся через `CHROME_PATH`, например к Dia:
 

@@ -46,7 +46,7 @@
 	let videoId = "e2e";
 	const player = document.getElementById("movie_player");
 	player.getPlayerResponse = () => ({
-		videoDetails: { videoId },
+		videoDetails: { videoId, title: `E2E video ${videoId}`, author: "E2E channel", lengthSeconds: "20" },
 		captions: { playerCaptionsTracklistRenderer: { captionTracks: [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en", languageCode: "en" },
 		] } },

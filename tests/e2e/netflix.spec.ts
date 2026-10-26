@@ -1,6 +1,13 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { fixture, isOn, serveVideo, setPower, withExtension } from "./helpers";
+import {
+	fixture,
+	isOn,
+	readDb,
+	serveVideo,
+	setPower,
+	withExtension,
+} from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
 
@@ -22,13 +29,15 @@ async function openFakeNetflix(
 ) {
 	await context.route("https://*.oca.nflxvideo.net/**", (route) => {
 		const id = new URL(route.request().url()).searchParams.get("t") ?? "";
-		const file = id.startsWith("1002")
-			? "e2e-netflix-other.ttml"
-			: id.startsWith("1003")
-				? "e2e-netflix-sdh.ttml"
-				: id.endsWith("-cc")
-					? "e2e-netflix-cc.ttml"
-					: "e2e-netflix-en.ttml";
+		const file = id.startsWith("trailer")
+			? "e2e-netflix-trailer.ttml"
+			: id.startsWith("1002")
+				? "e2e-netflix-other.ttml"
+				: id.startsWith("1003")
+					? "e2e-netflix-sdh.ttml"
+					: id.endsWith("-cc")
+						? "e2e-netflix-cc.ttml"
+						: "e2e-netflix-en.ttml";
 		return route.fulfill({
 			contentType: "text/xml",
 			headers: { "access-control-allow-origin": "*" },
@@ -234,7 +243,7 @@ test("Netflix: следующая серия — состояние сброше
 		await page.evaluate(() =>
 			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
 		);
-		await expect.poll(() => logs.join("\n")).toContain("1 фраз для 1002");
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
 		await expect(cueText(page)).toHaveCount(0);
 
 		await userSeek(page, 4500);
@@ -315,7 +324,7 @@ test("Netflix: следующая серия — включено и «всег�
 		await page.evaluate(() =>
 			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
 		);
-		await expect.poll(() => logs.join("\n")).toContain("1 фраз для 1002");
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
 		await userSeek(page, 2500);
 		await expect(cueText(page)).toHaveText("Other episode.");
 		expect(await isOn(page)).toBe("true");
@@ -398,5 +407,126 @@ test("Netflix: CC с пометками — пустые реплики проп
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("First line.");
 		expect(await cueText(page).innerText()).not.toMatch(/[[\]()♪]|JOEY/);
+	});
+});
+
+// Этап 5: метаданные и кэш субтитров.
+const controls = (page: Page, show: boolean) =>
+	page.evaluate((on) => {
+		const w = window as unknown as Record<string, () => void>;
+		w[on ? "__showControls" : "__hideControls"]?.();
+	}, show);
+
+test("Netflix: БД — серия, следующая серия и фильм", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1001"))
+			.toMatchObject({
+				platform: "netflix",
+				videoId: "1001",
+				show: "Fake Show",
+				season: 1,
+				episode: 1,
+				title: "Pilot",
+				durationMs: 20_000,
+			});
+		await expect
+			.poll(
+				async () =>
+					(await readDb(context, "tracks", "netflix:1001:en.human"))?.kind,
+			)
+			.toBe("human");
+
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1002"))
+			.toMatchObject({ videoId: "1002", durationMs: 20_000 });
+		// Панель ещё показывает прошлую серию — её название новой серии не достаётся.
+		expect(await readDb(context, "videos", "netflix:1002")).not.toHaveProperty(
+			"episode",
+		);
+		await controls(page, false);
+		await controls(page, true);
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1002"))
+			.toMatchObject({
+				show: "Fake Show",
+				season: 1,
+				episode: 2,
+				title: "Second",
+			});
+
+		await page.close();
+		await openFakeNetflix(context, true, { watch: "2001" });
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:2001"))
+			.toMatchObject({ title: "Fake Movie", durationMs: 20_000 });
+		expect(await readDb(context, "videos", "netflix:2001")).not.toHaveProperty(
+			"show",
+		);
+	});
+});
+
+test("Netflix: повторное открытие — субтитры из кэша, дорожка плеера не переключается", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const first = await openFakeNetflix(context);
+		expect(await pageValue<string[]>(first.page, "__setTrackCalls")).toEqual([
+			"en",
+		]);
+		await expect
+			.poll(() => readDb(context, "tracks", "netflix:1001:en.human"))
+			.not.toBeNull();
+		await first.page.close();
+
+		const { page } = await openFakeNetflix(context);
+		expect(await pageValue<string[]>(page, "__setTrackCalls")).toEqual([]);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+test("Netflix: из плеера в каталог и в другой фильм — кнопка и оверлей в новом плеере, трейлер каталога не берётся", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await page.evaluate(() =>
+			(
+				window as unknown as { __browseThenWatch(id: string): void }
+			).__browseThenWatch("2001"),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для 2001");
+		expect(logs.join("\n")).not.toContain("фраз для null");
+		await expect(page.locator(".watch-video #words-ex-button")).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						document.querySelector("#words-ex-overlay")?.parentElement
+							?.className,
+				),
+			)
+			.toBe("watch-video");
+
+		await page.mouse.click(5, 715);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:2001"))
+			.toMatchObject({ title: "Fake Movie" });
+		expect(
+			(
+				(await readDb(context, "tracks", "netflix:2001:en.human"))?.cues as
+					| unknown[]
+					| undefined
+			)?.length,
+		).toBe(5);
 	});
 });

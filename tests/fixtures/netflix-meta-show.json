@@ -1,0 +1,90 @@
+{
+	"_metadataObject": {
+		"version": "2.1",
+		"trackIds": {
+			"nextEpisode": 200257858,
+			"episodeSelector": 200257859
+		},
+		"video": {
+			"title": "Cyberpunk: Edgerunners",
+			"synopsis": "Night City has a new story every season — and a new crew of misfits ready to tell it — in this acclaimed series set in the world of Cyberpunk 2077.",
+			"rating": "16+",
+			"type": "show",
+			"unifiedEntityId": "Video:81054853",
+			"id": 81054853,
+			"skipMarkers": {
+				"credit": {
+					"start": null,
+					"end": null
+				},
+				"recap": {
+					"start": null,
+					"end": null
+				}
+			},
+			"currentEpisode": 81946369,
+			"hiddenEpisodeNumbers": false,
+			"seasons": [
+				{
+					"year": 2022,
+					"shortName": "S1",
+					"longName": "Season 1",
+					"hiddenEpisodeNumbers": false,
+					"title": "Cyberpunk: Edgerunners",
+					"id": 81054855,
+					"seq": 1,
+					"episodes": []
+				},
+				{
+					"year": 2026,
+					"shortName": "S2",
+					"longName": "Season 2",
+					"hiddenEpisodeNumbers": false,
+					"title": "Cyberpunk: Edgerunners 2",
+					"id": 81744227,
+					"seq": 2,
+					"episodes": [
+						{
+							"episodeId": 81946369,
+							"liveEvent": {
+								"hasLiveEvent": false
+							},
+							"taglineMessages": {
+								"tagline": "A New Standalone Story: Watch Now",
+								"classification": "REGULAR"
+							},
+							"requiresAdultVerification": false,
+							"requiresPin": false,
+							"requiresPreReleasePin": false,
+							"creditsOffset": 1496,
+							"runtime": 1695,
+							"displayRuntime": 1695,
+							"watchedToEndOffset": 1461,
+							"autoplayable": true,
+							"title": "Everything Hate",
+							"id": 81946369,
+							"bookmark": {
+								"watchedDate": 1792999747263,
+								"offset": 26
+							},
+							"skipMarkers": {
+								"credit": {
+									"start": 81998,
+									"end": 170003
+								},
+								"recap": {
+									"start": 0,
+									"end": 0
+								}
+							},
+							"hd": true,
+							"seq": 6,
+							"hiddenEpisodeNumbers": false
+						}
+					]
+				}
+			],
+			"merchedVideoId": null
+		}
+	}
+}

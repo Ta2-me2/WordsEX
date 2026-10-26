@@ -1,0 +1,91 @@
+import type { Cue } from "./cues";
+
+export type Platform = "youtube" | "netflix";
+export type TrackKind = "human" | "asr" | "cc";
+
+/** Что за видео открыто (SPEC §5, `videos`). Серия Netflix: `show`, `season?`, `episode`, `title` — название серии. */
+export interface VideoMeta {
+	platform: Platform;
+	videoId: string;
+	title: string;
+	show?: string;
+	season?: number;
+	episode?: number;
+	channel?: string;
+	durationMs: number;
+}
+
+/** Дорожка в кэше (SPEC §5, `tracks`): вывод парсера до очистки — очистка в ядре (DECISIONS п. 39). */
+export interface TrackRecord {
+	key: string;
+	videoKey: string;
+	trackId: string;
+	lang: string;
+	kind: TrackKind;
+	cues: Cue[];
+	fetchedAt: number;
+}
+
+export const videoKey = (platform: Platform, videoId: string) =>
+	`${platform}:${videoId}`;
+
+/** Свой id дорожки: язык и вид. У Netflix `trackId` плеера свой у каждой серии, у YouTube его нет вовсе. */
+export const trackIdOf = (lang: string, kind: TrackKind) =>
+	`${lang.toLowerCase()}.${kind}`;
+
+export function parseTrackId(
+	id: string,
+): { lang: string; kind: TrackKind } | null {
+	const match = /^(.+)\.(human|asr|cc)$/.exec(id);
+	return match?.[1] && match[2]
+		? { lang: match[1], kind: match[2] as TrackKind }
+		: null;
+}
+
+export const trackKey = (video: string, trackId: string) =>
+	`${video}:${trackId}`;
+
+/**
+ * Дорожка покрывает видео: последняя реплика — не раньше середины. Субтитры трейлера, пойманные
+ * на главной Netflix (DECISIONS п. 49), кончаются в первые минуты. Длительность неизвестна — не судим.
+ */
+export const coversVideo = (endMs: number, durationMs: number) =>
+	!durationMs || endMs >= durationMs / 2;
+
+const DECK_MAX = 60;
+export const HEAR_SUFFIX = " · на слух";
+
+// Обрезаем только название: суффикс входит в лимит (F9).
+function clipName(name: string, suffix: string): string {
+	const room = DECK_MAX - suffix.length;
+	const base =
+		name.length > room ? `${name.slice(0, room - 1).trimEnd()}…` : name;
+	return base + suffix;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Колода для экспорта (F9): `parent` — колода верхнего уровня, `name` — дочерняя или единственная.
+ * Серия — `Сериал › S02E05`, фильм — `Название`, YouTube — `Канал › Название`.
+ */
+export function deckPath(
+	video: VideoMeta,
+	hear = false,
+): { parent?: string; name: string } {
+	const suffix = hear ? HEAR_SUFFIX : "";
+	if (video.show && video.episode !== undefined) {
+		const code =
+			video.season !== undefined
+				? `S${pad(video.season)}E${pad(video.episode)}`
+				: `E${pad(video.episode)}`;
+		return { parent: clipName(video.show, ""), name: clipName(code, suffix) };
+	}
+	const title = video.title || video.videoId;
+	if (video.channel)
+		return {
+			parent: clipName(video.channel, ""),
+			name: clipName(title, suffix),
+		};
+	return { name: clipName(title, suffix) };
+}

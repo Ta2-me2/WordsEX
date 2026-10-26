@@ -1,0 +1,124 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { TrackRecord, VideoMeta } from "../../src/core/video";
+import { getTrack, openVideo, putTrack } from "../../src/db/library";
+import { openDb, type WordsDb } from "../../src/db/schema";
+
+let db: WordsDb;
+let n = 0;
+beforeEach(() => {
+	db = openDb(`test-${n++}`);
+});
+afterEach(() => db.delete());
+
+const episode: VideoMeta = {
+	platform: "netflix",
+	videoId: "81946364",
+	title: "Let You Down",
+	show: "Cyberpunk: Edgerunners",
+	season: 1,
+	episode: 1,
+	durationMs: 1_500_000,
+};
+
+describe("openVideo", () => {
+	it("создаёт запись с ключом platform:videoId", async () => {
+		await openVideo(db, episode, 1000);
+		expect(await db.videos.get("netflix:81946364")).toEqual({
+			...episode,
+			key: "netflix:81946364",
+			lastOpenedAt: 1000,
+		});
+	});
+
+	it("повторное открытие сдвигает lastOpenedAt", async () => {
+		await openVideo(db, episode, 1000);
+		await openVideo(db, episode, 5000);
+		expect((await db.videos.get("netflix:81946364"))?.lastOpenedAt).toBe(5000);
+		expect(await db.videos.count()).toBe(1);
+	});
+
+	it("метаданные частями: пустое не затирает заполненное", async () => {
+		// Сначала только длительность (панели ещё нет), потом блок названия без длительности.
+		await openVideo(db, {
+			platform: "netflix",
+			videoId: "1",
+			title: "",
+			durationMs: 60_000,
+		});
+		await openVideo(db, {
+			platform: "netflix",
+			videoId: "1",
+			title: "Pilot",
+			show: "Show",
+			season: 2,
+			episode: 5,
+			durationMs: 0,
+		});
+		await openVideo(db, {
+			platform: "netflix",
+			videoId: "1",
+			title: "",
+			durationMs: 0,
+		});
+		expect(await db.videos.get("netflix:1")).toMatchObject({
+			title: "Pilot",
+			show: "Show",
+			season: 2,
+			episode: 5,
+			durationMs: 60_000,
+		});
+	});
+
+	it("заполненное заменяет старое: YouTube переименовал видео", async () => {
+		const video: VideoMeta = {
+			platform: "youtube",
+			videoId: "abc",
+			title: "Old",
+			channel: "Chan",
+			durationMs: 1000,
+		};
+		await openVideo(db, video);
+		await openVideo(db, { ...video, title: "New" });
+		expect((await db.videos.get("youtube:abc"))?.title).toBe("New");
+	});
+});
+
+describe("tracks", () => {
+	const track: TrackRecord = {
+		key: "youtube:abc:en.human",
+		videoKey: "youtube:abc",
+		trackId: "en.human",
+		lang: "en",
+		kind: "human",
+		cues: [{ id: "0", startMs: 1000, endMs: 2000, text: "[door creaks]\nHi." }],
+		fetchedAt: 42,
+	};
+
+	it("putTrack → getTrack отдаёт те же фразы", async () => {
+		await putTrack(db, track);
+		expect(await getTrack(db, "youtube:abc:en.human")).toEqual(track);
+	});
+
+	it("нет дорожки — null", async () => {
+		expect(await getTrack(db, "youtube:abc:en.cc")).toBeNull();
+	});
+
+	it("дорожки видео ищутся по videoKey", async () => {
+		await putTrack(db, track);
+		await putTrack(db, {
+			...track,
+			key: "youtube:abc:en.asr",
+			trackId: "en.asr",
+			kind: "asr",
+		});
+		await putTrack(db, {
+			...track,
+			key: "youtube:x:en.human",
+			videoKey: "youtube:x",
+		});
+		expect(
+			await db.tracks.where("videoKey").equals("youtube:abc").count(),
+		).toBe(2);
+	});
+});

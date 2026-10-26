@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:nttm="http://www.netflix.com/ns/ttml#metadata" ttp:tickRate="10000000" xml:lang="en">
+<head><metadata nttm:textType="SUBTITLES"/></head>
+<body><div>
+<p begin="10000000t" end="20000000t"><span>Trailer line.</span></p>
+</div></body>
+</tt>

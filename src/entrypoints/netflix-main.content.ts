@@ -1,18 +1,28 @@
 import { defineContentScript } from "#imports";
-import { BRIDGE } from "../adapters/platforms/bridge";
+import { askCache, BRIDGE } from "../adapters/platforms/bridge";
 import {
 	type NetflixMessage,
 	onMessage,
 	post,
 } from "../adapters/platforms/netflix/bridge";
 import {
-	carryOver,
+	mergeBlocks,
+	netflixMeta,
+	parsePlayerMeta,
+	parseTitleBlock,
+	TITLE_BLOCK,
+} from "../adapters/platforms/netflix/meta";
+import { createMetaRecon } from "../adapters/platforms/netflix/recon";
+import {
 	fileMatches,
 	findSame,
+	keepOnReset,
+	netflixTrackId,
 	pickTrack,
 	type TextTrack,
 } from "../adapters/platforms/netflix/tracks";
-import { sniffTtml } from "../adapters/platforms/netflix/ttml";
+import { sniffTtml, ttmlEndMs } from "../adapters/platforms/netflix/ttml";
+import { coversVideo } from "../core/video";
 
 interface NetflixPlayer {
 	seek(ms: number): void;
@@ -29,6 +39,9 @@ interface CapturedFile {
 	textType: string | null;
 	ttml: string;
 	at: number;
+	watch: string | null;
+	/** Конец последней реплики: файл трейлера кончается в первые минуты. */
+	endMs: number;
 }
 
 const POLL_MS = 500;
@@ -60,6 +73,39 @@ function netflixPlayer(): NetflixPlayer | null {
 		return null;
 	}
 }
+
+// Метаданные видео в состоянии плеера (разведка 5a): `videoMetadata[videoId]`.
+function playerMetadata(id: string): unknown {
+	try {
+		const state = (
+			window as unknown as {
+				netflix?: {
+					appContext?: {
+						state?: { playerApp?: { getState?: () => unknown } };
+					};
+				};
+			}
+		).netflix?.appContext?.state?.playerApp?.getState?.() as
+			| { videoPlayer?: { videoMetadata?: Record<string, unknown> } }
+			| undefined;
+		return state?.videoPlayer?.videoMetadata?.[id] ?? null;
+	} catch {
+		return null;
+	}
+}
+
+// Длительность с `<video>` серии: он лежит в div с её id (разметка 3a). Не знаем — 0.
+function durationMs(id: string): number {
+	const video =
+		document.getElementById(id)?.querySelector("video") ??
+		document.querySelector(".watch-video video");
+	const seconds = video?.duration ?? Number.NaN;
+	return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+}
+
+// Пока длительность неизвестна, файл не отдаём: нечем отличить субтитры трейлера.
+// Предохранитель — если она так и не появилась.
+const DURATION_WAIT_MS = 10_000;
 
 // Финальный экран серии («Watch Credits / Next Episode», живая проверка 3b): плеер спрятан,
 // и перемотка через API идёт «за кадром» — видео стоит, панели нет. Наши ← до Netflix не доходят,
@@ -119,12 +165,44 @@ export default defineContentScript({
 			sentAt ??= Date.now();
 			post(msg);
 		};
+		// Кэш (DECISIONS п. 45): `null` — ещё не спрашивали. На попадание дорожку отдаёт контент-скрипт,
+		// а мы не переключаем дорожку плеера. `epoch` отсекает ответ по прошлому видео или до выключения.
+		let cached: boolean | null = null;
+		let asking = false;
+		let epoch = 0;
+		// Метаданные (SPEC §5): что ушло контент-скрипту и текст блока названия прошлой серии —
+		// при автопереходе панель какое-то время показывает ещё её.
+		let metaSent = "";
+		let staleBlock: string | null = null;
+		let waitDurationUntil = Date.now() + DURATION_WAIT_MS;
+		const noteMeta = () => {
+			if (!on || !videoId) return;
+			const el = document.querySelector(TITLE_BLOCK);
+			const text = el?.textContent ?? null;
+			if (text !== staleBlock) staleBlock = null;
+			const dom = staleBlock === null ? parseTitleBlock(el) : null;
+			const meta = netflixMeta(
+				videoId,
+				mergeBlocks(parsePlayerMeta(playerMetadata(videoId)), dom),
+				durationMs(videoId),
+			);
+			const json = JSON.stringify(meta);
+			if (json === metaSent) return;
+			metaSent = json;
+			post({ source: BRIDGE, type: "video", meta });
+		};
 
 		const capture = (url: string, text: string) => {
 			if (!isCdnFile(url)) return;
 			const head = sniffTtml(text);
 			if (!head) return;
-			files.push({ ...head, ttml: text, at: Date.now() });
+			files.push({
+				...head,
+				ttml: text,
+				at: Date.now(),
+				watch: watchId(),
+				endMs: ttmlEndMs(text),
+			});
 			if (import.meta.env.DEV)
 				console.info(
 					`[Words EX] TTML пойман: ${head.lang} ${head.textType ?? "без CC"}, ${text.length} символов, /watch/${watchId()}`,
@@ -134,7 +212,7 @@ export default defineContentScript({
 
 		// Выбираем дорожку по списку плеера и ждём её файл; если плеер качал другую — переключаем.
 		const resolve = () => {
-			if (!on || !videoId || sent) return;
+			if (!on || !videoId || sent || asking) return;
 			const player = netflixPlayer();
 			const list = player?.getTimedTextTrackList?.();
 			if (!player || !list?.length) return;
@@ -144,9 +222,42 @@ export default defineContentScript({
 				return;
 			}
 			const target = wanted;
-			const file = files.find((f) => fileMatches(target, f));
+			const trackId = netflixTrackId(target);
+			// Длительность нужна и кэшу, и файлам: по ней узнаём субтитры трейлера (п. 49).
+			const duration = durationMs(videoId);
+			if (!duration && Date.now() < waitDurationUntil) return;
+			if (cached === null) {
+				asking = true;
+				const mine = epoch;
+				const id = videoId;
+				void askCache(id, trackId, duration).then((hit) => {
+					if (mine !== epoch) return;
+					asking = false;
+					cached = hit;
+					if (!hit) return resolve();
+					// Повтор на `power: on` — снова `want`: контент-скрипт отдаст дорожку из кэша.
+					sent = {
+						source: BRIDGE,
+						type: "want",
+						videoId: id,
+						trackId,
+						durationMs: duration,
+					};
+					sentAt ??= Date.now();
+				});
+				return;
+			}
+			const file = files.find(
+				(f) => fileMatches(target, f) && coversVideo(f.endMs, duration),
+			);
 			if (file) {
-				send({ source: BRIDGE, type: "track", videoId, ttml: file.ttml });
+				send({
+					source: BRIDGE,
+					type: "track",
+					videoId,
+					trackId,
+					ttml: file.ttml,
+				});
 				return;
 			}
 			if (
@@ -173,14 +284,20 @@ export default defineContentScript({
 			before = null;
 			switched = false;
 			sent = null;
+			cached = null;
+			asking = false;
+			epoch++;
+			metaSent = "";
 		};
 
 		const reset = () => {
-			// Первая загрузка: всё пойманное — этого видео.
-			const carried = videoId === null ? files : carryOver(files, sentAt);
+			// Каталог и первая загрузка — без прошлого видео: остаются только файлы нового адреса.
+			const first = videoId === null;
+			const carried = keepOnReset(files, videoId, watchId(), sentAt);
 			videoId = watchId();
 			files = carried;
 			sentAt = null;
+			waitDurationUntil = Date.now() + DURATION_WAIT_MS;
 			if (import.meta.env.DEV)
 				console.info(
 					`[Words EX] новое видео ${videoId}: перенесено файлов ${carried.length}`,
@@ -188,8 +305,17 @@ export default defineContentScript({
 			wanted = null;
 			switched = false;
 			sent = null;
+			cached = null;
+			asking = false;
+			epoch++;
+			metaSent = "";
+			staleBlock = first
+				? null
+				: (document.querySelector(TITLE_BLOCK)?.textContent ?? null);
 			post({ source: BRIDGE, type: "reset" });
 		};
+
+		const recon = import.meta.env.DEV ? createMetaRecon(() => videoId) : null;
 
 		const nativeFetch = window.fetch;
 		window.fetch = function (input, init) {
@@ -204,6 +330,11 @@ export default defineContentScript({
 				void result
 					.then((res) => res.clone().text())
 					.then((text) => capture(url, text))
+					.catch(() => {});
+			else if (recon)
+				void result
+					.then((res) => res.clone().text())
+					.then((text) => recon.note(url, text))
 					.catch(() => {});
 			return result;
 		};
@@ -224,6 +355,13 @@ export default defineContentScript({
 							capture(href, new TextDecoder().decode(body));
 					} catch {}
 				});
+			else if (recon)
+				this.addEventListener("loadend", () => {
+					try {
+						if (typeof this.response === "string")
+							recon.note(href, this.response);
+					} catch {}
+				});
 			return nativeOpen.call(this, method, url, ...(rest as [boolean]));
 		} as typeof XMLHttpRequest.prototype.open;
 
@@ -235,6 +373,7 @@ export default defineContentScript({
 				if (!on) restore();
 				else if (sent) post(sent);
 				else resolve();
+				noteMeta();
 			} else if (msg.type === "cmd") {
 				const player = netflixPlayer();
 				if (!player) {
@@ -268,6 +407,7 @@ export default defineContentScript({
 		setInterval(() => {
 			if (watchId() !== videoId) reset();
 			else resolve();
+			noteMeta();
 		}, POLL_MS);
 		console.info("[Words EX] netflix.main");
 	},

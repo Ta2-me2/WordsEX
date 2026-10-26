@@ -1,6 +1,13 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { fixture, isOn, serveVideo, setPower, withExtension } from "./helpers";
+import {
+	fixture,
+	isOn,
+	readDb,
+	serveVideo,
+	setPower,
+	withExtension,
+} from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
 
@@ -381,5 +388,52 @@ test("полноэкранный режим: кнопка и меню видны
 		await expect(nativeCaptions(page)).toBeVisible();
 		await setPower(page, true);
 		await expect(nativeCaptions(page)).toBeHidden();
+	});
+});
+
+// Этап 5: метаданные и кэш субтитров.
+test("БД: запись видео и дорожки; перезагрузка — субтитры из кэша, json3 не запрашивается", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const json3: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("fmt=json3")) json3.push(r.url());
+		});
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => readDb(context, "videos", "youtube:e2e"))
+			.toMatchObject({
+				platform: "youtube",
+				videoId: "e2e",
+				title: "E2E video e2e",
+				channel: "E2E channel",
+				durationMs: 20_000,
+			});
+		await expect
+			.poll(async () => {
+				const track = await readDb(context, "tracks", "youtube:e2e:en.human");
+				return (track?.cues as unknown[] | undefined)?.length;
+			})
+			.toBe(5);
+		expect(json3).toHaveLength(1);
+		const first = (await readDb(context, "videos", "youtube:e2e"))
+			?.lastOpenedAt as number;
+
+		logs.length = 0;
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+		expect(json3).toHaveLength(1);
+		await expect
+			.poll(
+				async () =>
+					(await readDb(context, "videos", "youtube:e2e"))?.lastOpenedAt,
+			)
+			.toBeGreaterThan(first);
+
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await page.mouse.click(5, 715);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
 	});
 });

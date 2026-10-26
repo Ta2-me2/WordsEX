@@ -1,0 +1,27 @@
+{
+	"_metadataObject": {
+		"version": "2.1",
+		"trackIds": { "nextEpisode": 200257858, "episodeSelector": 200257859 },
+		"video": {
+			"title": "Spider-Man: No Way Home",
+			"synopsis": "When his loved ones are put at risk, Peter Parker asks Doctor Strange to restore his secret — and accidentally sets off a disaster of epic proportions.",
+			"rating": "13+",
+			"type": "movie",
+			"unifiedEntityId": "Video:81465707",
+			"id": 81465707,
+			"skipMarkers": {
+				"credit": { "start": 0, "end": 0 },
+				"recap": { "start": 0, "end": 0 }
+			},
+			"year": 2021,
+			"creditsOffset": 8886,
+			"runtime": 8906,
+			"displayRuntime": 8906,
+			"autoplayable": true,
+			"hd": true,
+			"hiddenEpisodeNumbers": false,
+			"merchedVideoId": null
+		}
+	},
+	"_video": { "_metadata": "[cycle]", "_season": null, "_video": "[cycle]" }
+}

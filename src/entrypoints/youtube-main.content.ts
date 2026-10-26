@@ -1,15 +1,20 @@
 import { defineContentScript } from "#imports";
-import { BRIDGE } from "../adapters/platforms/bridge";
+import { askCache, BRIDGE } from "../adapters/platforms/bridge";
+import {
+	type VideoDetails,
+	youtubeMeta,
+} from "../adapters/platforms/youtube/meta";
 import type { BridgeMessage } from "../adapters/platforms/youtube/source";
 import {
 	type CaptionTrack,
 	json3Url,
 	pickHumanEnglish,
+	youtubeTrackId,
 } from "../adapters/platforms/youtube/tracks";
 
 interface YtPlayer extends HTMLElement {
 	getPlayerResponse?: () => {
-		videoDetails?: { videoId?: string };
+		videoDetails?: VideoDetails;
 		captions?: {
 			playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] };
 		};
@@ -79,18 +84,27 @@ export default defineContentScript({
 			post({ source: BRIDGE, type: "reset" });
 			const player = document.getElementById("movie_player") as YtPlayer | null;
 			const response = player?.getPlayerResponse?.();
-			const videoId = response?.videoDetails?.videoId;
-			if (!player || !videoId) return;
+			const meta = youtubeMeta(response?.videoDetails);
+			if (!player || !response || !meta) return;
+			const { videoId } = meta;
+			post({ source: BRIDGE, type: "video", meta });
 			const track = pickHumanEnglish(
 				response.captions?.playerCaptionsTracklistRenderer?.captionTracks,
 			);
 			if (!track) return post({ source: BRIDGE, type: "no-track", videoId });
+			const trackId = youtubeTrackId(track);
+			// Дорожка в кэше — ни трюка с CC, ни запроса json3: её отдаст контент-скрипт.
+			if (
+				(await askCache(videoId, trackId, meta.durationMs)) ||
+				mine !== generation
+			)
+				return;
 			try {
 				await waitForPot(player);
 				const res = await nativeFetch(json3Url(track, pot));
 				const json = await res.json();
 				if (mine === generation)
-					post({ source: BRIDGE, type: "track", videoId, json });
+					post({ source: BRIDGE, type: "track", videoId, trackId, json });
 			} catch (error) {
 				console.warn("[Words EX] субтитры не загрузились", error);
 				if (mine === generation)

@@ -1,3 +1,5 @@
+import { trackIdOf } from "../../../core/video";
+
 // Дорожка субтитров из `getTimedTextTrackList()` плеера Netflix (разведка 2a).
 export interface TextTrack {
 	trackId: string;
@@ -25,6 +27,13 @@ export function pickTrack(tracks: readonly TextTrack[]): TextTrack | null {
 		null
 	);
 }
+
+/** Свой id дорожки (DECISIONS п. 44): `trackId` плеера у каждой серии свой. */
+export const netflixTrackId = (track: TextTrack) =>
+	trackIdOf(
+		track.bcp47 ?? "und",
+		track.rawTrackType === "CLOSEDCAPTIONS" ? "cc" : "human",
+	);
 
 /** Подходит ли скачанный файл под выбранную дорожку: язык и CC/не CC. */
 export function fileMatches(
@@ -60,6 +69,13 @@ export function findSame(
  * и после неё не повторяет. Файлы, пойманные после отправки дорожки прошлой серии (`sentAt`)
  * и не повторяющие её файлов, — это следующая серия: они переходят к ней.
  */
+export interface CarriedFile {
+	ttml: string;
+	at: number;
+	/** `/watch/<id>`, на котором файл пойман; `null` — каталог. */
+	watch: string | null;
+}
+
 export function carryOver<T extends { ttml: string; at: number }>(
 	files: readonly T[],
 	sentAt: number | null,
@@ -69,4 +85,27 @@ export function carryOver<T extends { ttml: string; at: number }>(
 	return files.filter(
 		(f) => f.at > sentAt && !old.some((o) => o.ttml === f.ttml),
 	);
+}
+
+/**
+ * Что из пойманного остаётся при смене адреса. Файлы со страниц вне `/watch` (`watch: null`, трейлеры каталога)
+ * выбрасываются. Остаются файлы, пойманные уже на новом адресе, и файлы следующей серии,
+ * пойманные на прошлой (`carryOver`).
+ */
+export function keepOnReset<T extends CarriedFile>(
+	files: readonly T[],
+	prev: string | null,
+	next: string | null,
+	sentAt: number | null,
+): T[] {
+	if (next === null) return [];
+	const own = files.filter((f) => f.watch === next);
+	const carried =
+		prev === null
+			? []
+			: carryOver(
+					files.filter((f) => f.watch === prev),
+					sentAt,
+				);
+	return [...carried, ...own.filter((f) => !carried.includes(f))];
 }

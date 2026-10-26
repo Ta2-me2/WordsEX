@@ -115,9 +115,10 @@ function isolate(el: HTMLElement) {
  * (`PlayerChrome`); меню живёт в контейнере плеера и уезжает в полноэкранный режим.
  */
 export function mountPowerMenu(
-	container: HTMLElement,
+	initial: HTMLElement,
 	tab: TabState,
-): HTMLButtonElement {
+): { button: HTMLButtonElement; moveTo(container: HTMLElement): void } {
+	let container = initial;
 	const button = document.createElement("button");
 	button.type = "button";
 	button.id = "words-ex-button";
@@ -143,7 +144,7 @@ export function mountPowerMenu(
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
-	followFullscreen(host, container);
+	followFullscreen(host, () => container);
 	isolate(host);
 	isolate(button);
 
@@ -186,5 +187,13 @@ export function mountPowerMenu(
 		},
 		true,
 	);
-	return button;
+	return {
+		button,
+		// Сайт заменил контейнер плеера: меню переезжает за ним, открытое — закрывается.
+		moveTo(next) {
+			container = next;
+			at.value = null;
+			if (!document.fullscreenElement?.contains(host)) next.append(host);
+		},
+	};
 }

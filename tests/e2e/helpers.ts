@@ -68,3 +68,35 @@ export async function setPower(
 
 export const isOn = (page: Page) =>
 	page.locator("#words-ex-button").getAttribute("aria-pressed");
+
+/** Запись из IndexedDB расширения (этап 5): читаем в service worker, где живёт БД. */
+export async function readDb(
+	context: BrowserContext,
+	table: "videos" | "tracks",
+	key: string,
+): Promise<Record<string, unknown> | null> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(
+		([store, id]) =>
+			new Promise<Record<string, unknown> | null>((done, fail) => {
+				const open = indexedDB.open("words-ex");
+				open.onerror = () => fail(open.error);
+				open.onsuccess = () => {
+					const db = open.result;
+					if (!db.objectStoreNames.contains(store)) {
+						db.close();
+						return done(null);
+					}
+					const get = db.transaction(store).objectStore(store).get(id);
+					get.onerror = () => fail(get.error);
+					get.onsuccess = () => {
+						db.close();
+						done((get.result as Record<string, unknown>) ?? null);
+					};
+				};
+			}),
+		[table, key] as const,
+	);
+}

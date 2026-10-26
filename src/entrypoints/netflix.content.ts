@@ -8,6 +8,7 @@ import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
 import { loadTabState, pageSessionStorage } from "../core/tab-state";
+import { createDbClient } from "../db/messages";
 
 const POLL_MS = 250;
 
@@ -34,8 +35,7 @@ export default defineContentScript({
 	async main() {
 		console.info("[Words EX] netflix.content");
 		const found = await whenPlayer();
-		const { container } = found;
-		let { video } = found;
+		let { video, container } = found;
 		const player = createNetflixPlayer(video, (op, ms) =>
 			post({ source: BRIDGE, type: "cmd", op, ms }),
 		);
@@ -43,9 +43,22 @@ export default defineContentScript({
 			nativeCss: ".player-timedtext{display:none!important}",
 		});
 		const tab = loadTabState(pageSessionStorage());
-		createNetflixChrome(container).placeButton(mountPowerMenu(container, tab));
-		// Новая серия — новый `<video>` в div с id серии (разметка 3a): переключаем плеер на него.
+		const menu = mountPowerMenu(container, tab);
+		const chrome = createNetflixChrome(container);
+		chrome.placeButton(menu.button);
 		setInterval(() => {
+			// Другой фильм или сериал через каталог — Netflix строит `.watch-video` заново
+			// (живая проверка 5a): оверлей, меню и кнопка переезжают в новый плеер.
+			const box = document.querySelector<HTMLElement>(".watch-video");
+			if (box && box !== container) {
+				container = box;
+				overlay.moveTo(box);
+				menu.moveTo(box);
+				chrome.moveTo(box);
+				if (import.meta.env.DEV)
+					console.info("[Words EX] новый плеер на странице");
+			}
+			// Новая серия — новый `<video>` в div с id серии (разметка 3a): переключаем плеер на него.
 			const next = container.querySelector("video");
 			if (!next || next === video) return;
 			video = next;
@@ -57,7 +70,7 @@ export default defineContentScript({
 			player,
 			overlay,
 			tab,
-			source: createNetflixSource(),
+			source: createNetflixSource(createDbClient()),
 			label: "Netflix, английская дорожка",
 		});
 	},

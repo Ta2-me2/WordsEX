@@ -58,12 +58,12 @@ export function startSession(deps: {
 		cues = [];
 		run(onReset(state));
 	});
-	source.onTrack((found, videoId) => {
-		// Очистка — в ядре: одна для всех платформ (F1).
-		cues = found ? cleanCues(found) : [];
+	source.onTrack((track, videoId) => {
+		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
+		cues = track ? cleanCues(track.cues) : [];
 		console.info(
-			cues.length
-				? `[Words EX] ${cues.length} фраз для ${videoId}`
+			track && cues.length
+				? `[Words EX] ${cues.length} фраз для ${videoId} (${track.trackKey})`
 				: `[Words EX] нет подходящих субтитров для ${videoId} (${label})`,
 		);
 	});

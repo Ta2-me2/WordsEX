@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import {
+	deckPath,
+	parseTrackId,
+	trackIdOf,
+	trackKey,
+	type VideoMeta,
+	videoKey,
+} from "../../src/core/video";
+
+describe("ключи", () => {
+	it("videoKey и trackKey", () => {
+		expect(videoKey("netflix", "81946364")).toBe("netflix:81946364");
+		expect(trackKey("netflix:81946364", "en.cc")).toBe(
+			"netflix:81946364:en.cc",
+		);
+	});
+
+	it("trackId: язык и вид туда и обратно", () => {
+		expect(trackIdOf("en", "human")).toBe("en.human");
+		expect(parseTrackId("en-gb.cc")).toEqual({ lang: "en-gb", kind: "cc" });
+		expect(parseTrackId("en")).toBeNull();
+		expect(parseTrackId("en.forced")).toBeNull();
+	});
+});
+
+const base = { videoId: "1", durationMs: 0 } as const;
+
+describe("deckPath (F9)", () => {
+	const cases: [string, VideoMeta, boolean, ReturnType<typeof deckPath>][] = [
+		[
+			"серия Netflix",
+			{
+				...base,
+				platform: "netflix",
+				show: "Friends",
+				season: 2,
+				episode: 5,
+				title: "The One",
+			},
+			false,
+			{ parent: "Friends", name: "S02E05" },
+		],
+		[
+			"серия Netflix · на слух",
+			{
+				...base,
+				platform: "netflix",
+				show: "Friends",
+				season: 2,
+				episode: 5,
+				title: "",
+			},
+			true,
+			{ parent: "Friends", name: "S02E05 · на слух" },
+		],
+		[
+			"мини-сериал без сезона",
+			{
+				...base,
+				platform: "netflix",
+				show: "Chernobyl",
+				episode: 3,
+				title: "",
+			},
+			false,
+			{ parent: "Chernobyl", name: "E03" },
+		],
+		[
+			"фильм Netflix — одна колода",
+			{ ...base, platform: "netflix", title: "Glass Onion" },
+			true,
+			{ name: "Glass Onion · на слух" },
+		],
+		[
+			"YouTube — канал › название",
+			{ ...base, platform: "youtube", channel: "Vox", title: "Why cities" },
+			false,
+			{ parent: "Vox", name: "Why cities" },
+		],
+		[
+			"YouTube без названия — videoId",
+			{ ...base, platform: "youtube", videoId: "OnXVUXktKxQ", title: "" },
+			false,
+			{ name: "OnXVUXktKxQ" },
+		],
+	];
+	it.each(cases)("%s", (_, video, hear, expected) => {
+		expect(deckPath(video, hear)).toEqual(expected);
+	});
+
+	it("до 60 символов режется только название, суффикс входит в лимит", () => {
+		const title = "A".repeat(80);
+		const video: VideoMeta = {
+			...base,
+			platform: "youtube",
+			channel: "C",
+			title,
+		};
+		const plain = deckPath(video).name;
+		const hear = deckPath(video, true).name;
+		expect(plain).toHaveLength(60);
+		expect(plain.endsWith("…")).toBe(true);
+		expect(hear).toHaveLength(60);
+		expect(hear.endsWith("… · на слух")).toBe(true);
+		expect(deckPath({ ...video, title: "A".repeat(60) }).name).toBe(
+			"A".repeat(60),
+		);
+	});
+});

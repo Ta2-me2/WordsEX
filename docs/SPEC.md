@@ -109,6 +109,8 @@ Words EX — расширение Chrome для YouTube и Netflix. Оно по�
 - Перемотка и пауза только через внутренний API плеера (`videoPlayer…seek(ms)`). Прямое `video.currentTime = …` роняет плеер (ошибка M7375).
 - Свои субтитры Netflix прячутся через CSS, пока активен оверлей расширения.
 - Автопереход на следующую серию и «Пропустить заставку» обрабатываются: смена `videoId` сбрасывает состояние.
+- Субтитры трейлеров каталога не берём: файл должен покрывать хотя бы половину видео (DECISIONS п. 49).
+- Метаданные (сериал, сезон, серия или фильм) — из состояния плеера `videoMetadata[videoId]`, запасной путь — блок названия на панели (DECISIONS п. 46, 48).
 - **Это главный риск проекта.** Весь подход сначала проверяется спайком (ROADMAP, этап 2).
 
 **Очистка (обе платформы)**
@@ -359,14 +361,14 @@ README.txt   что это за файл
 |---|---|
 | `chrome.storage.local` | Настройки и API-ключи (не шифруются: ключ свой, машина своя) |
 | `chrome.storage.session` | Временное состояние вкладки (статус захвата звука и т.п.) |
-| IndexedDB (Dexie) | Всё остальное, схема ниже. Разрешение `unlimitedStorage` |
+| IndexedDB (Dexie) | Всё остальное, схема ниже. Разрешение `unlimitedStorage`. БД живёт в фоне: IndexedDB контент-скрипта — это IndexedDB сайта (DECISIONS п. 42) |
 | Статический файл в расширении | Словарь EN→RU |
 
 ### Схема IndexedDB
 | Таблица | Ключ | Поля |
 |---|---|---|
-| `videos` | `platform:videoId` | `platform`, `videoId`, `title`, `show?`, `season?`, `episode?`, `channel?`, `durationMs`, `lastOpenedAt` |
-| `tracks` | `videoKey:trackId` | `lang`, `kind` (`human` \| `asr` \| `cc`), `cues: Cue[]`, `words?` (поток слов ASR с метками времени), `fetchedAt` |
+| `videos` | `platform:videoId` | `platform`, `videoId`, `title` (у серии — название серии), `show?`, `season?`, `episode?`, `channel?`, `durationMs`, `lastOpenedAt` |
+| `tracks` | `videoKey:trackId`, `trackId` = `язык.вид` (`en.human`, `en.cc`, `en.asr`) | `lang`, `kind` (`human` \| `asr` \| `cc`), `cues: Cue[]` (до очистки), `words?` (поток слов ASR с метками времени), `fetchedAt` |
 | `translations` | `trackKey:provider:model:promptVersion` | `glossary`, `synopsis`, `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
 | `lookups` | `hash(lemma|expr, cueText)` | `meaningInContext`, `model`, `createdAt` |
 | `explanations` | `hash(cueText + context)` | `text`, `model` |

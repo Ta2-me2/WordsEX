@@ -1,34 +1,22 @@
-import type { Cue } from "../../../core/cues";
-import type { SubtitleSource } from "../../../core/ports";
-import { BRIDGE, type CommonMessage } from "../bridge";
+import type { SubtitleSource, VideoStore } from "../../../core/ports";
+import {
+	type CommonMessage,
+	onBridge,
+	postBridge,
+	type TrackMessage,
+} from "../bridge";
+import { createCachedSource } from "../cache";
 import { parseJson3 } from "./json3";
 
-export type BridgeMessage =
-	| CommonMessage
-	| { source: typeof BRIDGE; type: "track"; videoId: string; json: unknown };
+export type BridgeMessage = CommonMessage | TrackMessage<{ json: unknown }>;
 
 // MAIN-скрипт ловит `pot` и качает json3, сюда он приходит через postMessage.
-export function createYoutubeSource(): SubtitleSource {
-	const trackCbs: ((cues: Cue[] | null, videoId: string) => void)[] = [];
-	const resetCbs: (() => void)[] = [];
-	window.addEventListener("message", (event) => {
-		if (event.source !== window) return;
-		const msg = event.data as BridgeMessage | undefined;
-		if (msg?.source !== BRIDGE) return;
-		if (msg.type === "reset") for (const cb of resetCbs) cb();
-		else if (msg.type === "no-track")
-			for (const cb of trackCbs) cb(null, msg.videoId);
-		else if (msg.type === "track") {
-			const cues = parseJson3(msg.json);
-			for (const cb of trackCbs) cb(cues.length ? cues : null, msg.videoId);
-		}
+export function createYoutubeSource(store: VideoStore): SubtitleSource {
+	return createCachedSource<{ json: unknown }>({
+		platform: "youtube",
+		store,
+		parse: (msg) => parseJson3(msg.json),
+		onMessage: onBridge,
+		post: postBridge,
 	});
-	return {
-		onTrack: (cb) => void trackCbs.push(cb),
-		onReset: (cb) => void resetCbs.push(cb),
-		setActive(on) {
-			const power: BridgeMessage = { source: BRIDGE, type: "power", on };
-			window.postMessage(power, "*");
-		},
-	};
 }

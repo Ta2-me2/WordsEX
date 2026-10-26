@@ -1,0 +1,24 @@
+import { browser } from "#imports";
+import { getTrack, openVideo, putTrack } from "./library";
+import { CHANNEL, type DbRequest, type DbResponse } from "./messages";
+import type { WordsDb } from "./schema";
+
+async function handle(db: WordsDb, req: DbRequest): Promise<unknown> {
+	if (req.op === "openVideo") return void (await openVideo(db, req.meta));
+	if (req.op === "getTrack") return getTrack(db, req.key);
+	return putTrack(db, req.track);
+}
+
+/** В фоне: отвечает на запросы контент-скриптов. */
+export function serveDb(db: WordsDb) {
+	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+		const req = msg as DbRequest | undefined;
+		if (req?.channel !== CHANNEL) return;
+		handle(db, req).then(
+			(value) => sendResponse({ ok: true, value } satisfies DbResponse),
+			(error: unknown) =>
+				sendResponse({ ok: false, error: String(error) } satisfies DbResponse),
+		);
+		return true;
+	});
+}

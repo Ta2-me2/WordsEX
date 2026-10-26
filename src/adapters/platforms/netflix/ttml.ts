@@ -82,3 +82,13 @@ export function sniffTtml(
 		textType: /nttm:textType="([^"]*)"/.exec(head)?.[1] ?? null,
 	};
 }
+
+/** Конец последней реплики без DOM (MAIN): сколько видео покрывает файл. Не TTML — 0. */
+export function ttmlEndMs(text: string): number {
+	const tickRate =
+		Number(/ttp:tickRate="(\d+)"/.exec(text.slice(0, 2000))?.[1]) || 1;
+	let end = 0;
+	for (const match of text.matchAll(/\send="([^"]+)"/g))
+		end = Math.max(end, parseTime(match[1] ?? "", tickRate) ?? 0);
+	return end;
+}

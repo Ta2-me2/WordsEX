@@ -1,7 +1,12 @@
 // Полноэкранный режим (F2): показывается только содержимое fullscreenElement,
 // поэтому host переезжает в него и возвращается в плеер при выходе.
-export function followFullscreen(host: HTMLElement, container: HTMLElement) {
+// Контейнер — функцией: Netflix строит плеер заново для другого фильма (живая проверка 5a).
+export function followFullscreen(
+	host: HTMLElement,
+	containerOf: () => HTMLElement,
+) {
 	document.addEventListener("fullscreenchange", () => {
+		const container = containerOf();
 		const full = document.fullscreenElement;
 		if (!full) {
 			if (host.parentElement !== container) container.append(host);

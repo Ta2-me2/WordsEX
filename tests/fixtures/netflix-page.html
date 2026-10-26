@@ -100,16 +100,47 @@
 		if (video.paused) player.play(); else player.pause();
 	});
 	// Панель Netflix убирает целиком, когда прячет, и рисует заново.
-	const bottom = document.querySelector(".watch-video--bottom-controls-container");
+	// Блок названия (этап 5): серия, фильм — 2001. Новая панель — с названием текущей серии, старая — как была.
+	const TITLES = {
+		1001: "<h4>Fake Show</h4><span>S1:E1</span><span>Pilot</span>",
+		1002: "<h4>Fake Show</h4><span>S1:E2</span><span>Second</span>",
+		1003: "<h4>Fake Show</h4><span>S1:E3</span>",
+		2001: "<h4>Fake Movie</h4>",
+	};
+	const controlsBox = () => document.querySelector(".watch-video--bottom-controls-container");
 	window.__showControls = () => {
-		if (!bottom.firstElementChild)
+		const bottom = controlsBox();
+		if (!bottom.firstElementChild) {
 			bottom.append(document.getElementById("controls").content.cloneNode(true));
+			bottom.querySelector('[data-uia="video-title"]').innerHTML = TITLES[episode] ?? "";
+		}
 		bottom.querySelector('[data-uia="control-fullscreen-enter"]').onclick = (e) => {
 			e.stopPropagation();
 			document.querySelector(".watch-video").requestFullscreen();
 		};
 	};
-	window.__hideControls = () => bottom.replaceChildren();
+	window.__hideControls = () => controlsBox().replaceChildren();
+	// Из плеера в каталог и в другой фильм (живая проверка 5a): Netflix убирает `.watch-video` и строит новый.
+	// На главной крутится трейлер с субтитрами, его файл качается и сразу после смены адреса.
+	const pristine = document.querySelector(".watch-video").cloneNode(true);
+	window.__browseThenWatch = (id) => {
+		document.querySelector(".watch-video").remove();
+		history.pushState({}, "", "/browse");
+		download({ trackId: "en" }, "trailer");
+		setTimeout(() => {
+			episode = id;
+			const box = pristine.cloneNode(true);
+			box.querySelector("video").parentElement.id = id;
+			document.body.prepend(box);
+			video = box.querySelector("video");
+			watchVideo(video);
+			history.pushState({}, "", `/watch/${id}`);
+			download({ trackId: "en" }, "trailer");
+			download(current, id);
+			window.__showControls();
+			video.play();
+		}, 700);
+	};
 	window.__showControls();
 	// Пользователь перематывает через интерфейс Netflix — тоже через API.
 	window.__userSeek = (ms) => player.seek(ms);
