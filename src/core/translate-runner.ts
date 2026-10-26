@@ -8,12 +8,15 @@ import type { Cue } from "./cues";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
 import {
 	batchesOf,
+	type CostEstimate,
 	type CueTranslation,
+	estimateCost,
 	headOf,
 	missingCues,
 	neighborsOf,
 	type PackKind,
 	type Prep,
+	queueOrder,
 	type TranslationHead,
 	type TranslationRecord,
 } from "./translation";
@@ -25,8 +28,9 @@ export interface TranslateResult {
 }
 
 /**
- * Перевод дорожки (F4): сначала всё из кэша, потом недостающее пачками по порядку.
- * Каждая пачка сразу пишется в кэш, поэтому прерванный перевод продолжится с места.
+ * Перевод дорожки (F4): сначала всё из кэша, потом недостающее пачками — от текущего момента
+ * вперёд, потом назад, по `info.parallel` пачек сразу. Каждая пачка сразу пишется в кэш,
+ * поэтому прерванный перевод продолжится с места.
  */
 export async function translateTrack(deps: {
 	translator: Translator;
@@ -37,6 +41,8 @@ export async function translateTrack(deps: {
 	onCues: (byCue: Record<string, CueTranslation>) => void;
 	/** Пачка не перевелась (не отмена): по ошибке видно, например, что ключ отвергнут. */
 	onError?: (error: unknown) => void;
+	/** Где сейчас видео, мс: с этого места очередь (F4). Без него — по порядку. */
+	position?: () => number;
 	batchSize?: number;
 }): Promise<TranslateResult> {
 	const { translator, store, cues, signal } = deps;
@@ -58,21 +64,30 @@ export async function translateTrack(deps: {
 		result.cached = Object.keys(known).length;
 		if (result.cached) deps.onCues(known);
 	}
-	const missing = missingCues(cues, record);
-	const prep = missing.length
+	// Пачки режутся по всей дорожке: при докачке границы те же, уходят только недостающие фразы.
+	const missing = new Set(missingCues(cues, record).map((cue) => cue.id));
+	const pending = batchesOf(cues, deps.batchSize).flatMap((all) => {
+		const first = all[0];
+		const last = all.at(-1);
+		const todo = all.filter((cue) => missing.has(cue.id));
+		return first && last && todo.length
+			? [{ startMs: first.startMs, endMs: last.endMs, todo }]
+			: [];
+	});
+	const prep = pending.length
 		? await prepared(translator, store, head, record, cues, signal)
 		: undefined;
-	for (const batch of batchesOf(missing, deps.batchSize)) {
-		if (signal.aborted) break;
+
+	const translateOne = async (batch: readonly Cue[]) => {
 		const first = batch[0];
 		const last = batch.at(-1);
-		if (!first || !last) continue;
+		if (!first || !last) return;
 		try {
 			const out = await translator.translateBatch(batch, signal, {
 				...neighborsOf(cues, batch),
 				prep,
 			});
-			if (signal.aborted) break;
+			if (signal.aborted) return;
 			const ids = new Set(batch.map((cue) => cue.id));
 			const byCue: Record<string, CueTranslation> = {};
 			for (const { id, ru, idioms } of out)
@@ -90,13 +105,25 @@ export async function translateTrack(deps: {
 					console.warn("[Words EX] перевод не сохранился", error),
 				);
 		} catch (error) {
-			if (signal.aborted) break;
+			if (signal.aborted) return;
 			// Отказы и повторы — этап 9. Пока пропускаем пачку и идём дальше.
 			console.warn("[Words EX] пачка не переведена", error);
 			result.failed += batch.length;
 			deps.onError?.(error);
 		}
-	}
+	};
+
+	// Очередь перестраивается сама: каждая следующая пачка выбирается от текущего момента.
+	const worker = async () => {
+		while (!signal.aborted) {
+			const next = queueOrder(pending, deps.position?.() ?? 0)[0];
+			if (next === undefined) return;
+			const [batch] = pending.splice(next, 1);
+			if (batch) await translateOne(batch.todo);
+		}
+	};
+	const parallel = Math.max(1, translator.info.parallel ?? 1);
+	await Promise.all(Array.from({ length: parallel }, worker));
 	return result;
 }
 
@@ -135,18 +162,25 @@ async function prepared(
 	}
 }
 
-/** Что с переводчиком: проверяем, нужен жест или ключ, качается, готов. `by` — облачный провайдер. */
+/**
+ * Что с переводчиком: проверяем, нужен жест или ключ, качается, готов, ждёт ответа
+ * о платном переводе. `by` — облачный провайдер.
+ */
 export type PackState =
-	| { kind: Exclude<PackKind, "downloading" | "ready"> }
+	| { kind: Exclude<PackKind, "downloading" | "ready" | "confirm"> }
 	| { kind: "downloading"; progress: number }
-	| { kind: "ready"; by?: string };
+	| { kind: "ready"; by?: string }
+	| { kind: "confirm"; by: string; cost: CostEstimate };
 
-/** Переводчик из настроек (F12): ещё читаем; Chrome без ключа; Claude без ключа; Claude. */
+/**
+ * Переводчик из настроек (F12): ещё читаем; Chrome без ключа; Claude без ключа; Claude.
+ * `confirm` — спрашивать перед платным переводом новой дорожки (F4 «Подтверждение»).
+ */
 export type TranslatorChoice =
 	| { kind: "loading" }
 	| { kind: "pack" }
 	| { kind: "needs-key" }
-	| { kind: "cloud"; translator: Translator };
+	| { kind: "cloud"; translator: Translator; confirm?: boolean };
 
 export interface TranslationControl {
 	status: Signal<PackState>;
@@ -156,20 +190,31 @@ export interface TranslationControl {
 	setTrack(track: { trackKey: string; cues: readonly Cue[] } | null): void;
 	/** Клик по кнопке Words EX: если пакет надо скачать, качаем сейчас — пока есть жест. */
 	gesture(): void;
+	/**
+	 * Ответ на вопрос о платном переводе дорожки: да — облачный провайдер, нет — Chrome.
+	 * Ответ — клик, то есть жест: при «нет» пакет Chrome качается сразу.
+	 */
+	answer(yes: boolean): void;
 }
 
 // Ключ отвергнут (HTTP 401): дальше пачки не шлём, пока ключ не сменят.
 const isBadKey = (error: unknown) =>
 	(error as { status?: unknown } | null)?.status === 401;
 
+/** Платный перевод дорожки: проверяем кэш, спрашиваем, да, нет. */
+type Gate = "checking" | "ask" | "yes" | "no";
+
 /**
  * Перевод на вкладке: один переводчик, одна дорожка, перевод в фоне (F4, F14).
  * Переводчик — из `choice` (настройки, меняются на лету); без него — встроенный Chrome.
+ * Платный переводит новую дорожку только после «да»; до ответа не переводит никто.
  */
 export function createTranslation(deps: {
 	pack: TranslatorPack;
 	store: TranslationStore;
 	choice?: ReadonlySignal<TranslatorChoice>;
+	/** Где сейчас видео, мс: с этого места очередь пачек. */
+	position?: () => number;
 }): TranslationControl {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
@@ -179,9 +224,12 @@ export function createTranslation(deps: {
 	let choice: TranslatorChoice = deps.choice?.peek() ?? { kind: "pack" };
 	let badKey = false;
 	let translator: Translator | null = null;
+	let usingPack = false;
 	let wanted: { trackKey: string; cues: readonly Cue[] } | null = null;
 	let job: { trackKey: string; abort: AbortController } | null = null;
 	let installing = false;
+	// Ответ держится для одной дорожки: следующая серия спрашивает заново.
+	let gate: { trackKey: string; state: Gate } | null = null;
 
 	const stop = () => {
 		job?.abort.abort();
@@ -196,12 +244,14 @@ export function createTranslation(deps: {
 			abort: new AbortController(),
 		};
 		job = current;
+		const startedAt = Date.now();
 		void translateTrack({
 			translator,
 			store,
 			trackKey: current.trackKey,
 			cues: wanted.cues,
 			signal: current.abort.signal,
+			position: deps.position,
 			onCues: (byCue) => {
 				const next = new Map(translations.peek());
 				for (const [id, t] of Object.entries(byCue)) next.set(id, t);
@@ -215,29 +265,64 @@ export function createTranslation(deps: {
 		}).then(({ cached, translated, failed }) => {
 			if (job !== current) return;
 			job = null;
+			const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
 			console.info(
 				`[Words EX] перевод ${current.trackKey}: из кэша ${cached}, переведено ${translated}` +
-					(failed ? `, не переведено ${failed}` : ""),
+					(failed ? `, не переведено ${failed}` : "") +
+					`, за ${seconds} с`,
 			);
 		});
+	};
+
+	// Можно ли платному переводить эту дорожку. Claude уже переводил её — докачка не спрашивает.
+	const gateFor = (cloud: Translator, confirm: boolean): Gate => {
+		if (!confirm || !wanted) return "yes";
+		if (gate?.trackKey !== wanted.trackKey) {
+			const trackKey = wanted.trackKey;
+			const checking = { trackKey, state: "checking" as Gate };
+			gate = checking;
+			store
+				.getTranslation(headOf(trackKey, cloud.info).key)
+				.catch(() => null)
+				.then((record) => {
+					if (gate !== checking || checking.state !== "checking") return;
+					checking.state = record ? "yes" : "ask";
+					refresh();
+				});
+		}
+		return gate.state;
 	};
 
 	// Кто переводит сейчас и что показать в меню. Сменился переводчик — другой кэш: переводим заново.
 	const refresh = () => {
 		let next: Translator | null = null;
+		usingPack = false;
 		if (choice.kind === "loading") status.value = { kind: "checking" };
 		else if (choice.kind === "pack") {
 			next = packTranslator;
+			usingPack = true;
 			status.value = packState;
 		} else if (choice.kind === "needs-key")
 			status.value = { kind: "needs-key" };
 		else if (badKey) status.value = { kind: "bad-key" };
 		else {
-			next = choice.translator;
-			status.value = {
-				kind: "ready",
-				by: choice.translator.info.label ?? choice.translator.info.provider,
-			};
+			const cloud = choice.translator;
+			const by = cloud.info.label ?? cloud.info.provider;
+			const state = gateFor(cloud, choice.confirm ?? false);
+			if (state === "yes") {
+				next = cloud;
+				status.value = { kind: "ready", by };
+			} else if (state === "no") {
+				next = packTranslator;
+				usingPack = true;
+				status.value = packState;
+			} else if (state === "ask")
+				status.value = {
+					kind: "confirm",
+					by,
+					cost: estimateCost(wanted?.cues.length ?? 0, cloud.info.price),
+				};
+			else status.value = { kind: "checking" };
 		}
 		if (next !== translator) {
 			stop();
@@ -251,6 +336,29 @@ export function createTranslation(deps: {
 		packState = state;
 		if (t) packTranslator = t;
 		refresh();
+	};
+
+	const gesture = () => {
+		if (!usingPack || packState.kind !== "needs-download" || installing) return;
+		installing = true;
+		setPack({ kind: "downloading", progress: 0 });
+		pack
+			.install((loaded) => {
+				setPack({ kind: "downloading", progress: loaded });
+			})
+			.then(
+				(t) => {
+					console.info("[Words EX] переводчик: пакет скачан");
+					setPack({ kind: "ready" }, t);
+				},
+				(error: unknown) => {
+					console.warn("[Words EX] пакет перевода не скачался", error);
+					setPack({ kind: "needs-download" });
+				},
+			)
+			.finally(() => {
+				installing = false;
+			});
 	};
 
 	pack.availability().then(async (availability) => {
@@ -285,34 +393,18 @@ export function createTranslation(deps: {
 			if (track?.trackKey !== wanted?.trackKey) translations.value = new Map();
 			wanted = track;
 			if (!track) stop();
-			else start();
+			refresh();
 		},
-		gesture() {
-			if (
-				choice.kind !== "pack" ||
-				packState.kind !== "needs-download" ||
-				installing
-			)
+		gesture,
+		answer(yes) {
+			if (!wanted || gate?.trackKey !== wanted.trackKey || gate.state !== "ask")
 				return;
-			installing = true;
-			setPack({ kind: "downloading", progress: 0 });
-			pack
-				.install((loaded) => {
-					setPack({ kind: "downloading", progress: loaded });
-				})
-				.then(
-					(t) => {
-						console.info("[Words EX] переводчик: пакет скачан");
-						setPack({ kind: "ready" }, t);
-					},
-					(error: unknown) => {
-						console.warn("[Words EX] пакет перевода не скачался", error);
-						setPack({ kind: "needs-download" });
-					},
-				)
-				.finally(() => {
-					installing = false;
-				});
+			gate.state = yes ? "yes" : "no";
+			console.info(
+				`[Words EX] платный перевод ${wanted.trackKey}: ${yes ? "да" : "нет"}`,
+			);
+			refresh();
+			if (!yes) gesture();
 		},
 	};
 }

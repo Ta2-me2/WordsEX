@@ -4,6 +4,7 @@ import type { Mode } from "../navigation";
 import type { TabState } from "../tab-state";
 import type { PackState, TranslationControl } from "../translate-runner";
 import type { Display } from "../translation";
+import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
 import { followFullscreen } from "./fullscreen";
 
 const STYLE = `
@@ -32,7 +33,9 @@ button[aria-disabled="true"]:hover { background: none; }
 .label { padding: 6px 10px 2px; opacity: 0.6; font-size: 12px; }
 hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.15); margin: 4px 0; }
 kbd { font: inherit; opacity: 0.6; }
-.status { padding: 6px 10px; opacity: 0.7; font-size: 13px; }`;
+.status { padding: 6px 10px; opacity: 0.7; font-size: 13px; }
+.question { padding: 6px 10px 2px; font-size: 13px; }
+${CONFIRM_STYLE}`;
 
 const MODES: { mode: Mode; label: string; key?: string }[] = [
 	{ mode: "hear", label: "На слух" },
@@ -80,7 +83,10 @@ function Radio({
 	);
 }
 
-type TranslationUi = Pick<TranslationControl, "status" | "gesture"> & {
+type TranslationUi = Pick<
+	TranslationControl,
+	"status" | "gesture" | "answer"
+> & {
 	display: Signal<Display>;
 };
 
@@ -101,11 +107,38 @@ function packText(state: PackState): string {
 			return "Перевод: нужен ключ Anthropic в настройках";
 		case "bad-key":
 			return "Перевод: ключ Anthropic не подошёл";
+		case "confirm":
+			return confirmText(state);
 	}
 }
 
 function TranslatorStatus({ translation }: { translation: TranslationUi }) {
 	const state = translation.status.value;
+	// Тот же вопрос, что на плашке поверх плеера: в меню он остаётся, пока не ответил.
+	if (state.kind === "confirm")
+		return (
+			<>
+				<div class="question" data-testid="translator-status">
+					{packText(state)}
+				</div>
+				<button
+					type="button"
+					role="menuitem"
+					data-testid="menu-confirm-yes"
+					onClick={() => translation.answer(true)}
+				>
+					<span>Да, через {state.by}</span>
+				</button>
+				<button
+					type="button"
+					role="menuitem"
+					data-testid="menu-confirm-no"
+					onClick={() => translation.answer(false)}
+				>
+					<span>Нет, бесплатно (Chrome)</span>
+				</button>
+			</>
+		);
 	if (state.kind === "needs-download")
 		return (
 			<button
@@ -191,6 +224,21 @@ function Menu({
 				</>
 			)}
 		</div>
+	);
+}
+
+// Вопрос о платном переводе поверх плеера: только пока включено и ответа нет.
+function Ask({
+	tab,
+	translation,
+}: {
+	tab: TabState;
+	translation: TranslationUi;
+}) {
+	const state = translation.status.value;
+	if (!tab.enabled.value || state.kind !== "confirm") return null;
+	return (
+		<ConfirmBar state={state} onAnswer={(yes) => translation.answer(yes)} />
 	);
 }
 
@@ -281,7 +329,10 @@ export function mountPowerMenu(
 		const where = at.value;
 		button.setAttribute("aria-expanded", String(!!where));
 		render(
-			where ? <Menu tab={tab} at={where} translation={translation} /> : null,
+			<>
+				{where && <Menu tab={tab} at={where} translation={translation} />}
+				{translation && <Ask tab={tab} translation={translation} />}
+			</>,
 			mountPoint,
 		);
 	});

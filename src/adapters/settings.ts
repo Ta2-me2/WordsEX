@@ -14,6 +14,12 @@ export type Provider = "chrome" | "anthropic";
 
 export const DEFAULT_PROVIDER: Provider = "chrome";
 
+/**
+ * Спрашивать перед платным переводом новой серии (F4 «Подтверждение», F12).
+ * `false` — «сразу»; нет значения — спрашивать.
+ */
+export const PAID_CONFIRM_KEY = "words-ex:paid-confirm";
+
 export const isProvider = (v: unknown): v is Provider =>
 	v === "chrome" || v === "anthropic";
 

@@ -768,3 +768,53 @@ test("Claude: ключ отвергнут (401) — в меню «ключ не 
 		expect(api.batch).toBe(1);
 	});
 });
+
+// Этап 8: вопрос о платном переводе в меню кнопки; переведённая серия не спрашивает.
+test("Claude, «спрашивать»: вопрос и в меню; «да» из меню — перевод; перезагрузка — без вопроса и 0 запросов", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page, logs } = await openFakeYoutube(context);
+		const ask = page.locator("#words-ex-menu").getByTestId("confirm");
+		await expect(ask).toBeVisible();
+		await page.locator("#words-ex-button").click();
+		await expect(
+			page.locator("#words-ex-menu").getByTestId("translator-status"),
+		).toHaveText(
+			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов, < $0,01",
+		);
+		expect(api).toEqual({ prepare: 0, batch: 0 });
+		await page
+			.locator('#words-ex-menu [data-testid="menu-confirm-yes"]')
+			.click();
+		await expect(ask).toHaveCount(0);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(await translatedLines(page)).toBe(0);
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		await expect(ask).toHaveCount(0);
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+	});
+});
+
+test("настройки: «спрашивать» включено по умолчанию и держится после сохранения", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await expect(panel.getByTestId("paid-confirm")).toBeChecked();
+		await panel.getByTestId("paid-confirm").uncheck();
+		await panel.getByTestId("save").click();
+		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await panel.reload();
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await expect(panel.getByTestId("paid-confirm")).not.toBeChecked();
+	});
+});

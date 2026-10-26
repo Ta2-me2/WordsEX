@@ -31,10 +31,24 @@ describe("chooseTranslator", () => {
 		});
 	});
 
-	it("Claude с ключом — облачный переводчик", () => {
+	it("Claude с ключом — облачный переводчик, по умолчанию спрашиваем о цене", () => {
 		expect(chooseTranslator("anthropic", "sk-ant-x", cloud)).toEqual({
 			kind: "cloud",
 			translator: claude,
+			confirm: true,
+		});
+		expect(chooseTranslator("anthropic", "sk-ant-x", cloud, "мусор")).toEqual({
+			kind: "cloud",
+			translator: claude,
+			confirm: true,
+		});
+	});
+
+	it("«сразу» — только явное false", () => {
+		expect(chooseTranslator("anthropic", "sk-ant-x", cloud, false)).toEqual({
+			kind: "cloud",
+			translator: claude,
+			confirm: false,
 		});
 	});
 });

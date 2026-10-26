@@ -590,3 +590,53 @@ test("Netflix: Claude переводит серию, ↑ показывает е
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
 });
+
+// Этап 8: платный перевод — только после «да» (F4 «Подтверждение»).
+test("Netflix: «спрашивать» — до ответа 0 запросов; «да» — Claude; автопереход спрашивает заново; «нет» — Chrome", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", "sk-ant-e2e-0000", {
+			ask: true,
+		});
+		const { page, logs } = await openFakeNetflix(context);
+		const ask = page.locator("#words-ex-menu").getByTestId("confirm");
+		await expect(ask).toContainText(
+			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов",
+		);
+		await page.waitForTimeout(500);
+		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(await translatedLines(page)).toBe(0);
+
+		await ask.getByTestId("confirm-yes").click();
+		await expect(ask).toHaveCount(0);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод netflix:1001:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		// Клик по плашке до плеера не дошёл.
+		expect((await state(page)).paused).toBe(false);
+
+		// Автопереход: новая серия ждёт ответа, запросов к API нет.
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
+		await expect(ask).toBeVisible();
+		await userSeek(page, 4500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Other episode.");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText(
+			"ответьте на вопрос Words EX о переводе",
+		);
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(await translatedLines(page)).toBe(0);
+
+		await ask.getByTestId("confirm-no").click();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод netflix:1002:en.human: из кэша 0, переведено 2");
+		expect(await translatedLines(page)).toBe(2);
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+	});
+});

@@ -9,6 +9,18 @@ export interface TranslatorInfo {
 	kind: "local" | "cloud";
 	/** Имя для меню; в ключ кэша не входит. */
 	label?: string;
+	/** Сколько пачек переводить одновременно (F14 «лимиты»); по умолчанию 1. */
+	parallel?: number;
+	/** Цена за 1M токенов (F14); есть только у платных. */
+	price?: Price;
+}
+
+/** Цена за 1M токенов: вход, выход, чтение и запись кэша промпта. */
+export interface Price {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
 }
 
 /** Идиома от LLM (F4): номера токенов `tokenize` и само выражение. Chrome Translator их не даёт. */
@@ -122,7 +134,7 @@ export const missingCues = (
 	record: TranslationRecord | null,
 ): Cue[] => cues.filter((cue) => !record?.byCue[cue.id]);
 
-// Пачка — 50 фраз (F4: 40–60). Порядок — по дорожке, приоритет очереди — этап 8.
+// Пачка — 50 фраз (F4: 40–60).
 export const BATCH_SIZE = 50;
 
 export function batchesOf<T>(items: readonly T[], size = BATCH_SIZE): T[][] {
@@ -130,6 +142,50 @@ export function batchesOf<T>(items: readonly T[], size = BATCH_SIZE): T[][] {
 	for (let i = 0; i < items.length; i += size)
 		batches.push(items.slice(i, i + size));
 	return batches;
+}
+
+/**
+ * Очередь пачек (F4 «Приоритет очереди»): пачка с моментом `atMs` (между пачками — следующая),
+ * потом вперёд, потом назад. Индексы в `spans`.
+ */
+export function queueOrder(
+	spans: readonly { startMs: number; endMs: number }[],
+	atMs: number,
+): number[] {
+	let from = spans.findIndex((span) => span.endMs >= atMs);
+	if (from < 0) from = spans.length;
+	const order: number[] = [];
+	for (let i = from; i < spans.length; i++) order.push(i);
+	for (let i = from - 1; i >= 0; i--) order.push(i);
+	return order;
+}
+
+// Токенов на реплику — по живому прогону 7b: 374 реплики, 17 тыс. на входе (с подготовкой,
+// блок подготовки из кэша) и 20 тыс. на выходе (с размышлением), ≈ $0,012.
+const TOKENS_PER_CUE = { input: 46, output: 54 };
+
+export interface CostEstimate {
+	tokens: number;
+	usd: number;
+}
+
+/** Оценка цены перевода дорожки (F4 «Подтверждение»): по числу реплик. */
+export function estimateCost(
+	cueCount: number,
+	price: Price | undefined,
+): CostEstimate {
+	const input = cueCount * TOKENS_PER_CUE.input;
+	const output = cueCount * TOKENS_PER_CUE.output;
+	const usd = price ? (input * price.input + output * price.output) / 1e6 : 0;
+	return { tokens: input + output, usd };
+}
+
+/** «≈ 37 тыс. токенов, ≈ $0,01» — для вопроса о платном переводе. */
+export function costText({ tokens, usd }: CostEstimate): string {
+	const thousands = Math.max(1, Math.round(tokens / 1000));
+	const money =
+		usd < 0.005 ? "< $0,01" : `≈ $${usd.toFixed(2).replace(".", ",")}`;
+	return `≈ ${thousands} тыс. токенов, ${money}`;
 }
 
 /** Перевод в «всегда» (F2): открыт, размыт до наведения или ↑, скрыт до ↑. */
@@ -143,7 +199,8 @@ export type PackKind =
 	| "downloading"
 	| "ready"
 	| "needs-key"
-	| "bad-key";
+	| "bad-key"
+	| "confirm";
 
 export interface TranslationView {
 	text: string;
@@ -182,6 +239,8 @@ function noteFor(pack: PackKind): string {
 			return "нужен ключ Anthropic в настройках Words EX";
 		case "bad-key":
 			return "ключ Anthropic не подошёл — проверьте его в настройках Words EX";
+		case "confirm":
+			return "ответьте на вопрос Words EX о переводе";
 		default:
 			return "перевод готовится…";
 	}

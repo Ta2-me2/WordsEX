@@ -4,11 +4,14 @@ import { CHROME_INFO } from "../../src/adapters/translators/chrome";
 import type { Cue } from "../../src/core/cues";
 import {
 	batchesOf,
+	costText,
 	type Display,
+	estimateCost,
 	headOf,
 	missingCues,
 	neighborsOf,
 	type PackKind,
+	queueOrder,
 	type TranslationRecord,
 	type TranslationView,
 	translationKey,
@@ -118,6 +121,57 @@ describe("batchesOf", () => {
 
 	it("пусто — нет пачек", () => {
 		expect(batchesOf([])).toEqual([]);
+	});
+});
+
+describe("queueOrder", () => {
+	// 6 пачек по 10 с: [0, 9900], [10000, 19900], …
+	const spans = Array.from({ length: 6 }, (_, i) => ({
+		startMs: i * 10_000,
+		endMs: i * 10_000 + 9900,
+	}));
+
+	it("с пачки текущего момента вперёд, потом назад", () => {
+		expect(queueOrder(spans, 25_000)).toEqual([2, 3, 4, 5, 1, 0]);
+	});
+
+	it("в начале — по порядку", () => {
+		expect(queueOrder(spans, 0)).toEqual([0, 1, 2, 3, 4, 5]);
+	});
+
+	it("после конца — с последней назад", () => {
+		expect(queueOrder(spans, 90_000)).toEqual([5, 4, 3, 2, 1, 0]);
+	});
+
+	it("между пачками — со следующей", () => {
+		expect(queueOrder(spans, 29_950)[0]).toBe(3);
+	});
+
+	it("пусто — пусто", () => {
+		expect(queueOrder([], 5000)).toEqual([]);
+	});
+});
+
+describe("оценка цены", () => {
+	it("374 реплики Claude — около $0,012, как на живом прогоне 7b", () => {
+		const { tokens, usd } = estimateCost(374, CLAUDE_INFO.price);
+		expect(tokens).toBeGreaterThan(30_000);
+		expect(tokens).toBeLessThan(45_000);
+		expect(usd).toBeGreaterThan(0.012 * 0.7);
+		expect(usd).toBeLessThan(0.012 * 1.3);
+	});
+
+	it("без цены (Chrome) — бесплатно", () => {
+		expect(estimateCost(374, CHROME_INFO.price).usd).toBe(0);
+	});
+
+	it("текст вопроса: тысячи токенов и доллары с запятой", () => {
+		expect(costText({ tokens: 37_400, usd: 0.0234 })).toBe(
+			"≈ 37 тыс. токенов, ≈ $0,02",
+		);
+		expect(costText({ tokens: 300, usd: 0.0001 })).toBe(
+			"≈ 1 тыс. токенов, < $0,01",
+		);
 	});
 });
 
@@ -249,6 +303,15 @@ describe("translationView", () => {
 				text: "ключ Anthropic не подошёл — проверьте его в настройках Words EX",
 				look: "note",
 			},
+		],
+		[
+			"ждёт ответа о платном переводе",
+			"hear",
+			"blur",
+			true,
+			undefined,
+			"confirm",
+			{ text: "ответьте на вопрос Words EX о переводе", look: "note" },
 		],
 		[
 			"Claude без ключа, без ↑",

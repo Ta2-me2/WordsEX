@@ -560,3 +560,378 @@ describe("createTranslation: переводчик из настроек", () => 
 		expect(flaky.calls).toHaveLength(2);
 	});
 });
+
+// Очередь (F4 «Приоритет очереди»): 300 фраз по 1 с — 6 пачек по 50 с.
+describe("translateTrack: очередь и параллельность", () => {
+	const firstIds = (calls: string[][]) => calls.map((c) => Number(c[0]) / 50);
+
+	it("с пачки текущего момента вперёд, потом назад", async () => {
+		const { translator, calls } = fakeTranslator();
+		const { store } = memoryStore();
+		await translateTrack({
+			translator,
+			store,
+			trackKey: TRACK,
+			cues: cuesOf(300),
+			signal: new AbortController().signal,
+			onCues: () => {},
+			position: () => 120_000,
+		});
+		expect(firstIds(calls)).toEqual([2, 3, 4, 5, 1, 0]);
+	});
+
+	it("перемотка перестраивает очередь: следующей идёт пачка нового места", async () => {
+		let at = 0;
+		const calls: string[][] = [];
+		const translator: Translator = {
+			info: INFO,
+			translateBatch: async (cues) => {
+				calls.push(cues.map((c) => c.id));
+				// Пока переводится первая пачка, пользователь перематывает в середину.
+				if (calls.length === 1) at = 160_000;
+				return cues.map((c) => ({ id: c.id, ru: "ru" }));
+			},
+		};
+		const { store } = memoryStore();
+		const result = await translateTrack({
+			translator,
+			store,
+			trackKey: TRACK,
+			cues: cuesOf(300),
+			signal: new AbortController().signal,
+			onCues: () => {},
+			position: () => at,
+		});
+		expect(firstIds(calls)).toEqual([0, 3, 4, 5, 2, 1]);
+		expect(result.translated).toBe(300);
+	});
+
+	it("границы пачек — по всей дорожке: при докачке уходят только недостающие фразы", async () => {
+		const { store } = memoryStore();
+		await store.putTranslated(
+			{
+				key: KEY,
+				trackKey: TRACK,
+				provider: "fake",
+				model: "m",
+				promptVersion: 1,
+			},
+			Object.fromEntries(
+				Array.from({ length: 10 }, (_, i) => [
+					String(i),
+					{ ru: "старое", idioms: [] },
+				]),
+			),
+			{ range: ["0", "9"], status: "done" },
+		);
+		const { translator, calls } = fakeTranslator();
+		await run(translator, store, cuesOf(120)).done;
+		expect(calls.map((c) => [c[0], c.at(-1)])).toEqual([
+			["10", "49"],
+			["50", "99"],
+			["100", "119"],
+		]);
+	});
+
+	it("parallel: 3 — в полёте не больше трёх пачек, переведено всё", async () => {
+		let inFlight = 0;
+		let most = 0;
+		const translator: Translator = {
+			info: { ...INFO, parallel: 3 },
+			translateBatch: async (cues) => {
+				most = Math.max(most, ++inFlight);
+				await new Promise((r) => setTimeout(r, 1));
+				inFlight--;
+				return cues.map((c) => ({ id: c.id, ru: "ru" }));
+			},
+		};
+		const { store, rows } = memoryStore();
+		expect(await run(translator, store, cuesOf(300)).done).toEqual({
+			cached: 0,
+			translated: 300,
+			failed: 0,
+		});
+		expect(most).toBe(3);
+		expect(rows.get(KEY)?.batches).toHaveLength(6);
+	});
+
+	it("отмена при параллельных пачках гасит все и новых не берёт", async () => {
+		const abort = new AbortController();
+		const signals: AbortSignal[] = [];
+		const translator: Translator = {
+			info: { ...INFO, parallel: 3 },
+			translateBatch: (_cues, signal) => {
+				if (signal) signals.push(signal);
+				return new Promise((_, reject) =>
+					signal?.addEventListener("abort", () => reject(signal.reason)),
+				);
+			},
+		};
+		const { done } = run(
+			translator,
+			memoryStore().store,
+			cuesOf(300),
+			abort.signal,
+		);
+		await flush();
+		expect(signals).toHaveLength(3);
+		abort.abort();
+		expect(await done).toEqual({ cached: 0, translated: 0, failed: 0 });
+		expect(signals).toHaveLength(3);
+		expect(signals.every((s) => s.aborted)).toBe(true);
+	});
+});
+
+// Подтверждение платного перевода (F4, решение 26.10.2026): до ответа не переводит никто,
+// «да» — Claude, «нет» — Chrome.
+describe("createTranslation: подтверждение платного перевода", () => {
+	const CLOUD_KEY = `${TRACK}:cloud:c:1`;
+	const asking = (cloud: Translator) =>
+		signal<TranslatorChoice>({
+			kind: "cloud",
+			translator: cloud,
+			confirm: true,
+		});
+
+	it("«спрашивать», кэша нет — вопрос с оценкой, 0 запросов к Claude и Chrome", async () => {
+		const p = fakePack("available");
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(120) });
+		await flush();
+		expect(t.status.value).toMatchObject({
+			kind: "confirm",
+			by: "Claude",
+			cost: { tokens: 120 * 100 },
+		});
+		expect(cloud.calls).toHaveLength(0);
+		expect(p.calls).toHaveLength(0);
+		expect(t.translations.value.size).toBe(0);
+	});
+
+	it("оценка в долларах — по цене провайдера", async () => {
+		const cloud = cloudTranslator();
+		const priced: Translator = {
+			...cloud.translator,
+			info: {
+				...cloud.translator.info,
+				price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+			},
+		};
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+			choice: asking(priced),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(374) });
+		await flush();
+		const state = t.status.value;
+		expect(state.kind === "confirm" && state.cost.usd).toBeCloseTo(0.0118, 3);
+	});
+
+	it("«да» — переводит Claude, Chrome не зовём", async () => {
+		const p = fakePack("available");
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(true);
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(cloud.calls).toHaveLength(1);
+		expect(p.calls).toHaveLength(0);
+		expect(t.translations.value.get("0")?.ru).toBe("claude line 0");
+	});
+
+	it("«нет» — переводит Chrome, Claude не зовём", async () => {
+		const p = fakePack("available");
+		const cloud = cloudTranslator();
+		const { store, rows } = memoryStore();
+		const t = createTranslation({
+			pack: p.pack,
+			store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(false);
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(p.calls).toHaveLength(1);
+		expect(cloud.calls).toHaveLength(0);
+		expect([...rows.keys()]).toEqual([KEY]);
+	});
+
+	it("«нет» без пакета — клик качает пакет, потом переводит Chrome", async () => {
+		const p = fakePack("downloadable");
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(false);
+		expect(p.pack.install).toHaveBeenCalledTimes(1);
+		p.finish();
+		await flush();
+		expect(p.calls).toHaveLength(1);
+		expect(cloud.calls).toHaveLength(0);
+	});
+
+	it("пока вопрос открыт, жест пакет не качает", async () => {
+		const p = fakePack("downloadable");
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: asking(cloudTranslator().translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.gesture();
+		expect(p.pack.install).not.toHaveBeenCalled();
+	});
+
+	it("Claude уже переводил дорожку — без вопроса докачивает недостающее", async () => {
+		const { store } = memoryStore();
+		await store.putTranslated(
+			{
+				key: CLOUD_KEY,
+				trackKey: TRACK,
+				provider: "cloud",
+				model: "c",
+				promptVersion: 1,
+			},
+			{ "0": { ru: "claude старое", idioms: [] } },
+			{ range: ["0", "0"], status: "done" },
+		);
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(cloud.calls).toEqual([["1", "2"]]);
+	});
+
+	it("«сразу» (confirm: false) — без вопроса", async () => {
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({
+				kind: "cloud",
+				translator: cloud.translator,
+				confirm: false,
+			}),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(cloud.calls).toHaveLength(1);
+	});
+
+	it("следующая серия спрашивает заново и до ответа ничего не шлёт", async () => {
+		const p = fakePack("available");
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(true);
+		await flush();
+		expect(cloud.calls).toHaveLength(1);
+
+		t.setTrack(null);
+		t.setTrack({ trackKey: "netflix:1002:en.human", cues: cuesOf(2) });
+		await flush();
+		expect(t.status.value.kind).toBe("confirm");
+		expect(cloud.calls).toHaveLength(1);
+		expect(p.calls).toHaveLength(0);
+	});
+
+	it("«нет» не протекает на следующую серию", async () => {
+		const p = fakePack("available");
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: asking(cloudTranslator().translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(false);
+		await flush();
+		expect(p.calls).toHaveLength(1);
+		t.setTrack({ trackKey: "netflix:1002:en.human", cues: cuesOf(2) });
+		await flush();
+		expect(t.status.value.kind).toBe("confirm");
+		expect(p.calls).toHaveLength(1);
+	});
+
+	it("выключили и включили на той же серии — ответ помнится", async () => {
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+			choice: asking(cloud.translator),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(false);
+		t.setTrack(null);
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(cloud.calls).toHaveLength(0);
+	});
+
+	it("ответ без вопроса ничего не меняет", async () => {
+		const p = fakePack("available");
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({ kind: "pack" }),
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.answer(true);
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(p.calls).toHaveLength(1);
+	});
+
+	it("галочку сняли, пока вопрос открыт, — Claude переводит сразу", async () => {
+		const cloud = cloudTranslator();
+		const choice = asking(cloud.translator);
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+			choice,
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value.kind).toBe("confirm");
+		choice.value = {
+			kind: "cloud",
+			translator: cloud.translator,
+			confirm: false,
+		};
+		await flush();
+		expect(cloud.calls).toHaveLength(1);
+	});
+});

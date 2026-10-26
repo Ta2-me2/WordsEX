@@ -116,18 +116,23 @@ export const translatedLines = (page: Page) =>
 		Number(document.documentElement.dataset.wordsExTranslated ?? 0),
 	);
 
-/** Настройки в боковой панели (F12): провайдер и, если задан, ключ. */
+/**
+ * Настройки в боковой панели (F12): провайдер и, если задан, ключ. Вопрос перед платным
+ * переводом (этап 8) по умолчанию снимаем: тестам Claude он не нужен; `ask` — оставить.
+ */
 export async function chooseProvider(
 	context: BrowserContext,
 	id: string,
 	provider: "chrome" | "anthropic",
 	key?: string,
+	{ ask = false } = {},
 ) {
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 	await panel.getByRole("tab", { name: "Настройки" }).click();
 	await panel.getByTestId(`provider-${provider}`).check();
 	if (key) await panel.getByTestId("anthropic-key").fill(key);
+	await panel.getByTestId("paid-confirm").setChecked(ask);
 	await panel.getByTestId("save").click();
 	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
 	await panel.close();

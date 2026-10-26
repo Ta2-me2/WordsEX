@@ -50,6 +50,7 @@ export default defineContentScript({
 			pack: createTranslatorPack(),
 			store: db,
 			choice: loadTranslatorChoice(),
+			position: () => player.currentMs(),
 		});
 		const display = loadDisplay(extensionSettings());
 		const overlay = mountOverlay(container, {

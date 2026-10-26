@@ -4,6 +4,7 @@ import {
 	DEFAULT_PROVIDER,
 	extensionSettings,
 	isProvider,
+	PAID_CONFIRM_KEY,
 	PROVIDER_KEY,
 	type Provider,
 } from "../../adapters/settings";
@@ -24,27 +25,35 @@ const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
 /** Хвост ключа: видно, какой сохранён, а сам ключ на экран не попадает. */
 const tail = (key: string) => `…${key.slice(-4)}`;
 
-/** «Настройки» (F12): пока только провайдер и ключ, остальное — этап 27. */
+/** «Настройки» (F12): провайдер, ключ и вопрос перед платным переводом; остальное — этап 27. */
 export function Settings() {
 	const store = extensionSettings();
 	const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
 	const [saved, setSaved] = useState<string>("");
 	const [key, setKey] = useState("");
+	const [confirm, setConfirm] = useState(true);
+	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
+	const [loaded, setLoaded] = useState(false);
 	const [note, setNote] = useState("");
 
 	useEffect(() => {
-		void Promise.all([store.get(PROVIDER_KEY), store.get(ANTHROPIC_KEY)]).then(
-			([p, k]) => {
-				if (isProvider(p)) setProvider(p);
-				if (typeof k === "string") setSaved(k);
-			},
-		);
+		void Promise.all([
+			store.get(PROVIDER_KEY),
+			store.get(ANTHROPIC_KEY),
+			store.get(PAID_CONFIRM_KEY),
+		]).then(([p, k, c]) => {
+			if (isProvider(p)) setProvider(p);
+			if (typeof k === "string") setSaved(k);
+			setConfirm(c !== false);
+			setLoaded(true);
+		});
 	}, []);
 
 	const save = async (event: Event) => {
 		event.preventDefault();
 		const nextKey = key.trim() || saved;
 		await store.set(PROVIDER_KEY, provider);
+		await store.set(PAID_CONFIRM_KEY, confirm);
 		if (key.trim()) await store.set(ANTHROPIC_KEY, nextKey);
 		setSaved(nextKey);
 		setKey("");
@@ -57,7 +66,7 @@ export function Settings() {
 
 	return (
 		<form onSubmit={save} data-testid="settings">
-			<fieldset>
+			<fieldset disabled={!loaded}>
 				<legend>Перевод</legend>
 				{PROVIDERS.map((p) => (
 					<label key={p.id} class="option">
@@ -91,7 +100,23 @@ export function Settings() {
 					Хранится только в этом браузере и уходит только в Anthropic.
 				</small>
 			</label>
-			<button type="submit" data-testid="save">
+			<label class="option">
+				<input
+					type="checkbox"
+					data-testid="paid-confirm"
+					disabled={!loaded}
+					checked={confirm}
+					onChange={(e) => setConfirm(e.currentTarget.checked)}
+				/>
+				<span>
+					Спрашивать перед платным переводом
+					<small>
+						На новой серии Words EX покажет цену и спросит: Claude или бесплатно
+						через Chrome. Без галочки Claude переводит сразу.
+					</small>
+				</span>
+			</label>
+			<button type="submit" data-testid="save" disabled={!loaded}>
 				Сохранить
 			</button>
 			{note && (

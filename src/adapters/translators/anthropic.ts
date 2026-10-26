@@ -21,6 +21,10 @@ export const CLAUDE_INFO: TranslatorInfo = {
 	promptVersion: 3,
 	kind: "cloud",
 	label: "Claude Haiku 5.5",
+	// Три пачки сразу: 45-минутная серия (~14 пачек) успевает за 2 мин (§8).
+	parallel: 3,
+	// Haiku 5.5 за 1M токенов (промпт до 100K): вход, выход, чтение и запись кэша на 5 мин.
+	price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
 
 const MAX_TOKENS = 16000;
