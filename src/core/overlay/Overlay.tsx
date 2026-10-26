@@ -51,9 +51,10 @@ export function Overlay({
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>
 					{view.text}
+					{/* Запасной перевод — маленький значок, кто и почему — в подсказке. */}
 					{view.source && (
-						<span class="src" data-testid="fallback">
-							{view.source}
+						<span class="src" data-testid="fallback" title={view.source}>
+							•
 						</span>
 					)}
 				</div>

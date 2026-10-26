@@ -23,8 +23,8 @@ const STYLE = `
 .ru[data-look="blur"] { filter: blur(6px); }
 .ru[data-look="blur"]:hover { filter: none; }
 .ru[data-look="note"] { font-style: italic; color: #ccc; }
-/* Подпись запасного перевода: мелко и серо, размывается вместе с переводом. */
-.src { margin-left: 0.6em; font-size: 0.7em; color: #9a9a9a; white-space: nowrap; }`;
+/* Значок запасного перевода: маленький и серый, размывается вместе с переводом. */
+.src { margin-left: 0.35em; font-size: 0.7em; color: #8a8a8a; cursor: help; }`;
 
 export interface OverlayOptions {
 	/** CSS, прячущий родные субтитры сайта, пока расширение включено. */

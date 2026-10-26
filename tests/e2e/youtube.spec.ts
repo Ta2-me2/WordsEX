@@ -980,7 +980,10 @@ test("Claude: сеть пропала посреди перевода — сер
 		for (const k of sent.flat()) expect(byCue[k]?.ru).toMatch(/^claude: /);
 
 		await revealAt(page, Number(spare[0]));
-		await expect(page.getByTestId("fallback")).toHaveText("Chrome · нет сети");
+		await expect(page.getByTestId("fallback")).toHaveAttribute(
+			"title",
+			"Chrome · нет сети",
+		);
 		await expect(ruText(page)).toContainText("ru: ");
 
 		const panel = await openEpisodePanel(context, id, "youtube:e2e");
@@ -999,6 +1002,9 @@ test("Claude: сеть пропала посреди перевода — сер
 				`перевод youtube:e2e:en.human: из кэша 5, переведено ${spare.length}`,
 			);
 		expect(sent.flat().sort()).toEqual([...spare].sort());
+		expect(logs.join("\n")).toContain(
+			`запасных строк ${spare.length} — переводим заново`,
+		);
 		const again = await claudeCues(context);
 		expect(Object.values(again).filter((t) => t.fallback)).toEqual([]);
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
@@ -1037,7 +1043,10 @@ test("Claude: 429 всегда — после повторов Chrome с под�
 		expect(api.batch).toBe(4);
 		await revealAt(page, 1);
 		await expect(ruText(page)).toContainText("ru: Second line.");
-		await expect(page.getByTestId("fallback")).toHaveText("Chrome · лимит");
+		await expect(page.getByTestId("fallback")).toHaveAttribute(
+			"title",
+			"Chrome · лимит",
+		);
 	});
 });
 
@@ -1057,7 +1066,8 @@ test("Claude: отказ модели — Chrome с подписью «отка�
 			fallback: "refusal",
 		});
 		await revealAt(page, 1);
-		await expect(page.getByTestId("fallback")).toHaveText(
+		await expect(page.getByTestId("fallback")).toHaveAttribute(
+			"title",
 			"Chrome · отказ модели",
 		);
 
@@ -1079,7 +1089,8 @@ test("«всегда», размыт: подпись запасного пере
 		await setPower(page, true, "always");
 		await setTime(page, 4500);
 		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
-		await expect(ruText(page).getByTestId("fallback")).toHaveText(
+		await expect(ruText(page).getByTestId("fallback")).toHaveAttribute(
+			"title",
 			"Chrome · отказ модели",
 		);
 	});

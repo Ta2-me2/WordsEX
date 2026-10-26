@@ -15,6 +15,7 @@ import {
 	estimateCost,
 	type FallbackReason,
 	headOf,
+	isRetryable,
 	missingCues,
 	neighborsOf,
 	type PackKind,
@@ -96,6 +97,13 @@ export async function translateTrack(deps: {
 	}
 	// Пачки режутся по всей дорожке: при докачке границы те же, уходят только недостающие фразы.
 	const missing = new Set(missingCues(cues, record).map((cue) => cue.id));
+	const retrying = record
+		? cues.filter((cue) => isRetryable(record?.byCue[cue.id])).length
+		: 0;
+	if (retrying)
+		console.info(
+			`[Words EX] перевод ${deps.trackKey}: запасных строк ${retrying} — переводим заново`,
+		);
 	const pending = batchesOf(cues, deps.batchSize).flatMap((all) => {
 		const first = all[0];
 		const last = all.at(-1);

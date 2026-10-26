@@ -1276,6 +1276,9 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 		});
 		expect(cloud.calls).toEqual([["1", "2"]]);
 		expect(chrome.calls).toHaveLength(0);
+		expect(console.info).toHaveBeenCalledWith(
+			`[Words EX] перевод ${TRACK}: запасных строк 2 — переводим заново`,
+		);
 		// Сначала на экране запасной из кэша, потом — перевод облака.
 		expect(seen[0]?.["1"]?.fallback).toBe("limit");
 		expect(seen[1]?.["1"]).toEqual({ ru: "claude line 1", idioms: [] });

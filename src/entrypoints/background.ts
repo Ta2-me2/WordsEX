@@ -55,6 +55,9 @@ function recordUsage(usage: Anthropic.Usage, meta: UsageMeta) {
 		);
 }
 
+// Подготовка и пачка у Haiku 5.5 отвечают за секунды — десятки секунд.
+const REQUEST_TIMEOUT_MS = 90_000;
+
 // Переводчик на текущий ключ: ключ читаем на каждый запрос, клиент держим, пока ключ тот же.
 let claude: { key: string; translator: Translator } | null = null;
 
@@ -70,6 +73,9 @@ async function claudeTranslator(): Promise<Translator | null> {
 					apiKey: key,
 					dangerouslyAllowBrowser: true,
 					maxRetries: 0,
+					// Запрос, повисший на соединении после смены сети, — сбой сети через 90 с,
+					// а не через 10 мин по умолчанию: его повторит ядро.
+					timeout: REQUEST_TIMEOUT_MS,
 				}),
 				recordUsage,
 			),
