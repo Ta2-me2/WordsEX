@@ -95,7 +95,9 @@ export function startSession(deps: {
 		);
 	});
 
-	listenKeys((key) => run(onKey(state, key, player.currentMs(), cues)));
+	listenKeys((key) =>
+		run(onKey(state, key, player.currentMs(), cues, player.paused())),
+	);
 	player.onExternal(() => run(onExternal(state)));
 	player.onFrame((mediaMs) => {
 		const step = onFrame(state, mediaMs, cues);

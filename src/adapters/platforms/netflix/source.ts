@@ -8,7 +8,7 @@ export function createNetflixSource(store: VideoStore): SubtitleSource {
 	return createCachedSource<{ ttml: string }>({
 		platform: "netflix",
 		store,
-		parse: (msg) => parseTtml(msg.ttml).cues,
+		parse: (msg) => ({ cues: parseTtml(msg.ttml).cues }),
 		onMessage,
 		post,
 	});

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseJson3 } from "../../src/adapters/platforms/youtube/json3";
+import {
+	parseAsrJson3,
+	parseJson3,
+} from "../../src/adapters/platforms/youtube/json3";
+import asrEdge from "../fixtures/json3-asr-edge.json";
 import edge from "../fixtures/json3-edge.json";
 
 describe("parseJson3", () => {
@@ -25,5 +29,39 @@ describe("parseJson3", () => {
 	it("не падает на мусоре", () => {
 		expect(parseJson3(null)).toEqual([]);
 		expect(parseJson3({})).toEqual([]);
+	});
+});
+
+describe("parseAsrJson3", () => {
+	const words = parseAsrJson3(asrEdge);
+
+	it("слово — сегмент с началом tStartMs + tOffsetMs; пометки, `+` и aAppend выпадают", () => {
+		expect(words.map((w) => [w.text, w.startMs])).toEqual([
+			["We", 1500],
+			["met", 1800],
+			["at", 2100],
+			["9", 2300],
+			["a.", 2500],
+			["m.", 2500],
+			["Gonna", 3000],
+			["be", 3400],
+			["Hi", 6000],
+			['"there"', 6300],
+		]);
+	});
+
+	it("конец — начало следующего слова с другим временем, но не дальше 1 с", () => {
+		expect(words.map((w) => w.endMs)).toEqual([
+			1800, 2100, 2300, 2500, 3000, 3000, 3400, 4400, 6300, 7300,
+		]);
+	});
+
+	it("`>>` и isSpeakerChange — смена говорящего у следующего слова", () => {
+		expect(words.filter((w) => w.turn).map((w) => w.text)).toEqual(["Hi"]);
+	});
+
+	it("не падает на мусоре", () => {
+		expect(parseAsrJson3(null)).toEqual([]);
+		expect(parseAsrJson3({ events: [{ segs: [{}] }] })).toEqual([]);
 	});
 });

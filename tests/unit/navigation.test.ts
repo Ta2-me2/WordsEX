@@ -558,3 +558,47 @@ describe("onMode, onPower, onReset", () => {
 		expect(onReset(OFF)).toEqual({ state: OFF, effects: [] });
 	});
 });
+
+describe("правый Shift: пауза и продолжение в обоих режимах (п. 104)", () => {
+	const types = (step: { effects: { type: string }[] }) =>
+		step.effects.map((e) => e.type);
+
+	it("«на слух», видео играет — пауза; стоит — дальше", () => {
+		expect(types(onKey(IDLE, "ShiftRight", 2000, cues, false))).toEqual([
+			"pause",
+		]);
+		const step = onKey(IDLE, "ShiftRight", 2000, cues, true);
+		expect(step.state).toEqual(IDLE);
+		expect(types(step)).toEqual(["play"]);
+	});
+
+	it("подсмотр на паузе — дальше со скрытой фразой, как Пробел", () => {
+		const step = onKey(peek(1, false), "ShiftRight", 6000, cues, true);
+		expect(step.state).toEqual(IDLE);
+		expect(types(step)).toEqual(["hide", "play"]);
+	});
+
+	it("подсмотр, фраза звучит — пауза сразу, фраза видна, своя пауза в конце отменена", () => {
+		const step = onKey(peek(1), "ShiftRight", 5000, cues, false);
+		expect(step.state).toEqual({ ...peek(1), awaitingPause: false });
+		expect(types(step)).toEqual(["pause"]);
+	});
+
+	it("«всегда»: играет — пауза, стоит — дальше; показ не меняется", () => {
+		const playing = onKey(follow(1), "ShiftRight", 5000, cues, false);
+		expect(playing.state).toEqual(follow(1));
+		expect(types(playing)).toEqual(["pause"]);
+		expect(types(onKey(follow(1), "ShiftRight", 5000, cues, true))).toEqual([
+			"play",
+		]);
+	});
+
+	it("работает и без субтитров; выключено — уходит сайту", () => {
+		expect(types(onKey(IDLE, "ShiftRight", 2000, [], false))).toEqual([
+			"pause",
+		]);
+		expect(types(onKey(OFF, "ShiftRight", 2000, cues, false))).toEqual([
+			"passThrough",
+		]);
+	});
+});

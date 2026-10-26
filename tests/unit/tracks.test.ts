@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	json3Url,
-	pickHumanEnglish,
+	pickEnglish,
 } from "../../src/adapters/platforms/youtube/tracks";
 
 const t = (languageCode: string, kind?: string) => ({
@@ -10,29 +10,34 @@ const t = (languageCode: string, kind?: string) => ({
 	kind,
 });
 
-describe("pickHumanEnglish", () => {
+describe("pickEnglish", () => {
 	it("берёт английскую дорожку от людей", () => {
 		const human = t("en");
-		expect(pickHumanEnglish([t("ru"), human])).toBe(human);
+		expect(pickEnglish([t("ru"), human])).toBe(human);
 	});
 
 	it("принимает en-GB", () => {
 		const gb = t("en-GB");
-		expect(pickHumanEnglish([gb])).toBe(gb);
+		expect(pickEnglish([gb])).toBe(gb);
 	});
 
-	it("автосубтитры не берёт", () => {
-		expect(pickHumanEnglish([t("en", "asr")])).toBeNull();
+	it("нет дорожки от людей — берёт автосубтитры", () => {
+		const asr = t("en", "asr");
+		expect(pickEnglish([t("ru"), asr])).toBe(asr);
+	});
+
+	it("автосубтитры не на английском не берёт", () => {
+		expect(pickEnglish([t("de", "asr")])).toBeNull();
 	});
 
 	it("предпочитает людей, даже если ASR идёт первой", () => {
 		const human = t("en");
-		expect(pickHumanEnglish([t("en", "asr"), human])).toBe(human);
+		expect(pickEnglish([t("en", "asr"), human])).toBe(human);
 	});
 
 	it("нет английского или нет списка → null", () => {
-		expect(pickHumanEnglish([t("de")])).toBeNull();
-		expect(pickHumanEnglish(undefined)).toBeNull();
+		expect(pickEnglish([t("de")])).toBeNull();
+		expect(pickEnglish(undefined)).toBeNull();
 	});
 });
 

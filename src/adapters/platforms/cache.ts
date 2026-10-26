@@ -1,3 +1,4 @@
+import type { AsrWord } from "../../core/asr";
 import type { Cue } from "../../core/cues";
 import type { SubtitleSource, Track, VideoStore } from "../../core/ports";
 import {
@@ -9,6 +10,12 @@ import {
 } from "../../core/video";
 import { BRIDGE, type CommonMessage, type TrackMessage } from "./bridge";
 
+/** Разобранная дорожка: фразы и, у автосубтитров, поток слов. */
+interface Parsed {
+	cues: Cue[];
+	words?: AsrWord[];
+}
+
 /**
  * Источник субтитров поверх моста MAIN и хранилища (SPEC §5). Общий для платформ:
  * `video` — запись в `videos`, `want` — ответ из кэша, `track` — разбор и запись в `tracks`.
@@ -16,7 +23,8 @@ import { BRIDGE, type CommonMessage, type TrackMessage } from "./bridge";
 export function createCachedSource<Body>(deps: {
 	platform: Platform;
 	store: VideoStore;
-	parse: (msg: TrackMessage<Body>) => Cue[];
+	/** Разбор скачанной дорожки; `words` — поток слов автосубтитров. */
+	parse: (msg: TrackMessage<Body>) => Parsed;
 	onMessage: (
 		cb: (msg: CommonMessage | TrackMessage<Body> | { type: string }) => void,
 	) => void;
@@ -29,10 +37,19 @@ export function createCachedSource<Body>(deps: {
 	// Видео, для которого ждём дорожку: ответ кэша по старому видео после смены не нужен.
 	let current: string | null = null;
 
-	const deliver = (videoId: string, trackId: string, cues: Cue[]) => {
+	const deliver = (
+		videoId: string,
+		trackId: string,
+		{ cues, words }: Parsed,
+	) => {
 		const vKey = videoKey(platform, videoId);
 		const track = cues.length
-			? { videoKey: vKey, trackKey: trackKey(vKey, trackId), cues }
+			? {
+					videoKey: vKey,
+					trackKey: trackKey(vKey, trackId),
+					cues,
+					...(words && { words }),
+				}
 			: null;
 		for (const cb of trackCbs) cb(track, videoId);
 	};
@@ -44,13 +61,13 @@ export function createCachedSource<Body>(deps: {
 	) => {
 		current = videoId;
 		const key = trackKey(videoKey(platform, videoId), trackId);
-		let hit: Cue[] | null = null;
+		let hit: Parsed | null = null;
 		try {
-			const cues = (await store.getTrack(key))?.cues ?? null;
+			const record = await store.getTrack(key);
 			// Чужая дорожка в кэше (субтитры трейлера, п. 49) — промах: MAIN скачает и перезапишет.
-			const end = cues?.at(-1)?.endMs ?? 0;
-			hit = cues && coversVideo(end, durationMs) ? cues : null;
-			if (import.meta.env.DEV && cues && !hit)
+			const end = record?.cues.at(-1)?.endMs ?? 0;
+			hit = record && coversVideo(end, durationMs) ? record : null;
+			if (import.meta.env.DEV && record && !hit)
 				console.info(
 					`[Words EX] кэш не покрывает видео, качаем заново: ${key}`,
 				);
@@ -64,16 +81,19 @@ export function createCachedSource<Body>(deps: {
 			type: "have",
 			videoId,
 			trackId,
-			hit: !!hit?.length,
+			hit: !!hit?.cues.length,
 		});
-		if (hit?.length) {
+		if (hit?.cues.length) {
 			if (import.meta.env.DEV)
 				console.info(`[Words EX] субтитры из кэша: ${key}`);
-			deliver(videoId, trackId, hit);
+			deliver(videoId, trackId, {
+				cues: hit.cues,
+				...(hit.words && { words: hit.words }),
+			});
 		}
 	};
 
-	const save = (msg: TrackMessage<Body>, cues: Cue[]) => {
+	const save = (msg: TrackMessage<Body>, { cues, words }: Parsed) => {
 		const parsed = parseTrackId(msg.trackId);
 		if (!parsed || !cues.length) return;
 		const vKey = videoKey(platform, msg.videoId);
@@ -84,6 +104,7 @@ export function createCachedSource<Body>(deps: {
 				trackId: msg.trackId,
 				...parsed,
 				cues,
+				...(words && { words }),
 				fetchedAt: now(),
 			})
 			.catch((error: unknown) =>
@@ -107,9 +128,9 @@ export function createCachedSource<Body>(deps: {
 		else if (msg.type === "no-track")
 			for (const cb of trackCbs) cb(null, msg.videoId);
 		else if (msg.type === "track") {
-			const cues = parse(msg);
-			save(msg, cues);
-			deliver(msg.videoId, msg.trackId, cues);
+			const parsed = parse(msg);
+			save(msg, parsed);
+			deliver(msg.videoId, msg.trackId, parsed);
 		}
 	});
 

@@ -8,7 +8,7 @@ import type { BridgeMessage } from "../adapters/platforms/youtube/source";
 import {
 	type CaptionTrack,
 	json3Url,
-	pickHumanEnglish,
+	pickEnglish,
 	youtubeTrackId,
 } from "../adapters/platforms/youtube/tracks";
 
@@ -88,7 +88,7 @@ export default defineContentScript({
 			if (!player || !response || !meta) return;
 			const { videoId } = meta;
 			post({ source: BRIDGE, type: "video", meta });
-			const track = pickHumanEnglish(
+			const track = pickEnglish(
 				response.captions?.playerCaptionsTracklistRenderer?.captionTracks,
 			);
 			if (!track) return post({ source: BRIDGE, type: "no-track", videoId });

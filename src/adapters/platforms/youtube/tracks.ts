@@ -6,18 +6,21 @@ export interface CaptionTrack {
 	kind?: string;
 }
 
-/** Английская дорожка, написанная людьми. Автосубтитры (`kind: "asr"`) пока не берём. */
-export function pickHumanEnglish(
+const isEnglish = (track: CaptionTrack) => /^en(-|$)/i.test(track.languageCode);
+
+/** Английская дорожка (F1): написанная людьми, иначе автосубтитры (`kind: "asr"`), иначе `null`. */
+export function pickEnglish(
 	tracks: readonly CaptionTrack[] | undefined,
 ): CaptionTrack | null {
+	const english = tracks?.filter(isEnglish) ?? [];
 	return (
-		tracks?.find(
-			(track) => /^en(-|$)/i.test(track.languageCode) && track.kind !== "asr",
-		) ?? null
+		english.find((track) => track.kind !== "asr") ??
+		english.find((track) => track.kind === "asr") ??
+		null
 	);
 }
 
-/** Свой id дорожки (DECISIONS п. 44): автосубтитры появятся на этапе 11. */
+/** Свой id дорожки (DECISIONS п. 44): `en.human` или `en.asr`. */
 export const youtubeTrackId = (track: CaptionTrack) =>
 	trackIdOf(track.languageCode, track.kind === "asr" ? "asr" : "human");
 

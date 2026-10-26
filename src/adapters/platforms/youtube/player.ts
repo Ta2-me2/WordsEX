@@ -30,6 +30,7 @@ export function createYoutubePlayer(video: HTMLVideoElement): PlayerControl {
 
 	return {
 		currentMs: () => video.currentTime * 1000,
+		paused: () => video.paused,
 		seek(ms) {
 			ownSeekMs = ms;
 			video.currentTime = ms / 1000;

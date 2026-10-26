@@ -1,0 +1,50 @@
+{
+	"events": [
+		{
+			"tStartMs": 0,
+			"dDurationMs": 60000,
+			"id": 1,
+			"wpWinPosId": 1,
+			"wsWinStyleId": 1
+		},
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 5000,
+			"wWinId": 1,
+			"segs": [
+				{ "utf8": "[music]" },
+				{ "utf8": " We", "tOffsetMs": 500 },
+				{ "utf8": " met", "tOffsetMs": 800 },
+				{ "utf8": " at", "tOffsetMs": 1100 },
+				{ "utf8": " 9", "tOffsetMs": 1300 },
+				{ "utf8": " a.m.", "tOffsetMs": 1500 }
+			]
+		},
+		{
+			"tStartMs": 2900,
+			"dDurationMs": 3000,
+			"wWinId": 1,
+			"aAppend": 1,
+			"segs": [{ "utf8": "\n" }]
+		},
+		{
+			"tStartMs": 3000,
+			"dDurationMs": 4000,
+			"wWinId": 1,
+			"segs": [
+				{ "utf8": "Gonna" },
+				{ "utf8": " +", "tOffsetMs": 200 },
+				{ "utf8": " be", "tOffsetMs": 400 }
+			]
+		},
+		{
+			"tStartMs": 6000,
+			"dDurationMs": 2000,
+			"wWinId": 1,
+			"segs": [
+				{ "utf8": ">> Hi", "isSpeakerChange": true },
+				{ "utf8": " \"there\"", "tOffsetMs": 300 }
+			]
+		}
+	]
+}

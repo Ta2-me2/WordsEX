@@ -41,10 +41,10 @@ describe("listenKeys", () => {
 		});
 	});
 
-	it("правый Shift — как Пробел, левый — не наш", () => {
+	it("правый Shift — своя клавиша, левый — не наш", () => {
 		expect(press({ key: "Shift", code: "ShiftRight", shiftKey: true })).toEqual(
 			{
-				keys: ["Space"],
+				keys: ["ShiftRight"],
 				prevented: true,
 			},
 		);

@@ -12,6 +12,8 @@ import {
 	batchesOf,
 	type CostEstimate,
 	type CueTranslation,
+	cueUnits,
+	cueWeight,
 	estimateCost,
 	type FallbackReason,
 	headOf,
@@ -96,6 +98,7 @@ export async function translateTrack(deps: {
 		if (result.cached) deps.onCues(known);
 	}
 	// Пачки режутся по всей дорожке: при докачке границы те же, уходят только недостающие фразы.
+	// Автосубтитры — по весу фраз: границы пачек — границы фраз, то есть паузы и предложения.
 	const missing = new Set(missingCues(cues, record).map((cue) => cue.id));
 	const retrying = record
 		? cues.filter((cue) => isRetryable(record?.byCue[cue.id])).length
@@ -104,7 +107,7 @@ export async function translateTrack(deps: {
 		console.info(
 			`[Words EX] перевод ${deps.trackKey}: запасных строк ${retrying} — переводим заново`,
 		);
-	const pending = batchesOf(cues, deps.batchSize).flatMap((all) => {
+	const pending = batchesOf(cues, deps.batchSize, cueWeight).flatMap((all) => {
 		const first = all[0];
 		const last = all.at(-1);
 		const todo = all.filter((cue) => missing.has(cue.id));
@@ -452,7 +455,7 @@ export function createTranslation(deps: {
 				status.value = {
 					kind: "confirm",
 					by,
-					cost: estimateCost(wanted?.cues.length ?? 0, cloud.info.price),
+					cost: estimateCost(cueUnits(wanted?.cues ?? []), cloud.info.price),
 				};
 			else status.value = { kind: "checking" };
 		}

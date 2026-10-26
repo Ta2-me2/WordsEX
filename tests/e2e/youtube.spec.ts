@@ -29,14 +29,24 @@ const CUES = [
 ] as const;
 
 // Живой YouTube в автотесте хрупок (согласие, капча, pot), поэтому страница-двойник на домене youtube.com.
-async function openFakeYoutube(context: BrowserContext, enabled = true) {
+async function openFakeYoutube(
+	context: BrowserContext,
+	enabled = true,
+	video = { id: "e2e", ready: "5 фраз для e2e" },
+) {
 	await context.route("https://www.youtube.com/**", (route) => {
 		const url = new URL(route.request().url());
 		if (url.pathname === "/api/timedtext") {
-			const other = url.searchParams.get("v") === "e2b";
+			const v = url.searchParams.get("v");
 			return route.fulfill({
 				contentType: "application/json",
-				body: fixture(other ? "e2e-cues-other.json3" : "e2e-cues.json3"),
+				body: fixture(
+					v === "e2asr"
+						? "e2e-asr.json3"
+						: v === "e2b"
+							? "e2e-cues-other.json3"
+							: "e2e-cues.json3",
+				),
 			});
 		}
 		if (url.pathname === "/e2e/video.webm") return serveVideo(route);
@@ -48,11 +58,11 @@ async function openFakeYoutube(context: BrowserContext, enabled = true) {
 	const page = await context.newPage();
 	const logs: string[] = [];
 	page.on("console", (m) => logs.push(m.text()));
-	await page.goto("https://www.youtube.com/watch?v=e2e");
+	await page.goto(`https://www.youtube.com/watch?v=${video.id}`);
 	// Новая вкладка начинает выключенной: включаем кнопкой в плеере.
 	if (enabled) {
 		await setPower(page, true);
-		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+		await expect.poll(() => logs.join("\n")).toContain(video.ready);
 	}
 	await page.locator("video").evaluate((v: HTMLVideoElement) => {
 		v.muted = true;
@@ -638,20 +648,43 @@ test("↑ до перевода фразы — «перевод готовитс
 	});
 });
 
-test("правый Shift на паузе подсмотра продолжает, как Пробел; при обычном просмотре видео не трогает", async () => {
+test("правый Shift: пауза и продолжение в «на слух» и «всегда», подсмотр продолжает как Пробел", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context);
+		const paused = async () => (await state(page)).paused;
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
 		await expectPausedAtEnd(page, 1);
 
+		// Пауза подсмотра — дальше со скрытой фразой.
 		await page.keyboard.press("ShiftRight");
 		await expect(cueText(page)).toHaveCount(0);
-		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await expect.poll(paused).toBe(false);
 
+		// Обычный просмотр «на слух»: пауза, потом дальше.
 		await page.keyboard.press("ShiftRight");
-		await page.waitForTimeout(300);
-		expect((await state(page)).paused).toBe(false);
+		await expect.poll(paused).toBe(true);
+		await expect(cueText(page)).toHaveCount(0);
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(paused).toBe(false);
+
+		// Фраза подсмотра звучит — пауза сразу, фраза видна. 8000 — 1 с от начала: ← берёт её же.
+		await setTime(page, 8000);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Third line.");
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(paused).toBe(true);
+		expect((await state(page)).ms).toBeLessThan(8800);
+		await expect(cueText(page)).toHaveText("Third line.");
+
+		// «Всегда»: пауза и продолжение.
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(paused).toBe(false);
+		await page.keyboard.press("KeyH");
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(paused).toBe(true);
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(paused).toBe(false);
 	});
 });
 
@@ -1298,5 +1331,57 @@ test("Gemini: сеть пропала посреди перевода — зап
 		await expect(page.getByTestId("fallback-tip")).toContainText(
 			"не было сети. Gemini переведёт заново при следующем открытии серии",
 		);
+	});
+});
+
+// Этап 11a: видео только с автосубтитрами — эвристическая нарезка потока слов по паузам.
+// Фраза k: 5 слов с 1000 + 3000k мс через 300 мс, конец — через 1 с после последнего слова.
+const ASR = { id: "e2asr", ready: "4 фраз для e2asr (youtube:e2asr:en.asr)" };
+
+test("автосубтитры: фразы по паузам, ←/→ по ним; поток слов в БД; перезагрузка — из кэша", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const json3: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("fmt=json3")) json3.push(r.url());
+		});
+		const { page, logs } = await openFakeYoutube(context, true, ASR);
+		expect(json3).toHaveLength(1);
+		expect(new URL(json3[0] ?? "").searchParams.get("kind")).toBe("asr");
+
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("and then nobody came back");
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		let { ms } = await state(page);
+		expect(ms).toBeGreaterThanOrEqual(4000);
+		expect(ms).toBeLessThanOrEqual(6200 + 150);
+
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("we waited for an hour");
+		await expect.poll(async () => (await state(page)).ms).toBeGreaterThan(7000);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		({ ms } = await state(page));
+		expect(ms).toBeLessThanOrEqual(9200 + 150);
+
+		await expect
+			.poll(async () => {
+				const track = await readDb(context, "tracks", "youtube:e2asr:en.asr");
+				return [
+					(track?.cues as { id: string }[] | undefined)?.map((c) => c.id),
+					(track?.words as unknown[] | undefined)?.length,
+					track?.kind,
+				];
+			})
+			.toEqual([["0-4", "5-9", "10-14", "15-19"], 20, "asr"]);
+
+		logs.length = 0;
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain(ASR.ready);
+		expect(json3).toHaveLength(1);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await page.mouse.click(5, 715);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("and then nobody came back");
 	});
 });

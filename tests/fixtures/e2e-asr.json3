@@ -1,0 +1,160 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{
+			"tStartMs": 0,
+			"dDurationMs": 20000,
+			"id": 1,
+			"wpWinPosId": 1,
+			"wsWinStyleId": 1
+		},
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 2500,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "so"
+				},
+				{
+					"utf8": " we",
+					"tOffsetMs": 300
+				},
+				{
+					"utf8": " went",
+					"tOffsetMs": 600
+				},
+				{
+					"utf8": " down",
+					"tOffsetMs": 900
+				},
+				{
+					"utf8": " there",
+					"tOffsetMs": 1200
+				}
+			]
+		},
+		{
+			"tStartMs": 3400,
+			"dDurationMs": 100,
+			"wWinId": 1,
+			"aAppend": 1,
+			"segs": [
+				{
+					"utf8": "\n"
+				}
+			]
+		},
+		{
+			"tStartMs": 4000,
+			"dDurationMs": 2500,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "and"
+				},
+				{
+					"utf8": " then",
+					"tOffsetMs": 300
+				},
+				{
+					"utf8": " nobody",
+					"tOffsetMs": 600
+				},
+				{
+					"utf8": " came",
+					"tOffsetMs": 900
+				},
+				{
+					"utf8": " back",
+					"tOffsetMs": 1200
+				}
+			]
+		},
+		{
+			"tStartMs": 6400,
+			"dDurationMs": 100,
+			"wWinId": 1,
+			"aAppend": 1,
+			"segs": [
+				{
+					"utf8": "\n"
+				}
+			]
+		},
+		{
+			"tStartMs": 7000,
+			"dDurationMs": 2500,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "we"
+				},
+				{
+					"utf8": " waited",
+					"tOffsetMs": 300
+				},
+				{
+					"utf8": " for",
+					"tOffsetMs": 600
+				},
+				{
+					"utf8": " an",
+					"tOffsetMs": 900
+				},
+				{
+					"utf8": " hour",
+					"tOffsetMs": 1200
+				}
+			]
+		},
+		{
+			"tStartMs": 9400,
+			"dDurationMs": 100,
+			"wWinId": 1,
+			"aAppend": 1,
+			"segs": [
+				{
+					"utf8": "\n"
+				}
+			]
+		},
+		{
+			"tStartMs": 10000,
+			"dDurationMs": 2500,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "then"
+				},
+				{
+					"utf8": " we",
+					"tOffsetMs": 300
+				},
+				{
+					"utf8": " went",
+					"tOffsetMs": 600
+				},
+				{
+					"utf8": " home",
+					"tOffsetMs": 900
+				},
+				{
+					"utf8": " again",
+					"tOffsetMs": 1200
+				}
+			]
+		},
+		{
+			"tStartMs": 12400,
+			"dDurationMs": 100,
+			"wWinId": 1,
+			"aAppend": 1,
+			"segs": [
+				{
+					"utf8": "\n"
+				}
+			]
+		}
+	]
+}

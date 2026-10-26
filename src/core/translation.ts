@@ -1,3 +1,4 @@
+import { wordCount } from "./asr";
 import type { Cue } from "./cues";
 
 /** Кто переводит (F14): по провайдеру, модели и версии промпта живёт кэш. */
@@ -163,10 +164,40 @@ export const missingCues = (
 // Пачка — 50 фраз (F4: 40–60).
 export const BATCH_SIZE = 50;
 
-export function batchesOf<T>(items: readonly T[], size = BATCH_SIZE): T[][] {
+/** Слов в средней реплике от людей: столько слов автосубтитров весят как одна реплика. */
+export const WORDS_PER_CUE = 6;
+
+/**
+ * Вес фразы в репликах: у реплики от людей — 1, у фразы автосубтитров — по числу слов.
+ * Эвристические фразы ASR длиннее реплик: пачка и цена считаются в репликах (этап 11).
+ */
+export const cueWeight = (cue: Cue) => {
+	const words = wordCount(cue.id);
+	return words === null ? 1 : words / WORDS_PER_CUE;
+};
+
+/** Сколько реплик весит дорожка: по этому — оценка цены. */
+export const cueUnits = (cues: readonly Cue[]) =>
+	cues.reduce((sum, cue) => sum + cueWeight(cue), 0);
+
+/** Пачки по порядку весом до `size`: пачка закрывается, как только набрала свой вес. */
+export function batchesOf<T>(
+	items: readonly T[],
+	size = BATCH_SIZE,
+	weight: (item: T) => number = () => 1,
+): T[][] {
 	const batches: T[][] = [];
-	for (let i = 0; i < items.length; i += size)
-		batches.push(items.slice(i, i + size));
+	let batch: T[] = [];
+	let sum = 0;
+	for (const item of items) {
+		batch.push(item);
+		sum += weight(item);
+		if (sum < size) continue;
+		batches.push(batch);
+		batch = [];
+		sum = 0;
+	}
+	if (batch.length) batches.push(batch);
 	return batches;
 }
 
@@ -195,7 +226,7 @@ export interface CostEstimate {
 	usd: number;
 }
 
-/** Оценка цены перевода дорожки (F4 «Подтверждение»): по числу реплик. */
+/** Оценка цены перевода дорожки (F4 «Подтверждение»): по числу реплик (`cueUnits`). */
 export function estimateCost(
 	cueCount: number,
 	price: Price | undefined,

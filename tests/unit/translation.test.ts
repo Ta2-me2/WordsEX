@@ -3,8 +3,11 @@ import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { CHROME_INFO } from "../../src/adapters/translators/chrome";
 import type { Cue } from "../../src/core/cues";
 import {
+	BATCH_SIZE,
 	batchesOf,
 	costText,
+	cueUnits,
+	cueWeight,
 	type Display,
 	estimateCost,
 	fallbackLabel,
@@ -17,6 +20,7 @@ import {
 	type TranslationView,
 	translationKey,
 	translationView,
+	WORDS_PER_CUE,
 } from "../../src/core/translation";
 
 const cue = (id: string): Cue => ({ id, startMs: 0, endMs: 1, text: id });
@@ -137,6 +141,41 @@ describe("batchesOf", () => {
 
 	it("пусто — нет пачек", () => {
 		expect(batchesOf([])).toEqual([]);
+	});
+
+	it("по весу: пачка закрывается, набрав вес, и не режет элемент", () => {
+		expect(batchesOf([3, 1, 2, 4, 1], 4, (n) => n)).toEqual([
+			[3, 1],
+			[2, 4],
+			[1],
+		]);
+	});
+});
+
+describe("вес фраз автосубтитров", () => {
+	const asr = (from: number, to: number): Cue => ({
+		id: `${from}-${to}`,
+		startMs: from * 300,
+		endMs: to * 300 + 300,
+		text: "",
+	});
+
+	it("реплика от людей весит 1, фраза ASR — по словам", () => {
+		expect(cueWeight({ ...asr(0, 0), id: "7" })).toBe(1);
+		expect(cueWeight(asr(0, 11))).toBe(12 / WORDS_PER_CUE);
+	});
+
+	it("пачки ASR — по ~300 слов и только по границам фраз", () => {
+		// 40 фраз по 12 слов = 480 слов: 25 фраз (300 слов) и 15.
+		const cues = Array.from({ length: 40 }, (_, i) => asr(i * 12, i * 12 + 11));
+		const batches = batchesOf(cues, BATCH_SIZE, cueWeight);
+		expect(batches.map((b) => b.length)).toEqual([25, 15]);
+		expect(batches.flat()).toEqual(cues);
+	});
+
+	it("цена — по весу: 120 слов как 20 реплик", () => {
+		expect(cueUnits([asr(0, 59), asr(60, 119)])).toBe(20);
+		expect(cueUnits([{ ...asr(0, 0), id: "1" }])).toBe(1);
 	});
 });
 

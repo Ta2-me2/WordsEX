@@ -51,11 +51,15 @@
 	};
 	window.__rerenderControls();
 
-	let videoId = "e2e";
+	let videoId = new URLSearchParams(location.search).get("v") || "e2e";
 	const player = document.getElementById("movie_player");
 	player.getPlayerResponse = () => ({
 		videoDetails: { videoId, title: `E2E video ${videoId}`, author: "E2E channel", lengthSeconds: "20" },
-		captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+		// `e2asr` — только автосубтитры на английском, дорожка от людей — не английская (этап 11).
+		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2asr" ? [
+			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
+			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en&kind=asr", languageCode: "en", kind: "asr" },
+		] : [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en", languageCode: "en" },
 		] } },
 	});

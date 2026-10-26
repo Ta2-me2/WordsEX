@@ -68,7 +68,7 @@ export default defineContentScript({
 			overlay,
 			tab,
 			source: createYoutubeSource(db),
-			label: "YouTube, дорожка от людей",
+			label: "YouTube, дорожка от людей или автосубтитры",
 			translation,
 		});
 		watchEpisode(

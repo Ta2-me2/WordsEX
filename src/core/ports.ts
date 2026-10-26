@@ -1,3 +1,4 @@
+import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
 import type {
 	BatchContext,
@@ -16,6 +17,8 @@ export interface Track {
 	videoKey: string;
 	trackKey: string;
 	cues: Cue[];
+	/** Поток слов автосубтитров: id фраз — диапазоны его индексов. */
+	words?: AsrWord[];
 }
 
 // Ядро не знает о сайте: источник субтитров и управление плеером стоят за интерфейсами.
@@ -30,6 +33,8 @@ export interface SubtitleSource {
 
 export interface PlayerControl {
 	currentMs(): number;
+	/** Стоит ли видео: правый Shift ставит паузу или продолжает. */
+	paused(): boolean;
 	seek(ms: number): void;
 	play(): void;
 	pause(): void;

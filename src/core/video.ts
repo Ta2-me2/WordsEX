@@ -1,3 +1,4 @@
+import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
 
 export type Platform = "youtube" | "netflix";
@@ -23,6 +24,8 @@ export interface TrackRecord {
 	lang: string;
 	kind: TrackKind;
 	cues: Cue[];
+	/** Поток слов автосубтитров; `cues` — его эвристическая нарезка (F1, этап 11). */
+	words?: AsrWord[];
 	fetchedAt: number;
 }
 

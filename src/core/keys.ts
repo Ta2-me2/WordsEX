@@ -28,10 +28,10 @@ export function listenKeys(handle: (key: NavKey) => boolean): void {
 	const held = new Set<string>();
 	const swallow = (event: KeyboardEvent) => {
 		// H — по физической клавише: на русской раскладке `key` = «р».
-		// Правый Shift — второй Пробел: всё управление под правой рукой (F3).
+		// Правый Shift — пауза и продолжение: всё управление под правой рукой (F3).
 		const rightShift = event.code === "ShiftRight";
 		const key = rightShift
-			? "Space"
+			? "ShiftRight"
 			: event.code === "KeyH"
 				? "KeyH"
 				: KEYS[event.key];

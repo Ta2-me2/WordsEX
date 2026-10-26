@@ -4,6 +4,7 @@ import {
 	type CommonMessage,
 } from "../../src/adapters/platforms/bridge";
 import { createCachedSource } from "../../src/adapters/platforms/cache";
+import type { AsrWord } from "../../src/core/asr";
 import type { Cue } from "../../src/core/cues";
 import type { Track, VideoStore } from "../../src/core/ports";
 import type { TrackRecord } from "../../src/core/video";
@@ -19,6 +20,31 @@ const record: TrackRecord = {
 	fetchedAt: 1,
 };
 
+// Автосубтитры: фраза — диапазон слов, рядом лежит поток слов (этап 11).
+const words: AsrWord[] = [
+	{ text: "Hi", startMs: 1000, endMs: 1300 },
+	{ text: "there.", startMs: 1300, endMs: 2000 },
+];
+const asrCues: Cue[] = [
+	{ id: "0-1", startMs: 1000, endMs: 2000, text: "Hi there." },
+];
+const asrRecord: TrackRecord = {
+	key: "youtube:abc:en.asr",
+	videoKey: "youtube:abc",
+	trackId: "en.asr",
+	lang: "en",
+	kind: "asr",
+	cues: asrCues,
+	words,
+	fetchedAt: 77,
+};
+const asrTrack: Track = {
+	videoKey: "youtube:abc",
+	trackKey: "youtube:abc:en.asr",
+	cues: asrCues,
+	words,
+};
+
 function setup(store: Partial<VideoStore> = {}) {
 	let receive: (msg: unknown) => void = () => {};
 	const posted: CommonMessage[] = [];
@@ -32,7 +58,10 @@ function setup(store: Partial<VideoStore> = {}) {
 	const source = createCachedSource<{ json: Cue[] }>({
 		platform: "youtube",
 		store: full,
-		parse: (msg) => msg.json,
+		parse: (msg) =>
+			msg.trackId.endsWith(".asr")
+				? { cues: msg.json, words }
+				: { cues: msg.json },
 		onMessage: (cb) => {
 			receive = cb as (msg: unknown) => void;
 		},
@@ -93,6 +122,20 @@ describe("createCachedSource", () => {
 				"abc",
 			],
 		]);
+	});
+
+	it("автосубтитры: поток слов пишется в кэш и уходит с дорожкой", () => {
+		const t = setup();
+		t.send({ type: "track", videoId: "abc", trackId: "en.asr", json: asrCues });
+		expect(t.store.putTrack).toHaveBeenCalledWith(asrRecord);
+		expect(t.tracks).toEqual([[asrTrack, "abc"]]);
+	});
+
+	it("автосубтитры из кэша — с потоком слов", async () => {
+		const t = setup({ getTrack: vi.fn(async () => asrRecord) });
+		t.send({ type: "want", videoId: "abc", trackId: "en.asr", durationMs: 0 });
+		await t.settle();
+		expect(t.tracks).toEqual([[asrTrack, "abc"]]);
 	});
 
 	it("пустая дорожка — null и в кэш не пишется", () => {

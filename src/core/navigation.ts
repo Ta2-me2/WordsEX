@@ -12,6 +12,8 @@ export type NavKey =
 	| "ArrowDown"
 	| "ArrowUp"
 	| "Space"
+	// Правый Shift: пауза и продолжение в обоих режимах (DECISIONS п. 104).
+	| "ShiftRight"
 	| "KeyH";
 
 export type NavState =
@@ -168,14 +170,32 @@ function followKey(
 	return jumpTo(target, cues);
 }
 
-/** Клавиша F3 в текущем режиме. */
+/**
+ * Правый Shift (DECISIONS п. 104): играет — пауза, стоит — дальше. Подсмотр на паузе
+ * продолжается, как Пробелом, со скрытой фразой; пока фраза звучит — пауза сразу, фраза видна.
+ */
+function shiftKey(state: NavState, paused: boolean): Step {
+	if (state.kind === "peek") {
+		if (paused)
+			return { state: IDLE, effects: [{ type: "hide" }, { type: "play" }] };
+		return {
+			state: { ...state, awaitingPause: false },
+			effects: [{ type: "pause" }],
+		};
+	}
+	return { state, effects: [{ type: paused ? "play" : "pause" }] };
+}
+
+/** Клавиша F3 в текущем режиме. `paused` — стоит ли видео: от него зависит правый Shift. */
 export function onKey(
 	state: NavState,
 	key: NavKey,
 	nowMs: number,
 	cues: readonly Cue[],
+	paused = false,
 ): Step {
 	if (state.kind === "off") return { state, effects: [PASS] };
+	if (key === "ShiftRight") return shiftKey(state, paused);
 	if (key === "KeyH") {
 		const mode: Mode = state.kind === "follow" ? "hear" : "always";
 		const step = onMode(state, mode, nowMs, cues);
