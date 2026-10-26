@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type BrowserContext, chromium, type Route } from "@playwright/test";
+import {
+	type BrowserContext,
+	chromium,
+	expect,
+	type Page,
+	type Route,
+} from "@playwright/test";
 
 export const fixture = (name: string) =>
 	readFileSync(resolve("tests/fixtures", name));
@@ -40,3 +46,25 @@ export async function withExtension(
 		await context.close();
 	}
 }
+
+const menuItem = (page: Page, id: string) =>
+	page.locator(`#words-ex-menu [data-testid="${id}"]`);
+
+/** Меню кнопки Words EX в плеере (F2): включить или выключить и выбрать режим. */
+export async function setPower(
+	page: Page,
+	on: boolean,
+	mode?: "hear" | "always",
+) {
+	await page.locator("#words-ex-button").click();
+	const power = menuItem(page, "power");
+	if ((await power.getAttribute("aria-checked")) !== String(on))
+		await power.click();
+	await expect(power).toHaveAttribute("aria-checked", String(on));
+	if (mode) await menuItem(page, `mode-${mode}`).click();
+	await page.keyboard.press("Escape");
+	await expect(page.locator("#words-ex-menu .menu")).toHaveCount(0);
+}
+
+export const isOn = (page: Page) =>
+	page.locator("#words-ex-button").getAttribute("aria-pressed");

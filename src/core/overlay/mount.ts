@@ -1,6 +1,7 @@
 import { signal } from "@preact/signals";
 import { h, render } from "preact";
 import type { Cue } from "../cues";
+import { followFullscreen } from "./fullscreen";
 import { Overlay } from "./Overlay";
 
 const STYLE = `
@@ -13,7 +14,7 @@ const STYLE = `
 }`;
 
 export interface OverlayOptions {
-	/** CSS, прячущий родные субтитры сайта, пока расширение активно. */
+	/** CSS, прячущий родные субтитры сайта, пока расширение включено. */
 	nativeCss: string;
 }
 
@@ -31,19 +32,8 @@ export function mountOverlay(container: HTMLElement, options: OverlayOptions) {
 
 	const hideNative = document.createElement("style");
 	hideNative.textContent = options.nativeCss;
-	document.head.append(hideNative);
 
-	// Полноэкранный режим (F2): показывается только содержимое fullscreenElement,
-	// поэтому оверлей переезжает в него и возвращается в плеер при выходе.
-	document.addEventListener("fullscreenchange", () => {
-		const full = document.fullscreenElement;
-		if (!full) {
-			if (host.parentElement !== container) container.append(host);
-		} else if (!full.contains(host)) {
-			// В <video> дети не рисуются: берём контейнер плеера.
-			(full instanceof HTMLVideoElement ? container : full).append(host);
-		}
-	});
+	followFullscreen(host, container);
 
 	return {
 		show(cue: Cue) {
@@ -53,6 +43,11 @@ export function mountOverlay(container: HTMLElement, options: OverlayOptions) {
 		hide() {
 			shown.value = null;
 			host.dataset.state = "hidden";
+		},
+		// Выключено (F2) — родные субтитры сайта на месте.
+		setNative(visible: boolean) {
+			if (visible) hideNative.remove();
+			else if (!hideNative.isConnected) document.head.append(hideNative);
 		},
 	};
 }

@@ -21,7 +21,8 @@ function isTyping(event: KeyboardEvent): boolean {
 /** Клавиши F3 в capture-фазе на window. `handle` возвращает true, если клавиша наша и её надо погасить. */
 export function listenKeys(handle: (key: NavKey) => boolean): void {
 	const swallow = (event: KeyboardEvent) => {
-		const key = KEYS[event.key];
+		// H — по физической клавише: на русской раскладке `key` = «р».
+		const key = event.code === "KeyH" ? "KeyH" : KEYS[event.key];
 		if (!key || event.ctrlKey || event.metaKey || event.altKey) return false;
 		if (event.shiftKey || isTyping(event)) return false;
 		return key;

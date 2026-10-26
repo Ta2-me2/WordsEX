@@ -2,10 +2,19 @@
 <html lang="en">
 <head><meta charset="utf-8"><title>fake netflix</title></head>
 <body>
-<div class="watch-video">
-	<video src="/e2e/video.webm" muted width="320" height="180"></video>
-	<div class="player-timedtext">native caption</div>
+<div class="watch-video" data-uia="watch-video">
+	<div class="watch-video--player-view">
+		<div class="active default-ltr-iqcdef-cache-fntwn3" data-uia="player">
+			<div class="default-ltr-iqcdef-cache-18tyyic" data-uia="video-canvas">
+				<video src="/e2e/video.webm" muted width="320" height="180"></video>
+				<div class="player-timedtext">native caption</div>
+			</div>
+			<div class="watch-video--bottom-controls-container"></div>
+		</div>
+	</div>
 </div>
+<!-- Нижняя панель живого Netflix (снята 26.10.2026, значки опущены): обёртки кнопок и распорки между ними. -->
+<template id="controls"><div class="default-ltr-iqcdef-cache-1wnafyo" data-uia="controls-standard"><div class="default-ltr-iqcdef-cache-1bt0omd"><div class="default-ltr-iqcdef-cache-1npqywr" style="align-items: normal; justify-content: normal;"><div class="default-ltr-iqcdef-cache-gpipej" style="align-items: normal; justify-content: normal;"><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Pause" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-play-pause-pause"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Seek Back" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-back10"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Seek Forward" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-forward10"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Volume" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-volume-high"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div></div><div class="default-ltr-iqcdef-cache-lapyk4" style="align-items: normal; flex-grow: 1; justify-content: normal;"><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-m1ta4i" data-uia="video-title"><h4>Fake Show</h4><span>E1</span></div></div><div class="default-ltr-iqcdef-cache-gpipej" style="align-items: normal; justify-content: flex-end;"><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Next Episode" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-next"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Episodes" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-episodes"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Audio &amp; Subtitles" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-audio-subtitle"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="1x (Normal)" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-speed"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div><div class="default-ltr-iqcdef-cache-1npqywr" style="min-width: 3rem; width: 3rem;"></div><div class="medium default-ltr-iqcdef-cache-1dcjcj4"><button type="button" aria-label="Full screen" class="default-ltr-iqcdef-cache-1enhvti" data-uia="control-fullscreen-enter"><div class="control-medium default-ltr-iqcdef-cache-iyulz3" role="presentation"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" role="img"></svg></div></button></div></div></div></div></div></template>
 <button type="button" id="fs" onclick="document.querySelector('.watch-video').requestFullscreen()">fs</button>
 <script>
 	// Двойник плеера Netflix: ровно то, что нашла разведка 2a.
@@ -59,6 +68,24 @@
 		getAllPlayerSessionIds: () => ["watch-e2e"],
 		getVideoPlayerBySessionId: () => player,
 	} }) } } } };
+	// Как живой Netflix: клик по плееру — пауза или play, двойной — полноэкранный режим.
+	window.__playerClicks = 0;
+	document.querySelector('[data-uia="player"]').addEventListener("click", () => {
+		window.__playerClicks++;
+		if (video.paused) player.play(); else player.pause();
+	});
+	// Панель Netflix убирает целиком, когда прячет, и рисует заново.
+	const bottom = document.querySelector(".watch-video--bottom-controls-container");
+	window.__showControls = () => {
+		if (!bottom.firstElementChild)
+			bottom.append(document.getElementById("controls").content.cloneNode(true));
+		bottom.querySelector('[data-uia="control-fullscreen-enter"]').onclick = (e) => {
+			e.stopPropagation();
+			document.querySelector(".watch-video").requestFullscreen();
+		};
+	};
+	window.__hideControls = () => bottom.replaceChildren();
+	window.__showControls();
 	// Пользователь перематывает через интерфейс Netflix — тоже через API.
 	window.__userSeek = (ms) => player.seek(ms);
 	// Следующая серия: SPA-переход и загрузка её субтитров.

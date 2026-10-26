@@ -3,11 +3,24 @@ import { type Cue, cueAt, findCueAt, lastEndedBefore } from "./cues";
 // Порог правила ← (С1): текущая фраза, если она началась не меньше 0,7 с назад.
 export const BACK_THRESHOLD_MS = 700;
 
-export type NavKey = "ArrowLeft" | "ArrowRight" | "ArrowDown" | "Space";
+/** Видимость (F2): «на слух» — фраза видна только в подсмотре, «всегда» — по ходу видео. */
+export type Mode = "hear" | "always";
+
+export type NavKey =
+	| "ArrowLeft"
+	| "ArrowRight"
+	| "ArrowDown"
+	| "Space"
+	| "KeyH";
 
 export type NavState =
+	// Выключено (F2): сайт работает как обычно.
+	| { kind: "off" }
+	// «На слух», ничего не показано.
 	| { kind: "idle" }
-	| { kind: "peek"; index: number; awaitingPause: boolean; arrived: boolean };
+	| { kind: "peek"; index: number; awaitingPause: boolean; arrived: boolean }
+	// «Всегда»: `shown` — показанная фраза (-1 — ничего), `pending` — цель нашей перемотки, пока она не дошла.
+	| { kind: "follow"; shown: number; pending: number | null };
 
 export type Effect =
 	| { type: "seek"; ms: number }
@@ -15,6 +28,7 @@ export type Effect =
 	| { type: "pause" }
 	| { type: "show"; cue: Cue }
 	| { type: "hide" }
+	| { type: "mode"; mode: Mode }
 	| { type: "swallow" }
 	| { type: "passThrough" };
 
@@ -23,7 +37,11 @@ export interface Step {
 	effects: Effect[];
 }
 
+export const OFF: NavState = { kind: "off" };
 export const IDLE: NavState = { kind: "idle" };
+
+const SWALLOW: Effect = { type: "swallow" };
+const PASS: Effect = { type: "passThrough" };
 
 function showFrom(index: number, cues: readonly Cue[]): Step {
 	const cue = cueAt(cues, index);
@@ -33,6 +51,29 @@ function showFrom(index: number, cues: readonly Cue[]): Step {
 			{ type: "seek", ms: cue.startMs },
 			{ type: "show", cue },
 			{ type: "play" },
+		],
+	};
+}
+
+// «Всегда»: перемотка в начало фразы, видео играет дальше (F3).
+function jumpTo(index: number, cues: readonly Cue[]): Step {
+	const cue = cueAt(cues, index);
+	return {
+		state: { kind: "follow", shown: index, pending: index },
+		effects: [
+			{ type: "seek", ms: cue.startMs },
+			{ type: "show", cue },
+		],
+	};
+}
+
+// «Всегда» без перемотки: показать то, что идёт сейчас. Кадров на паузе нет, поэтому сразу.
+function followAt(nowMs: number, cues: readonly Cue[]): Step {
+	const index = findCueAt(cues, nowMs);
+	return {
+		state: { kind: "follow", shown: index, pending: null },
+		effects: [
+			index >= 0 ? { type: "show", cue: cueAt(cues, index) } : { type: "hide" },
 		],
 	};
 }
@@ -48,65 +89,186 @@ function backTarget(cues: readonly Cue[], nowMs: number): number {
 	return lastEndedBefore(cues, nowMs);
 }
 
-function back(state: NavState, cues: readonly Cue[], nowMs: number): Step {
-	const target =
-		state.kind === "peek"
-			? Math.max(0, state.index - 1)
-			: backTarget(cues, nowMs);
-	if (target < 0) return { state, effects: [{ type: "swallow" }] };
-	return showFrom(target, cues);
+// ← в «всегда»: фраза и так видна, повтор текущей — ↓. Поэтому всегда фраза раньше,
+// а между фразами — последняя закончившаяся, только что бывшая на экране (живая проверка 3a).
+function prevTarget(cues: readonly Cue[], nowMs: number): number {
+	const current = findCueAt(cues, nowMs);
+	return current >= 0 ? Math.max(0, current - 1) : lastEndedBefore(cues, nowMs);
 }
 
+// Фраза, от которой считаются → и ↓ вне подсмотра.
+const nextBase = (cues: readonly Cue[], nowMs: number) =>
+	Math.max(findCueAt(cues, nowMs), lastEndedBefore(cues, nowMs));
+
+function hearKey(
+	state: NavState & { kind: "idle" | "peek" },
+	key: NavKey,
+	nowMs: number,
+	cues: readonly Cue[],
+): Step {
+	const peek = state.kind === "peek" ? state.index : null;
+	switch (key) {
+		case "ArrowLeft":
+		case "ArrowDown": {
+			if (key === "ArrowDown" && peek !== null) return showFrom(peek, cues);
+			const target =
+				peek !== null ? Math.max(0, peek - 1) : backTarget(cues, nowMs);
+			if (target < 0) return { state, effects: [SWALLOW] };
+			return showFrom(target, cues);
+		}
+		case "ArrowRight": {
+			const next = (peek ?? nextBase(cues, nowMs)) + 1;
+			if (next >= cues.length) return { state, effects: [SWALLOW] };
+			return showFrom(next, cues);
+		}
+		default:
+			if (peek === null) return { state, effects: [PASS] };
+			return { state: IDLE, effects: [{ type: "hide" }, { type: "play" }] };
+	}
+}
+
+function followKey(
+	state: NavState & { kind: "follow" },
+	key: NavKey,
+	nowMs: number,
+	cues: readonly Cue[],
+): Step {
+	// Пока наша перемотка не дошла, время видео старое: считаем от её цели.
+	const { pending } = state;
+	let target: number;
+	switch (key) {
+		case "ArrowLeft":
+			target =
+				pending !== null ? Math.max(0, pending - 1) : prevTarget(cues, nowMs);
+			break;
+		case "ArrowRight":
+			target = (pending ?? nextBase(cues, nowMs)) + 1;
+			if (target >= cues.length) return { state, effects: [SWALLOW] };
+			break;
+		case "ArrowDown":
+			target = pending ?? nextBase(cues, nowMs);
+			break;
+		default:
+			return { state, effects: [PASS] };
+	}
+	if (target < 0) return { state, effects: [SWALLOW] };
+	return jumpTo(target, cues);
+}
+
+/** Клавиша F3 в текущем режиме. */
 export function onKey(
 	state: NavState,
 	key: NavKey,
 	nowMs: number,
 	cues: readonly Cue[],
 ): Step {
-	if (cues.length === 0) return { state, effects: [{ type: "passThrough" }] };
-	switch (key) {
-		case "ArrowLeft":
-			return back(state, cues, nowMs);
-		case "ArrowRight": {
-			const base =
-				state.kind === "peek"
-					? state.index
-					: Math.max(findCueAt(cues, nowMs), lastEndedBefore(cues, nowMs));
-			const next = base + 1;
-			if (next >= cues.length) return { state, effects: [{ type: "swallow" }] };
-			return showFrom(next, cues);
-		}
-		case "ArrowDown":
-			return state.kind === "peek"
-				? showFrom(state.index, cues)
-				: back(state, cues, nowMs);
-		case "Space":
-			if (state.kind === "idle")
-				return { state, effects: [{ type: "passThrough" }] };
-			return { state: IDLE, effects: [{ type: "hide" }, { type: "play" }] };
+	if (state.kind === "off") return { state, effects: [PASS] };
+	if (key === "KeyH") {
+		const mode: Mode = state.kind === "follow" ? "hear" : "always";
+		const step = onMode(state, mode, nowMs, cues);
+		return {
+			state: step.state,
+			effects: [{ type: "mode", mode }, ...step.effects],
+		};
 	}
+	if (cues.length === 0) return { state, effects: [PASS] };
+	return state.kind === "follow"
+		? followKey(state, key, nowMs, cues)
+		: hearKey(state, key, nowMs, cues);
+}
+
+/** Смена режима (H или меню). Подсмотр отменяется вместе с отложенной паузой (F3). */
+export function onMode(
+	state: NavState,
+	mode: Mode,
+	nowMs: number,
+	cues: readonly Cue[],
+): Step {
+	if (state.kind === "off") return { state, effects: [] };
+	if (mode === "always")
+		return state.kind === "follow"
+			? { state, effects: [] }
+			: followAt(nowMs, cues);
+	if (state.kind !== "follow") return { state, effects: [] };
+	return { state: IDLE, effects: [{ type: "hide" }] };
+}
+
+/** Вкл/выкл кнопкой в плеере (F2). */
+export function onPower(
+	state: NavState,
+	on: boolean,
+	mode: Mode,
+	nowMs: number,
+	cues: readonly Cue[],
+): Step {
+	if (!on)
+		return {
+			state: OFF,
+			effects: state.kind === "off" ? [] : [{ type: "hide" }],
+		};
+	if (state.kind !== "off") return { state, effects: [] };
+	return mode === "always"
+		? followAt(nowMs, cues)
+		: { state: IDLE, effects: [] };
+}
+
+/** Смена видео: режим остаётся, показанное сбрасывается до прихода новой дорожки. */
+export function onReset(state: NavState): Step {
+	if (state.kind === "off") return { state, effects: [] };
+	const next: NavState =
+		state.kind === "follow"
+			? { kind: "follow", shown: -1, pending: null }
+			: IDLE;
+	return { state: next, effects: [{ type: "hide" }] };
 }
 
 // Запас вокруг фразы, в который должен попасть кадр после перемотки.
 const ARRIVE_SLACK_MS = 250;
 
-// Кадр плеера: в конце показанной фразы ставим паузу, фраза остаётся видна.
+const nearCue = (cue: Cue, mediaMs: number) =>
+	mediaMs >= cue.startMs - ARRIVE_SLACK_MS &&
+	mediaMs < cue.endMs + ARRIVE_SLACK_MS;
+
+function followFrame(
+	state: NavState & { kind: "follow" },
+	mediaMs: number,
+	cues: readonly Cue[],
+): Step {
+	let { pending } = state;
+	if (pending !== null) {
+		const cue = cues[pending];
+		// Кадр старой позиции до прихода перемотки — показ не трогаем.
+		if (cue && !nearCue(cue, mediaMs)) return { state, effects: [] };
+		// Пришли чуть раньше начала: фраза уже показана, ждём её начала.
+		if (cue && mediaMs < cue.startMs) return { state, effects: [] };
+		pending = null;
+	}
+	const index = findCueAt(cues, mediaMs);
+	const next: NavState = { kind: "follow", shown: index, pending };
+	if (index === state.shown) return { state: next, effects: [] };
+	return {
+		state: next,
+		effects: [
+			index >= 0 ? { type: "show", cue: cueAt(cues, index) } : { type: "hide" },
+		],
+	};
+}
+
+// Кадр плеера. «На слух»: в конце показанной фразы ставим паузу, фраза остаётся видна.
 // Пока кадры не дошли до фразы, это ещё старая позиция до перемотки: паузу не ставим.
+// «Всегда»: показываем фразу под кадром.
 export function onFrame(
 	state: NavState,
 	mediaMs: number,
 	cues: readonly Cue[],
 ): Step {
+	if (state.kind === "follow") return followFrame(state, mediaMs, cues);
 	if (state.kind !== "peek" || !state.awaitingPause)
 		return { state, effects: [] };
 	const cue = cueAt(cues, state.index);
 	let current = state;
 	if (!state.arrived) {
-		if (
-			mediaMs < cue.startMs - ARRIVE_SLACK_MS ||
-			mediaMs >= cue.endMs + ARRIVE_SLACK_MS
-		)
-			return { state, effects: [] };
+		if (!nearCue(cue, mediaMs)) return { state, effects: [] };
 		current = { ...state, arrived: true };
 	}
 	if (mediaMs < cue.endMs) return { state: current, effects: [] };
@@ -117,7 +279,10 @@ export function onFrame(
 }
 
 // play или перемотка не от расширения отменяют подсмотр вместе с отложенной паузой.
+// В «всегда» показ поправят кадры, забываем только цель своей перемотки.
 export function onExternal(state: NavState): Step {
-	if (state.kind === "idle") return { state, effects: [] };
+	if (state.kind === "follow")
+		return { state: { ...state, pending: null }, effects: [] };
+	if (state.kind !== "peek") return { state, effects: [] };
 	return { state: IDLE, effects: [{ type: "hide" }] };
 }

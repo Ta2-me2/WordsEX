@@ -71,6 +71,8 @@ export default defineContentScript({
 				setTimeout(() => player.toggleSubtitles?.(), 300);
 			});
 
+		// Выключено (F2): ни трюка с CC, ни загрузки субтитров.
+		let on = false;
 		let generation = 0;
 		const load = async () => {
 			const mine = ++generation;
@@ -96,15 +98,21 @@ export default defineContentScript({
 			}
 		};
 
-		document.addEventListener("yt-navigate-finish", load);
+		document.addEventListener("yt-navigate-finish", () => {
+			if (on) void load();
+		});
 		window.addEventListener("message", (event) => {
 			const msg = event.data as BridgeMessage | undefined;
 			if (
-				event.source === window &&
-				msg?.source === BRIDGE &&
-				msg.type === "hello"
+				event.source !== window ||
+				msg?.source !== BRIDGE ||
+				msg.type !== "power"
 			)
-				void load();
+				return;
+			on = msg.on;
+			// Включили — загружаем; выключили — отменяем загрузку, если она идёт.
+			if (on) void load();
+			else generation++;
 		});
 		console.info("[Words EX] youtube.main");
 	},

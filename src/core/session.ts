@@ -1,30 +1,38 @@
+import { effect } from "@preact/signals";
 import type { Cue } from "./cues";
 import { listenKeys } from "./keys";
 import {
 	type Effect,
-	IDLE,
 	type NavState,
+	OFF,
 	onExternal,
 	onFrame,
 	onKey,
+	onMode,
+	onPower,
+	onReset,
 } from "./navigation";
 import type { PlayerControl, SubtitleSource } from "./ports";
+import type { TabState } from "./tab-state";
 
 export interface OverlayControl {
 	show(cue: Cue): void;
 	hide(): void;
+	/** Родные субтитры сайта: видны, пока расширение выключено. */
+	setNative(visible: boolean): void;
 }
 
-/** Цикл С1: источник субтитров, плеер и оверлей связываются навигацией. Сайта ядро не знает. */
+/** Циклы С1 и С2: источник субтитров, плеер и оверлей связываются навигацией. Сайта ядро не знает. */
 export function startSession(deps: {
 	player: PlayerControl;
 	source: SubtitleSource;
 	overlay: OverlayControl;
+	tab: TabState;
 	label: string;
 }) {
-	const { player, source, overlay, label } = deps;
+	const { player, source, overlay, tab, label } = deps;
 	let cues: Cue[] = [];
-	let state: NavState = IDLE;
+	let state: NavState = OFF;
 
 	const apply = (effects: Effect[]): boolean => {
 		let ours = false;
@@ -36,6 +44,7 @@ export function startSession(deps: {
 			else if (effect.type === "pause") player.pause();
 			else if (effect.type === "show") overlay.show(effect.cue);
 			else if (effect.type === "hide") overlay.hide();
+			else if (effect.type === "mode") tab.mode.value = effect.mode;
 		}
 		return ours;
 	};
@@ -44,11 +53,9 @@ export function startSession(deps: {
 		return apply(step.effects);
 	};
 
-	// Источник подключаем после плеера: он сразу просит MAIN прислать дорожку.
 	source.onReset(() => {
 		cues = [];
-		state = IDLE;
-		overlay.hide();
+		run(onReset(state));
 	});
 	source.onTrack((found, videoId) => {
 		cues = found ?? [];
@@ -71,5 +78,16 @@ export function startSession(deps: {
 			console.info(
 				`[Words EX] пауза +${Math.round(mediaMs - cue.endMs)} мс после конца фразы`,
 			);
+	});
+
+	// Кнопка в плеере (F2). Источник включаем после плеера: он сразу просит MAIN прислать дорожку.
+	effect(() => {
+		const on = tab.enabled.value;
+		overlay.setNative(!on);
+		run(onPower(state, on, tab.mode.peek(), player.currentMs(), cues));
+		source.setActive(on);
+	});
+	effect(() => {
+		run(onMode(state, tab.mode.value, player.currentMs(), cues));
 	});
 }

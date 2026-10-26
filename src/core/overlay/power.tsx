@@ -1,0 +1,190 @@
+import { effect, signal } from "@preact/signals";
+import { render } from "preact";
+import type { Mode } from "../navigation";
+import type { TabState } from "../tab-state";
+import { followFullscreen } from "./fullscreen";
+
+const STYLE = `
+:host { position: absolute; inset: 0; pointer-events: none; z-index: 70; }
+.menu {
+	position: absolute; pointer-events: auto; min-width: 200px; padding: 6px;
+	border-radius: 8px; background: rgba(28, 28, 28, 0.94); color: #fff;
+	font: 500 14px/1.3 system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+	transform: translateX(-50%);
+}
+button {
+	all: unset; box-sizing: border-box; display: flex; width: 100%; align-items: center;
+	justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 4px; cursor: pointer;
+}
+button:hover { background: rgba(255, 255, 255, 0.12); }
+button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+button[aria-disabled="true"]:hover { background: none; }
+.switch { width: 28px; height: 16px; border-radius: 8px; background: #666; position: relative; }
+.switch::after {
+	content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+	border-radius: 50%; background: #fff; transition: left 0.15s;
+}
+[aria-checked="true"] .switch { background: #e50914; }
+[aria-checked="true"] .switch::after { left: 14px; }
+.radio { width: 14px; text-align: center; }
+hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.15); margin: 4px 0; }
+kbd { font: inherit; opacity: 0.6; }`;
+
+const MODES: { mode: Mode; label: string; key?: string }[] = [
+	{ mode: "hear", label: "На слух" },
+	{ mode: "always", label: "Всегда", key: "H" },
+];
+
+function Menu({
+	tab,
+	at,
+}: {
+	tab: TabState;
+	at: { left: number; bottom: number };
+}) {
+	const on = tab.enabled.value;
+	return (
+		<div
+			class="menu"
+			role="menu"
+			style={{ left: `${at.left}px`, bottom: `${at.bottom}px` }}
+		>
+			<button
+				type="button"
+				role="menuitemcheckbox"
+				data-testid="power"
+				aria-checked={on}
+				onClick={() => {
+					tab.enabled.value = !on;
+				}}
+			>
+				<span>Words EX</span>
+				<span class="switch" />
+			</button>
+			<hr />
+			{MODES.map(({ mode, label, key }) => (
+				<button
+					key={mode}
+					type="button"
+					role="menuitemradio"
+					data-testid={`mode-${mode}`}
+					aria-checked={tab.mode.value === mode}
+					aria-disabled={!on}
+					onClick={() => {
+						if (on) tab.mode.value = mode;
+					}}
+				>
+					<span>
+						<span class="radio">{tab.mode.value === mode ? "●" : "○"}</span>{" "}
+						{label}
+					</span>
+					{key && <kbd>{key}</kbd>}
+				</button>
+			))}
+		</div>
+	);
+}
+
+// Значок: «EX» в рамке, во включённом состоянии рамка залита.
+const ICON = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none">
+<rect x="1.5" y="5.5" width="21" height="13" rx="3" stroke="currentColor" stroke-width="2"/>
+<text x="12" y="15.4" text-anchor="middle" font-size="8.5" font-weight="700" font-family="system-ui, sans-serif" fill="currentColor">EX</text>
+</svg>`;
+
+// События, по которым сайт ставит паузу или разворачивает плеер: до него они доходить не должны.
+const SWALLOWED = [
+	"pointerdown",
+	"pointerup",
+	"mousedown",
+	"mouseup",
+	"click",
+	"dblclick",
+] as const;
+
+function isolate(el: HTMLElement) {
+	for (const type of SWALLOWED)
+		el.addEventListener(type, (event) => {
+			event.stopPropagation();
+			// Без фокуса на кнопке: иначе Пробел «нажмёт» её ещё раз.
+			if (type === "mousedown") event.preventDefault();
+		});
+}
+
+/**
+ * Кнопка Words EX с меню: вкл/выкл и режим (F2). Куда поставить кнопку, решает платформа
+ * (`PlayerChrome`); меню живёт в контейнере плеера и уезжает в полноэкранный режим.
+ */
+export function mountPowerMenu(
+	container: HTMLElement,
+	tab: TabState,
+): HTMLButtonElement {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.id = "words-ex-button";
+	button.tabIndex = -1;
+	button.title = "Words EX";
+	button.setAttribute("aria-label", "Words EX");
+	button.setAttribute("aria-haspopup", "menu");
+	button.innerHTML = ICON;
+	const rect = button.querySelector("rect");
+	const text = button.querySelector("text");
+	effect(() => {
+		const on = tab.enabled.value;
+		button.setAttribute("aria-pressed", String(on));
+		rect?.setAttribute("fill", on ? "currentColor" : "none");
+		text?.setAttribute("fill", on ? "#000" : "currentColor");
+	});
+
+	const host = document.createElement("div");
+	host.id = "words-ex-menu";
+	const root = host.attachShadow({ mode: "open" });
+	const style = document.createElement("style");
+	style.textContent = STYLE;
+	const mountPoint = document.createElement("div");
+	root.append(style, mountPoint);
+	container.append(host);
+	followFullscreen(host, container);
+	isolate(host);
+	isolate(button);
+
+	// Где открыто меню: над кнопкой, в координатах host.
+	const at = signal<{ left: number; bottom: number } | null>(null);
+	const open = () => {
+		const b = button.getBoundingClientRect();
+		const h = host.getBoundingClientRect();
+		at.value = {
+			left: Math.min(
+				Math.max(b.left + b.width / 2 - h.left, 110),
+				h.width - 110,
+			),
+			bottom: h.bottom - b.top + 8,
+		};
+	};
+	effect(() => {
+		const where = at.value;
+		button.setAttribute("aria-expanded", String(!!where));
+		render(where ? <Menu tab={tab} at={where} /> : null, mountPoint);
+	});
+	button.addEventListener("click", () => {
+		if (at.value) at.value = null;
+		else open();
+	});
+	// Закрыть кликом мимо меню и Escape.
+	document.addEventListener(
+		"pointerdown",
+		(event) => {
+			const path = event.composedPath();
+			if (at.value && !path.includes(host) && !path.includes(button))
+				at.value = null;
+		},
+		true,
+	);
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (at.value && event.key === "Escape") at.value = null;
+		},
+		true,
+	);
+	return button;
+}

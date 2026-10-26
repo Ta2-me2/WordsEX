@@ -7,6 +7,7 @@ import {
 } from "../adapters/platforms/netflix/bridge";
 import {
 	fileMatches,
+	findSame,
 	pickTrack,
 	type TextTrack,
 } from "../adapters/platforms/netflix/tracks";
@@ -70,11 +71,16 @@ export default defineContentScript({
 	world: "MAIN",
 	runAt: "document_start",
 	main() {
+		// Выключено (F2): TTML ловим молча (сайт от этого не меняется), но дорожку не трогаем.
+		let on = false;
 		let videoId: string | null = null;
 		let files: CapturedFile[] = [];
 		let wanted: TextTrack | null = null;
 		let switched = false;
-		// Что ушло контент-скрипту о текущем видео: повторяем на его `hello`.
+		// Дорожка пользователя до нашего переключения: при выключении возвращаем её.
+		// Переживает смену серии — Netflix помнит выбор и на следующей.
+		let before: TextTrack | null = null;
+		// Что ушло контент-скрипту о текущем видео: повторяем на его `power: on`.
 		let sent: NetflixMessage | null = null;
 		const send = (msg: NetflixMessage) => {
 			sent = msg;
@@ -91,7 +97,7 @@ export default defineContentScript({
 
 		// Выбираем дорожку по списку плеера и ждём её файл; если плеер качал другую — переключаем.
 		const resolve = () => {
-			if (!videoId || sent) return;
+			if (!on || !videoId || sent) return;
 			const player = netflixPlayer();
 			const list = player?.getTimedTextTrackList?.();
 			if (!player || !list?.length) return;
@@ -111,8 +117,25 @@ export default defineContentScript({
 				player.getTimedTextTrack?.()?.trackId !== target.trackId
 			) {
 				switched = true;
+				before ??= player.getTimedTextTrack?.() ?? null;
 				player.setTimedTextTrack?.(target);
 			}
+		};
+
+		// Выключили: если плеер всё ещё на нашей дорожке — возвращаем дорожку пользователя.
+		const restore = () => {
+			const player = netflixPlayer();
+			const list = player?.getTimedTextTrackList?.();
+			const current = player?.getTimedTextTrack?.();
+			if (player && list && before && current) {
+				const ours = pickTrack(list);
+				const back = findSame(list, before);
+				if (ours?.trackId === current.trackId && back)
+					player.setTimedTextTrack?.(back);
+			}
+			before = null;
+			switched = false;
+			sent = null;
 		};
 
 		const reset = () => {
@@ -161,9 +184,11 @@ export default defineContentScript({
 		} as typeof XMLHttpRequest.prototype.open;
 
 		onMessage((msg) => {
-			if (msg.type === "hello") {
+			if (msg.type === "power") {
+				on = msg.on;
 				// Контент-скрипт стартует позже MAIN: повторяем уже отправленное.
-				if (sent) post(sent);
+				if (!on) restore();
+				else if (sent) post(sent);
 				else resolve();
 			} else if (msg.type === "cmd") {
 				const player = netflixPlayer();

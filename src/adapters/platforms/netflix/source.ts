@@ -17,10 +17,9 @@ export function createNetflixSource(): SubtitleSource {
 			for (const cb of trackCbs) cb(cues.length ? cues : null, msg.videoId);
 		}
 	});
-	// Контент-скрипт стартует позже MAIN: просим прислать дорожку ещё раз.
-	post({ source: BRIDGE, type: "hello" });
 	return {
 		onTrack: (cb) => void trackCbs.push(cb),
 		onReset: (cb) => void resetCbs.push(cb),
+		setActive: (on) => post({ source: BRIDGE, type: "power", on }),
 	};
 }

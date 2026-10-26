@@ -23,11 +23,12 @@ export function createYoutubeSource(): SubtitleSource {
 			for (const cb of trackCbs) cb(cues.length ? cues : null, msg.videoId);
 		}
 	});
-	// Контент-скрипт стартует позже MAIN: просим прислать дорожку ещё раз.
-	const hello: BridgeMessage = { source: BRIDGE, type: "hello" };
-	window.postMessage(hello, "*");
 	return {
 		onTrack: (cb) => void trackCbs.push(cb),
 		onReset: (cb) => void resetCbs.push(cb),
+		setActive(on) {
+			const power: BridgeMessage = { source: BRIDGE, type: "power", on };
+			window.postMessage(power, "*");
+		},
 	};
 }

@@ -1,10 +1,13 @@
 import { defineContentScript } from "#imports";
 import { BRIDGE } from "../adapters/platforms/bridge";
 import { post } from "../adapters/platforms/netflix/bridge";
+import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
 import { mountOverlay } from "../core/overlay/mount";
+import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
+import { loadTabState, pageSessionStorage } from "../core/tab-state";
 
 const POLL_MS = 250;
 
@@ -37,9 +40,12 @@ export default defineContentScript({
 		const overlay = mountOverlay(container, {
 			nativeCss: ".player-timedtext{display:none!important}",
 		});
+		const tab = loadTabState(pageSessionStorage());
+		createNetflixChrome(container).placeButton(mountPowerMenu(container, tab));
 		startSession({
 			player,
 			overlay,
+			tab,
 			source: createNetflixSource(),
 			label: "Netflix, английская дорожка",
 		});

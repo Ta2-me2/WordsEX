@@ -35,3 +35,22 @@ export function fileMatches(
 	const cc = file.textType === "CC";
 	return track.rawTrackType === "CLOSEDCAPTIONS" ? cc : !cc;
 }
+
+/** Та же дорожка в списке другой серии: `trackId` у серий свой, поэтому ещё по языку и типу. */
+export function findSame(
+	tracks: readonly TextTrack[],
+	track: TextTrack,
+): TextTrack | null {
+	return (
+		tracks.find((t) => t.trackId === track.trackId) ??
+		tracks.find((t) =>
+			track.isNoneTrack
+				? t.isNoneTrack
+				: !t.isNoneTrack &&
+					t.bcp47 === track.bcp47 &&
+					t.rawTrackType === track.rawTrackType &&
+					t.isForcedNarrative === track.isForcedNarrative,
+		) ??
+		null
+	);
+}

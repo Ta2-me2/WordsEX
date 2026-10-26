@@ -1,8 +1,11 @@
 import { defineContentScript } from "#imports";
+import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
 import { mountOverlay } from "../core/overlay/mount";
+import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
+import { loadTabState, pageSessionStorage } from "../core/tab-state";
 
 const POLL_MS = 250;
 
@@ -32,10 +35,12 @@ export default defineContentScript({
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 		});
-		// Источник создаём после плеера: он сразу просит MAIN прислать дорожку.
+		const tab = loadTabState(pageSessionStorage());
+		createYoutubeChrome(container).placeButton(mountPowerMenu(container, tab));
 		startSession({
 			player,
 			overlay,
+			tab,
 			source: createYoutubeSource(),
 			label: "YouTube, дорожка от людей",
 		});

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { fixture, serveVideo, withExtension } from "./helpers";
+import { fixture, isOn, serveVideo, setPower, withExtension } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
 
@@ -15,7 +15,7 @@ const CUES = [
 
 // Netflix в Chromium не играет (нет Widevine): страница-двойник на домене netflix.com
 // с API плеера, как его нашла разведка 2a, и CDN субтитров.
-async function openFakeNetflix(context: BrowserContext) {
+async function openFakeNetflix(context: BrowserContext, enabled = true) {
 	await context.route("https://*.oca.nflxvideo.net/**", (route) => {
 		const id = new URL(route.request().url()).searchParams.get("t") ?? "";
 		const file = id.startsWith("1002")
@@ -41,9 +41,13 @@ async function openFakeNetflix(context: BrowserContext) {
 	const logs: string[] = [];
 	page.on("console", (m) => logs.push(m.text()));
 	await page.goto("https://www.netflix.com/watch/1001");
-	await expect.poll(() => logs.join("\n")).toContain("5 фраз для 1001");
+	if (enabled) {
+		await setPower(page, true);
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для 1001");
+	}
 	await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
-	await page.locator("body").click();
+	// Фокус странице — кликом в пустой угол: клик по плееру ставит паузу.
+	await page.mouse.click(5, 715);
 	return { page, logs };
 }
 
@@ -184,7 +188,7 @@ test("Netflix: перемотка пользователем отменяет п
 test("Netflix: полноэкранный режим — оверлей виден, ← работает", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeNetflix(context);
-		await page.locator("#fs").click();
+		await page.locator('[data-uia="control-fullscreen-enter"]').click();
 		await expect
 			.poll(() =>
 				page.evaluate(() =>
@@ -199,6 +203,16 @@ test("Netflix: полноэкранный режим — оверлей виде
 		await expect(cueText(page)).toHaveText("Second line.");
 		await expect(cueText(page)).toBeVisible();
 		await expectPausedAtEnd(page, 1);
+		// Кнопка и меню — внутри полноэкранного элемента.
+		await setPower(page, false);
+		await expect(native(page)).toBeVisible();
+		expect(
+			await page.evaluate(() =>
+				document.fullscreenElement?.contains(
+					document.querySelector("#words-ex-button"),
+				),
+			),
+		).toBe(true);
 	});
 });
 
@@ -218,5 +232,107 @@ test("Netflix: следующая серия — состояние сброше
 		await userSeek(page, 4500);
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("Other episode.");
+	});
+});
+
+// Этап 3: кнопка в плеере и режим «всегда».
+const native = (page: Page) => page.locator(".player-timedtext");
+
+test("Netflix: выключено — дорожка не трогается, родные субтитры, ← уходит сайту", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context, false);
+		await page.waitForTimeout(1500);
+		expect(await isOn(page)).toBe("false");
+		expect(await pageValue<string[]>(page, "__setTrackCalls")).toEqual([]);
+		await expect(native(page)).toBeVisible();
+		await page.keyboard.press("ArrowLeft");
+		expect(await pageValue<string[]>(page, "__siteKeys")).toContain(
+			"ArrowLeft",
+		);
+		await expect(cueText(page)).toHaveCount(0);
+		expect(logs.join("\n")).not.toContain("фраз для");
+	});
+});
+
+test("Netflix: включено — en и С1; выключено — дорожка пользователя вернулась", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		expect(await pageValue<string[]>(page, "__setTrackCalls")).toEqual(["en"]);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+
+		await setPower(page, false);
+		await expect(cueText(page)).toHaveCount(0);
+		await expect(native(page)).toBeVisible();
+		await expect
+			.poll(() => pageValue<string[]>(page, "__setTrackCalls"))
+			.toEqual(["en", "cc"]);
+
+		// Снова включили: файл уже пойман, переключать дорожку не нужно.
+		await setPower(page, true);
+		await expect(native(page)).toBeHidden();
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		expect(await pageValue<string[]>(page, "__setTrackCalls")).toEqual([
+			"en",
+			"cc",
+		]);
+	});
+});
+
+test("Netflix: «всегда» — ← в начало фразы без паузы, только через API плеера", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await page.keyboard.press("h");
+		await userSeek(page, 7800);
+		await expect(cueText(page)).toHaveText("Third line.");
+		// Фраза идёт уже ≥ 0,7 с, а ← всё равно на фразу раньше.
+		await page.keyboard.press("ArrowLeft");
+		await expect
+			.poll(async () => (await pageValue<number[]>(page, "__apiSeeks")).at(-1))
+			.toBe(4000);
+		await expect.poll(async () => (await state(page)).ms).toBeGreaterThan(6300);
+		expect((await state(page)).paused).toBe(false);
+		await expect(cueText(page)).toHaveCount(0);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+test("Netflix: следующая серия — включено и «всегда» сохранились", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await setPower(page, true, "always");
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("1 фраз для 1002");
+		await userSeek(page, 2500);
+		await expect(cueText(page)).toHaveText("Other episode.");
+		expect(await isOn(page)).toBe("true");
+		await expect(native(page)).toBeHidden();
+	});
+});
+
+test("Netflix: кнопка переживает перерисовку панели, клик по ней не ставит паузу", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		const placed = page.locator(
+			'[data-uia="controls-standard"] #words-ex-button',
+		);
+		await expect(placed).toHaveCount(1);
+		await page.evaluate(() =>
+			(window as unknown as { __hideControls(): void }).__hideControls(),
+		);
+		await expect(placed).toHaveCount(0);
+		await page.evaluate(() =>
+			(window as unknown as { __showControls(): void }).__showControls(),
+		);
+		await expect(placed).toHaveCount(1);
+
+		await setPower(page, true, "hear");
+		expect(await pageValue<number>(page, "__playerClicks")).toBe(0);
+		expect((await state(page)).paused).toBe(false);
 	});
 });

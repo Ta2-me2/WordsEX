@@ -1,10 +1,15 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>fake youtube</title></head>
+<head><meta charset="utf-8"><title>fake youtube</title>
+<style>.ytp-right-controls{display:flex}.ytp-button{width:48px;height:48px}</style></head>
 <body>
 <div id="movie_player">
 	<div id="fs-box"><video src="/e2e/video.webm" muted width="320" height="180"></video></div>
 	<div class="ytp-caption-window-container">native caption</div>
+	<div class="ytp-chrome-bottom"><div class="ytp-chrome-controls">
+		<div class="ytp-left-controls"><button type="button" class="ytp-play-button ytp-button" aria-label="Play"></button></div>
+		<div class="ytp-right-controls"></div>
+	</div></div>
 </div>
 <button type="button" id="fs-player" onclick="document.getElementById('movie_player').requestFullscreen()">fs player</button>
 <button type="button" id="fs-box-btn" onclick="document.getElementById('fs-box').requestFullscreen()">fs box</button>
@@ -16,6 +21,27 @@
 	window.__seeks = [];
 	const video = document.querySelector("video");
 	video.addEventListener("seeked", () => window.__seeks.push(video.currentTime * 1000));
+
+	// Как настоящий YouTube: ← — назад на 5 с, если фокус не в поле ввода; клик по видео — пауза или play.
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "ArrowLeft" && !e.target.closest?.("input"))
+			video.currentTime = Math.max(0, video.currentTime - 5);
+	});
+	window.__videoClicks = 0;
+	video.addEventListener("click", () => {
+		window.__videoClicks++;
+		if (video.paused) video.play(); else video.pause();
+	});
+	// Правая часть панели; YouTube иногда рисует её заново.
+	const right = document.querySelector(".ytp-right-controls");
+	window.__rerenderControls = () => {
+		right.innerHTML = '<button type="button" class="ytp-subtitles-button ytp-button" aria-label="Subtitles"></button>' +
+			'<button type="button" class="ytp-settings-button ytp-button" aria-label="Settings"></button>' +
+			'<button type="button" class="ytp-fullscreen-button ytp-button" aria-label="Full screen"></button>';
+		right.querySelector(".ytp-fullscreen-button").onclick = () =>
+			document.getElementById("movie_player").requestFullscreen();
+	};
+	window.__rerenderControls();
 
 	let videoId = "e2e";
 	const player = document.getElementById("movie_player");

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	fileMatches,
+	findSame,
 	pickTrack,
 	type TextTrack,
 } from "../../src/adapters/platforms/netflix/tracks";
@@ -63,5 +64,39 @@ describe("fileMatches", () => {
 		[subs, "ja", "SUBTITLES", false],
 	] as const)("%#", (track, lang, textType, ok) => {
 		expect(fileMatches(track, { lang, textType })).toBe(ok);
+	});
+});
+
+describe("findSame", () => {
+	const track = (over: Partial<TextTrack>): TextTrack => ({
+		trackId: "x",
+		bcp47: "en",
+		rawTrackType: "SUBTITLES",
+		isNoneTrack: false,
+		isForcedNarrative: false,
+		...over,
+	});
+	const list = [
+		track({ trackId: "off-2", bcp47: null, isNoneTrack: true }),
+		track({ trackId: "en-2" }),
+		track({ trackId: "cc-2", rawTrackType: "CLOSEDCAPTIONS" }),
+	];
+
+	it("та же серия — по trackId", () => {
+		expect(findSame(list, track({ trackId: "cc-2" }))?.trackId).toBe("cc-2");
+	});
+
+	it("другая серия — по языку и типу, «выкл.» — по isNoneTrack", () => {
+		expect(
+			findSame(list, track({ trackId: "cc-1", rawTrackType: "CLOSEDCAPTIONS" }))
+				?.trackId,
+		).toBe("cc-2");
+		expect(
+			findSame(
+				list,
+				track({ trackId: "off-1", bcp47: null, isNoneTrack: true }),
+			)?.trackId,
+		).toBe("off-2");
+		expect(findSame(list, track({ trackId: "ja-1", bcp47: "ja" }))).toBeNull();
 	});
 });

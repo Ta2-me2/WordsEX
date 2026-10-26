@@ -3,10 +3,15 @@ import type { Cue } from "../../src/core/cues";
 import {
 	BACK_THRESHOLD_MS,
 	IDLE,
+	type NavKey,
 	type NavState,
+	OFF,
 	onExternal,
 	onFrame,
 	onKey,
+	onMode,
+	onPower,
+	onReset,
 } from "../../src/core/navigation";
 
 const cue = (i: number, startMs: number, endMs: number): Cue => ({
@@ -25,6 +30,12 @@ const peek = (
 	index,
 	awaitingPause,
 	arrived,
+});
+
+const follow = (shown: number, pending: number | null = null): NavState => ({
+	kind: "follow",
+	shown,
+	pending,
 });
 
 // Фраза, на которую ушла перемотка (или null).
@@ -155,5 +166,371 @@ describe("onExternal", () => {
 
 	it("в idle ничего не делает", () => {
 		expect(onExternal(IDLE).effects).toEqual([]);
+	});
+});
+
+// Этап 3: таблица «клавиша × режим × состояние → действие» (F3).
+// Действие — новое состояние, типы эффектов и фраза, куда ушла перемотка.
+describe("клавиша × режим × состояние", () => {
+	type Row = [
+		string,
+		NavState,
+		NavKey,
+		number,
+		NavState,
+		string[],
+		number | null,
+	];
+	const S = "swallow";
+	const P = "passThrough";
+	const rows: Row[] = [
+		// Выключено: всё уходит сайту.
+		["выкл", OFF, "ArrowLeft", 2900, OFF, [P], null],
+		["выкл", OFF, "ArrowRight", 2900, OFF, [P], null],
+		["выкл", OFF, "ArrowDown", 2900, OFF, [P], null],
+		["выкл", OFF, "Space", 2900, OFF, [P], null],
+		["выкл", OFF, "KeyH", 2900, OFF, [P], null],
+		// «На слух», ничего не показано.
+		["на слух", IDLE, "ArrowLeft", 2900, peek(0), ["seek", "show", "play"], 0],
+		["на слух", IDLE, "ArrowRight", 2900, peek(1), ["seek", "show", "play"], 1],
+		["на слух", IDLE, "ArrowDown", 2900, peek(0), ["seek", "show", "play"], 0],
+		["на слух", IDLE, "Space", 2900, IDLE, [P], null],
+		["на слух", IDLE, "KeyH", 2900, follow(0), ["mode", "show"], null],
+		[
+			"на слух, между фразами",
+			IDLE,
+			"KeyH",
+			4000,
+			follow(-1),
+			["mode", "hide"],
+			null,
+		],
+		// «На слух», подсмотр ждёт паузы.
+		[
+			"подсмотр",
+			peek(1),
+			"ArrowLeft",
+			5500,
+			peek(0),
+			["seek", "show", "play"],
+			0,
+		],
+		[
+			"подсмотр",
+			peek(1),
+			"ArrowRight",
+			5500,
+			peek(2),
+			["seek", "show", "play"],
+			2,
+		],
+		[
+			"подсмотр",
+			peek(1),
+			"ArrowDown",
+			5500,
+			peek(1),
+			["seek", "show", "play"],
+			1,
+		],
+		["подсмотр", peek(1), "Space", 5500, IDLE, ["hide", "play"], null],
+		[
+			"подсмотр: H отменяет паузу",
+			peek(1),
+			"KeyH",
+			5500,
+			follow(1),
+			["mode", "show"],
+			null,
+		],
+		// «На слух», на паузе в конце фразы.
+		[
+			"пауза подсмотра",
+			peek(1, false),
+			"ArrowLeft",
+			7000,
+			peek(0),
+			["seek", "show", "play"],
+			0,
+		],
+		[
+			"пауза подсмотра",
+			peek(1, false),
+			"ArrowRight",
+			7000,
+			peek(2),
+			["seek", "show", "play"],
+			2,
+		],
+		[
+			"пауза подсмотра",
+			peek(1, false),
+			"ArrowDown",
+			7000,
+			peek(1),
+			["seek", "show", "play"],
+			1,
+		],
+		[
+			"пауза подсмотра",
+			peek(1, false),
+			"Space",
+			7000,
+			IDLE,
+			["hide", "play"],
+			null,
+		],
+		[
+			"пауза подсмотра",
+			peek(1, false),
+			"KeyH",
+			7000,
+			follow(-1),
+			["mode", "hide"],
+			null,
+		],
+		// «Всегда», между фразами.
+		[
+			"всегда, нет фразы",
+			follow(-1),
+			"ArrowLeft",
+			4000,
+			follow(0, 0),
+			["seek", "show"],
+			0,
+		],
+		[
+			"всегда, нет фразы",
+			follow(-1),
+			"ArrowRight",
+			4000,
+			follow(1, 1),
+			["seek", "show"],
+			1,
+		],
+		[
+			"всегда, нет фразы",
+			follow(-1),
+			"ArrowDown",
+			4000,
+			follow(0, 0),
+			["seek", "show"],
+			0,
+		],
+		["всегда, нет фразы", follow(-1), "Space", 4000, follow(-1), [P], null],
+		[
+			"всегда, нет фразы",
+			follow(-1),
+			"KeyH",
+			4000,
+			IDLE,
+			["mode", "hide"],
+			null,
+		],
+		// «Всегда», идёт фраза: без паузы и без play.
+		[
+			"всегда, фраза ≥ 0,7 с: ← на фразу раньше, не в начало текущей",
+			follow(1),
+			"ArrowLeft",
+			6000,
+			follow(0, 0),
+			["seek", "show"],
+			0,
+		],
+		[
+			"всегда, фраза < 0,7 с: тоже фраза раньше",
+			follow(1),
+			"ArrowLeft",
+			5300,
+			follow(0, 0),
+			["seek", "show"],
+			0,
+		],
+		[
+			"всегда, фраза",
+			follow(1),
+			"ArrowRight",
+			6000,
+			follow(2, 2),
+			["seek", "show"],
+			2,
+		],
+		[
+			"всегда, фраза",
+			follow(1),
+			"ArrowDown",
+			6000,
+			follow(1, 1),
+			["seek", "show"],
+			1,
+		],
+		["всегда, фраза", follow(1), "Space", 6000, follow(1), [P], null],
+		["всегда, фраза", follow(1), "KeyH", 6000, IDLE, ["mode", "hide"], null],
+		// «Всегда», своя перемотка ещё не дошла: время старое, считаем от цели.
+		[
+			"всегда, перемотка в пути",
+			follow(1, 1),
+			"ArrowLeft",
+			8500,
+			follow(0, 0),
+			["seek", "show"],
+			0,
+		],
+		[
+			"всегда, перемотка в пути",
+			follow(1, 1),
+			"ArrowRight",
+			8500,
+			follow(2, 2),
+			["seek", "show"],
+			2,
+		],
+		[
+			"всегда, перемотка в пути",
+			follow(1, 1),
+			"ArrowDown",
+			8500,
+			follow(1, 1),
+			["seek", "show"],
+			1,
+		],
+		[
+			"всегда, первая фраза",
+			follow(0, 0),
+			"ArrowLeft",
+			3000,
+			follow(0, 0),
+			["seek", "show"],
+			0,
+		],
+		[
+			"всегда, последняя фраза",
+			follow(2),
+			"ArrowRight",
+			8500,
+			follow(2),
+			[S],
+			null,
+		],
+		[
+			"всегда, до первой фразы",
+			follow(-1),
+			"ArrowLeft",
+			500,
+			follow(-1),
+			[S],
+			null,
+		],
+	];
+	it.each(rows)("%s: %s", (_name, from, key, nowMs, state, effects, seekTo) => {
+		const step = onKey(from, key, nowMs, cues);
+		expect(step.state).toEqual(state);
+		expect(step.effects.map((e) => e.type)).toEqual(effects);
+		expect(target(step)).toBe(seekTo);
+	});
+
+	it("H пишет режим в эффекте", () => {
+		expect(onKey(IDLE, "KeyH", 2900, cues).effects[0]).toEqual({
+			type: "mode",
+			mode: "always",
+		});
+		expect(onKey(follow(0), "KeyH", 2900, cues).effects[0]).toEqual({
+			type: "mode",
+			mode: "hear",
+		});
+	});
+
+	it("без субтитров стрелки уходят сайту, H — наша", () => {
+		expect(onKey(follow(-1), "ArrowLeft", 2000, []).effects).toEqual([
+			{ type: "passThrough" },
+		]);
+		expect(onKey(IDLE, "KeyH", 2000, []).state).toEqual(follow(-1));
+	});
+});
+
+describe("onFrame в «всегда»", () => {
+	it("показывает фразу под кадром только при смене", () => {
+		const step = onFrame(follow(-1), 1000, cues);
+		expect(step.state).toEqual(follow(0));
+		expect(step.effects.map((e) => e.type)).toEqual(["show"]);
+		expect(onFrame(step.state, 2000, cues).effects).toEqual([]);
+		const gap = onFrame(step.state, 3000, cues);
+		expect(gap.state).toEqual(follow(-1));
+		expect(gap.effects).toEqual([{ type: "hide" }]);
+	});
+
+	it("кадр старой позиции до прихода перемотки ничего не меняет", () => {
+		const step = onFrame(follow(0, 0), 9500, cues);
+		expect(step.state).toEqual(follow(0, 0));
+		expect(step.effects).toEqual([]);
+	});
+
+	it("пришли чуть раньше начала — фраза остаётся показанной", () => {
+		expect(onFrame(follow(1, 1), 4900, cues)).toEqual({
+			state: follow(1, 1),
+			effects: [],
+		});
+	});
+
+	it("кадр внутри цели снимает pending, паузы нет", () => {
+		const step = onFrame(follow(1, 1), 5010, cues);
+		expect(step.state).toEqual(follow(1));
+		expect(step.effects).toEqual([]);
+		// Конец фразы: скрыть, но не пауза.
+		expect(onFrame(step.state, 7000, cues).effects).toEqual([{ type: "hide" }]);
+	});
+
+	it("внешняя перемотка забывает цель своей", () => {
+		expect(onExternal(follow(1, 1))).toEqual({ state: follow(1), effects: [] });
+	});
+});
+
+describe("onMode, onPower, onReset", () => {
+	it("«всегда» сразу показывает фразу под временем: на паузе кадров нет", () => {
+		expect(onMode(IDLE, "always", 5500, cues)).toEqual({
+			state: follow(1),
+			effects: [{ type: "show", cue: cues[1] }],
+		});
+	});
+
+	it("«всегда» отменяет подсмотр и отложенную паузу", () => {
+		const step = onMode(peek(1), "always", 5500, cues);
+		expect(step.state).toEqual(follow(1));
+		expect(onFrame(step.state, 7000, cues).effects).toEqual([{ type: "hide" }]);
+	});
+
+	it("«на слух» скрывает фразу", () => {
+		expect(onMode(follow(1), "hear", 5500, cues)).toEqual({
+			state: IDLE,
+			effects: [{ type: "hide" }],
+		});
+	});
+
+	it("тот же режим и выключенное состояние ничего не меняют", () => {
+		expect(onMode(follow(1), "always", 5500, cues).effects).toEqual([]);
+		expect(onMode(peek(1), "hear", 5500, cues).effects).toEqual([]);
+		expect(onMode(OFF, "always", 5500, cues)).toEqual({
+			state: OFF,
+			effects: [],
+		});
+	});
+
+	it("включение — в выбранный режим, выключение скрывает всё", () => {
+		expect(onPower(OFF, true, "hear", 5500, cues)).toEqual({
+			state: IDLE,
+			effects: [],
+		});
+		expect(onPower(OFF, true, "always", 5500, cues).state).toEqual(follow(1));
+		expect(onPower(peek(1), false, "hear", 5500, cues)).toEqual({
+			state: OFF,
+			effects: [{ type: "hide" }],
+		});
+		expect(onPower(OFF, false, "hear", 5500, cues).effects).toEqual([]);
+	});
+
+	it("смена видео сохраняет режим", () => {
+		expect(onReset(peek(1)).state).toEqual(IDLE);
+		expect(onReset(follow(1, 1)).state).toEqual(follow(-1));
+		expect(onReset(OFF)).toEqual({ state: OFF, effects: [] });
 	});
 });

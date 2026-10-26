@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { fixture, serveVideo, withExtension } from "./helpers";
+import { fixture, isOn, serveVideo, setPower, withExtension } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
 
@@ -14,7 +14,7 @@ const CUES = [
 ] as const;
 
 // Живой YouTube в автотесте хрупок (согласие, капча, pot), поэтому страница-двойник на домене youtube.com.
-async function openFakeYoutube(context: BrowserContext) {
+async function openFakeYoutube(context: BrowserContext, enabled = true) {
 	await context.route("https://www.youtube.com/**", (route) => {
 		const url = new URL(route.request().url());
 		if (url.pathname === "/api/timedtext") {
@@ -34,12 +34,17 @@ async function openFakeYoutube(context: BrowserContext) {
 	const logs: string[] = [];
 	page.on("console", (m) => logs.push(m.text()));
 	await page.goto("https://www.youtube.com/watch?v=e2e");
-	await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+	// Новая вкладка начинает выключенной: включаем кнопкой в плеере.
+	if (enabled) {
+		await setPower(page, true);
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+	}
 	await page.locator("video").evaluate((v: HTMLVideoElement) => {
 		v.muted = true;
 		return v.play();
 	});
-	await page.locator("body").click();
+	// Фокус странице — кликом в пустой угол: клик по плееру ставит паузу.
+	await page.mouse.click(5, 715);
 	return { page, logs };
 }
 
@@ -203,3 +208,178 @@ for (const [name, button, insideAlready] of [
 		});
 	});
 }
+
+// Этап 3: кнопка в плеере и режим «всегда».
+const nativeCaptions = (page: Page) =>
+	page.locator(".ytp-caption-window-container");
+const siteKeys = (page: Page) =>
+	page.evaluate(
+		() => (window as unknown as { __siteKeys: string[] }).__siteKeys,
+	);
+const lastSeek = (page: Page) =>
+	page.evaluate(
+		() => (window as unknown as { __seeks: number[] }).__seeks.at(-1) ?? 0,
+	);
+
+test("выключено: ← перематывает на 5 с силами сайта, родные субтитры на месте", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false);
+		expect(await isOn(page)).toBe("false");
+		await expect(nativeCaptions(page)).toBeVisible();
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 8000);
+		await page.keyboard.press("ArrowLeft");
+		await expect.poll(async () => (await state(page)).ms).toBeLessThan(3100);
+		expect((await state(page)).ms).toBeGreaterThanOrEqual(2900);
+		await expect(cueText(page)).toHaveCount(0);
+		expect(await siteKeys(page)).toContain("ArrowLeft");
+		// Выключенный MAIN субтитры не качает.
+		expect(logs.join("\n")).not.toContain("фраз для");
+	});
+});
+
+test("кнопка: включено — работает С1, выключено — снова сайт", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false);
+		await setPower(page, true);
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+		expect(await isOn(page)).toBe("true");
+		await expect(nativeCaptions(page)).toBeHidden();
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+
+		await setPower(page, false);
+		await expect(cueText(page)).toHaveCount(0);
+		await expect(nativeCaptions(page)).toBeVisible();
+		await setTime(page, 8000);
+		await page.keyboard.press("ArrowLeft");
+		await expect.poll(async () => (await state(page)).ms).toBeLessThan(3100);
+		await expect(cueText(page)).toHaveCount(0);
+	});
+});
+
+test("H: в «всегда» фраза видна по ходу видео, ← → ↓ без паузы; H назад — «на слух»", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await page.keyboard.press("h");
+		await expect(
+			page.locator('#words-ex-button[aria-pressed="true"]'),
+		).toHaveCount(1);
+		await setTime(page, 4500);
+		await expect(cueText(page)).toHaveText("Second line.");
+		await setTime(page, 6300);
+		await expect(cueText(page)).toHaveCount(0);
+
+		// ← в «всегда» — на фразу раньше, даже если текущая идёт уже ≥ 0,7 с.
+		await setTime(page, 7800);
+		await expect(cueText(page)).toHaveText("Third line.");
+		await page.keyboard.press("ArrowLeft");
+		await expect.poll(() => lastSeek(page)).toBeLessThan(4150);
+		expect(await lastSeek(page)).toBeGreaterThanOrEqual(3850);
+		await expect(cueText(page)).toHaveText("Second line.");
+		// Конец фразы прошёл, а видео играет дальше.
+		await expect.poll(async () => (await state(page)).ms).toBeGreaterThan(6300);
+		expect((await state(page)).paused).toBe(false);
+
+		// Между второй и третьей фразой → — на третью.
+		await setTime(page, 6400);
+		await page.keyboard.press("ArrowRight");
+		await expect.poll(() => lastSeek(page)).toBeGreaterThanOrEqual(6850);
+		expect(await lastSeek(page)).toBeLessThan(7150);
+		await expect(cueText(page)).toHaveText("Third line.");
+		await setTime(page, 8500);
+		await page.keyboard.press("ArrowDown");
+		await expect.poll(() => lastSeek(page)).toBeLessThan(7150);
+		await expect(cueText(page)).toHaveText("Third line.");
+		expect((await state(page)).paused).toBe(false);
+
+		// Пробел в «всегда» — сайту.
+		await page.keyboard.press("Space");
+		expect(await siteKeys(page)).toContain(" ");
+
+		await page.keyboard.press("h");
+		await expect(cueText(page)).toHaveCount(0);
+		await page.locator("#words-ex-button").click();
+		await expect(
+			page.locator('#words-ex-menu [data-testid="mode-hear"]'),
+		).toHaveAttribute("aria-checked", "true");
+	});
+});
+
+test("режим из меню; включено и режим держатся на вкладке: другое видео, перезагрузка", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await setPower(page, true, "always");
+		await page.evaluate(() =>
+			(window as unknown as { __navigate: (id: string) => void }).__navigate(
+				"e2b",
+			),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("1 фраз для e2b");
+		await setTime(page, 2500);
+		await expect(cueText(page)).toHaveText("Other video.");
+
+		await page.reload();
+		await expect
+			.poll(() => logs.filter((l) => l.includes("5 фраз для e2e")).length)
+			.toBe(2);
+		expect(await isOn(page)).toBe("true");
+		await expect(nativeCaptions(page)).toBeHidden();
+		await setTime(page, 4500);
+		await expect(cueText(page)).toHaveText("Second line.");
+
+		// Новая вкладка начинает выключенной.
+		const other = await context.newPage();
+		await other.goto("https://www.youtube.com/watch?v=e2e");
+		await expect(other.locator("#words-ex-button")).toHaveAttribute(
+			"aria-pressed",
+			"false",
+		);
+	});
+});
+
+test("кнопка и меню: клик не доходит до плеера, Пробел после клика — сайту", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await expect(
+			page.locator("#words-ex-button + .ytp-subtitles-button"),
+		).toHaveCount(1);
+		await setPower(page, true, "hear");
+		expect((await state(page)).paused).toBe(false);
+		await page.keyboard.press("Space");
+		expect(await siteKeys(page)).toContain(" ");
+		await expect(page.locator("#words-ex-menu .menu")).toHaveCount(0);
+
+		// YouTube перерисовал панель — кнопка вернулась на место.
+		await page.evaluate(() =>
+			(
+				window as unknown as { __rerenderControls(): void }
+			).__rerenderControls(),
+		);
+		await expect(
+			page.locator("#words-ex-button + .ytp-subtitles-button"),
+		).toHaveCount(1);
+	});
+});
+
+test("полноэкранный режим: кнопка и меню видны и работают", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await page.locator(".ytp-fullscreen-button").click();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					document.fullscreenElement?.contains(
+						document.querySelector("#words-ex-menu"),
+					),
+				),
+			)
+			.toBe(true);
+		await setPower(page, false);
+		await expect(nativeCaptions(page)).toBeVisible();
+		await setPower(page, true);
+		await expect(nativeCaptions(page)).toBeHidden();
+	});
+});
