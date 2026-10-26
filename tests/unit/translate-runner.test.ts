@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Cue } from "../../src/core/cues";
+import type {
+	PackAvailability,
+	TranslationStore,
+	Translator,
+	TranslatorPack,
+} from "../../src/core/ports";
+import {
+	createTranslation,
+	translateTrack,
+} from "../../src/core/translate-runner";
+import type {
+	CueTranslation,
+	TranslationRecord,
+} from "../../src/core/translation";
+
+const INFO = {
+	provider: "fake",
+	model: "m",
+	promptVersion: 1,
+	kind: "local",
+} as const;
+const TRACK = "youtube:abc:en.human";
+const KEY = `${TRACK}:fake:m:1`;
+
+const cuesOf = (n: number): Cue[] =>
+	Array.from({ length: n }, (_, i) => ({
+		id: String(i),
+		startMs: i * 1000,
+		endMs: i * 1000 + 900,
+		text: `line ${i}`,
+	}));
+
+function fakeTranslator(fail?: (batch: readonly Cue[]) => boolean) {
+	const calls: string[][] = [];
+	const translator: Translator = {
+		info: INFO,
+		translateBatch: async (cues) => {
+			calls.push(cues.map((c) => c.id));
+			if (fail?.(cues)) throw new Error("отказ");
+			return cues.map((c) => ({ id: c.id, ru: `ru ${c.text}` }));
+		},
+	};
+	return { translator, calls };
+}
+
+// Хранилище в памяти: слияние пачек, как в db/library.
+function memoryStore() {
+	const rows = new Map<string, TranslationRecord>();
+	const store: TranslationStore = {
+		getTranslation: async (key) => structuredClone(rows.get(key) ?? null),
+		putTranslated: async (head, byCue, batch) => {
+			const old = rows.get(head.key);
+			rows.set(head.key, {
+				...head,
+				byCue: { ...old?.byCue, ...byCue },
+				batches: [...(old?.batches ?? []), batch],
+			});
+		},
+	};
+	return { store, rows };
+}
+
+beforeEach(() => {
+	vi.spyOn(console, "info").mockImplementation(() => {});
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+function run(
+	translator: Translator,
+	store: TranslationStore,
+	cues: Cue[],
+	signal = new AbortController().signal,
+) {
+	const seen: Record<string, CueTranslation> = {};
+	const done = translateTrack({
+		translator,
+		store,
+		trackKey: TRACK,
+		cues,
+		signal,
+		onCues: (byCue) => Object.assign(seen, byCue),
+	});
+	return { done, seen };
+}
+
+describe("translateTrack", () => {
+	it("вся дорожка пачками по 50, каждая фраза — в onCues и в кэш", async () => {
+		const { translator, calls } = fakeTranslator();
+		const { store, rows } = memoryStore();
+		const { done, seen } = run(translator, store, cuesOf(120));
+		expect(await done).toEqual({ cached: 0, translated: 120, failed: 0 });
+		expect(calls.map((c) => c.length)).toEqual([50, 50, 20]);
+		expect(Object.keys(seen)).toHaveLength(120);
+		expect(seen["7"]).toEqual({ ru: "ru line 7", idioms: [] });
+		const row = rows.get(KEY);
+		expect(Object.keys(row?.byCue ?? {})).toHaveLength(120);
+		expect(row?.batches).toEqual([
+			{ range: ["0", "49"], status: "done" },
+			{ range: ["50", "99"], status: "done" },
+			{ range: ["100", "119"], status: "done" },
+		]);
+	});
+
+	it("повторное открытие — 0 вызовов переводчика, всё из кэша", async () => {
+		const { store } = memoryStore();
+		await run(fakeTranslator().translator, store, cuesOf(60)).done;
+		const again = fakeTranslator();
+		const { done, seen } = run(again.translator, store, cuesOf(60));
+		expect(await done).toEqual({ cached: 60, translated: 0, failed: 0 });
+		expect(again.calls).toHaveLength(0);
+		expect(Object.keys(seen)).toHaveLength(60);
+	});
+
+	it("частичный кэш — переводятся только недостающие", async () => {
+		const { store } = memoryStore();
+		await store.putTranslated(
+			{
+				key: KEY,
+				trackKey: TRACK,
+				provider: "fake",
+				model: "m",
+				promptVersion: 1,
+			},
+			{ "0": { ru: "старое", idioms: [] }, "2": { ru: "старое", idioms: [] } },
+			{ range: ["0", "2"], status: "done" },
+		);
+		const { translator, calls } = fakeTranslator();
+		const { done, seen } = run(translator, store, cuesOf(4));
+		expect(await done).toEqual({ cached: 2, translated: 2, failed: 0 });
+		expect(calls).toEqual([["1", "3"]]);
+		expect(seen["0"]?.ru).toBe("старое");
+	});
+
+	it("отмена посреди дорожки: дальше ничего не пишется и не отдаётся", async () => {
+		const abort = new AbortController();
+		const { store, rows } = memoryStore();
+		const translator: Translator = {
+			info: INFO,
+			translateBatch: async (cues) => {
+				if (cues[0]?.id === "50") abort.abort();
+				return cues.map((c) => ({ id: c.id, ru: "ru" }));
+			},
+		};
+		const { done, seen } = run(translator, store, cuesOf(150), abort.signal);
+		expect((await done).translated).toBe(50);
+		expect(Object.keys(seen)).toHaveLength(50);
+		expect(Object.keys(rows.get(KEY)?.byCue ?? {})).toHaveLength(50);
+	});
+
+	it("упавшая пачка не останавливает следующие", async () => {
+		const { translator, calls } = fakeTranslator((b) => b[0]?.id === "0");
+		const { store, rows } = memoryStore();
+		const { done } = run(translator, store, cuesOf(70));
+		expect(await done).toEqual({ cached: 0, translated: 20, failed: 50 });
+		expect(calls).toHaveLength(2);
+		expect(rows.get(KEY)?.batches).toEqual([
+			{ range: ["50", "69"], status: "done" },
+		]);
+	});
+
+	it("пустой ответ и чужие id не считаются переводом", async () => {
+		const translator: Translator = {
+			info: INFO,
+			translateBatch: async () => [
+				{ id: "0", ru: "  " },
+				{ id: "1", ru: "да" },
+				{ id: "99", ru: "чужое" },
+			],
+		};
+		const { store, rows } = memoryStore();
+		expect(await run(translator, store, cuesOf(2)).done).toEqual({
+			cached: 0,
+			translated: 1,
+			failed: 1,
+		});
+		expect(Object.keys(rows.get(KEY)?.byCue ?? {})).toEqual(["1"]);
+	});
+
+	it("сломанный кэш — переводим всё", async () => {
+		const { translator } = fakeTranslator();
+		const store: TranslationStore = {
+			getTranslation: () => Promise.reject(new Error("БД")),
+			putTranslated: () => Promise.reject(new Error("БД")),
+		};
+		expect(await run(translator, store, cuesOf(3)).done).toMatchObject({
+			translated: 3,
+		});
+	});
+});
+
+function fakePack(availability: PackAvailability) {
+	const { translator, calls } = fakeTranslator();
+	let finish: (() => void) | null = null;
+	const progress: ((p: number) => void)[] = [];
+	const pack: TranslatorPack = {
+		availability: async () => availability,
+		open: async () => translator,
+		install: vi.fn((onProgress: (p: number) => void) => {
+			progress.push(onProgress);
+			return new Promise<Translator>((resolve) => {
+				finish = () => resolve(translator);
+			});
+		}),
+	};
+	return {
+		pack,
+		calls,
+		progress: (p: number) => {
+			for (const cb of progress) cb(p);
+		},
+		finish: () => finish?.(),
+	};
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("createTranslation", () => {
+	it("пакет есть: дорожка переводится, переводы в сигнале", async () => {
+		const { pack, calls } = fakePack("available");
+		const t = createTranslation({ pack, store: memoryStore().store });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(calls).toHaveLength(1);
+		expect(t.translations.value.get("2")?.ru).toBe("ru line 2");
+	});
+
+	it("пакет надо скачать: без жеста не качаем; жест — прогресс, потом перевод", async () => {
+		const p = fakePack("downloadable");
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "needs-download" });
+		expect(p.pack.install).not.toHaveBeenCalled();
+
+		t.gesture();
+		t.gesture();
+		expect(p.pack.install).toHaveBeenCalledTimes(1);
+		p.progress(0.4);
+		expect(t.status.value).toEqual({ kind: "downloading", progress: 0.4 });
+		expect(p.calls).toHaveLength(0);
+
+		p.finish();
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(p.calls).toHaveLength(1);
+	});
+
+	it("недоступен — жест ничего не делает", async () => {
+		const p = fakePack("unavailable");
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		await flush();
+		t.gesture();
+		expect(t.status.value).toEqual({ kind: "unavailable" });
+		expect(p.pack.install).not.toHaveBeenCalled();
+	});
+
+	it("setTrack(null) — перевод останавливается, переводы сброшены", async () => {
+		const { pack } = fakePack("available");
+		const { store, rows } = memoryStore();
+		const t = createTranslation({ pack, store });
+		await flush();
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		t.setTrack(null);
+		await flush();
+		expect(rows.size).toBe(0);
+		expect(t.translations.value.size).toBe(0);
+	});
+
+	it("новая дорожка — переводы прошлой не остаются", async () => {
+		const { pack } = fakePack("available");
+		const t = createTranslation({ pack, store: memoryStore().store });
+		await flush();
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.setTrack({ trackKey: "youtube:other:en.human", cues: cuesOf(1) });
+		await flush();
+		expect([...t.translations.value.keys()]).toEqual(["0"]);
+	});
+});

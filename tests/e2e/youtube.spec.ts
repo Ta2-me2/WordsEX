@@ -1,11 +1,13 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
+	fakeTranslator,
 	fixture,
 	isOn,
 	readDb,
 	serveVideo,
 	setPower,
+	translatedLines,
 	withExtension,
 } from "./helpers";
 
@@ -435,5 +437,86 @@ test("БД: запись видео и дорожки; перезагрузка 
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("Second line.");
 		await expectPausedAtEnd(page, 1);
+	});
+});
+
+const TRANSLATION_KEY = "youtube:e2e:en.human:chrome:en-ru:1";
+
+const byCue = async (context: BrowserContext) =>
+	(await readDb(context, "translations", TRANSLATION_KEY))?.byCue as
+		| Record<string, { ru: string }>
+		| undefined;
+
+test("перевод: дорожка переводится в фоне и ложится в кэш; перезагрузка — 0 переводов", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`перевод youtube:e2e:en.human: из кэша 0, переведено 5`);
+		const first = await byCue(context);
+		expect(Object.keys(first ?? {})).toHaveLength(5);
+		expect(first?.["1"]?.ru).toBe("ru: Second line.");
+		expect(await translatedLines(page)).toBe(5);
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`перевод youtube:e2e:en.human: из кэша 5, переведено 0`);
+		expect(await translatedLines(page)).toBe(0);
+		expect(await byCue(context)).toEqual(first);
+	});
+});
+
+test("перевод: пакет не скачан — клик по кнопке качает его с прогрессом, потом перевод", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await fakeTranslator(context, "downloadable");
+		const { page, logs } = await openFakeYoutube(context, false);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("переводчик: downloadable");
+		const menu = page.locator("#words-ex-menu");
+
+		// Клик по кнопке — жест: скачивание начинается сразу, прогресс в меню.
+		await page.locator("#words-ex-button").click();
+		await expect(menu.getByTestId("translator-status")).toContainText(
+			"скачивается",
+		);
+		await expect(menu.getByTestId("translator-status")).toHaveText(
+			"Перевод готов",
+		);
+		await page.keyboard.press("Escape");
+		// Выключено — не переводим, даже когда пакет готов (F2).
+		expect(await translatedLines(page)).toBe(0);
+
+		await setPower(page, true);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`перевод youtube:e2e:en.human: из кэша 0, переведено 5`);
+		expect(Object.keys((await byCue(context)) ?? {})).toHaveLength(5);
+	});
+});
+
+test("перевод: пакет не скачан и кнопку не нажимали — не качаем и не переводим", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await fakeTranslator(context, "downloadable");
+		const { page, logs } = await openFakeYoutube(context, false);
+		// Включено с прошлого раза (вкладка помнит), но жеста на этой странице не было.
+		await page.evaluate(() =>
+			sessionStorage.setItem(
+				"words-ex:tab",
+				JSON.stringify({ on: true, mode: "hear" }),
+			),
+		);
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+		await page.waitForTimeout(500);
+		expect(await translatedLines(page)).toBe(0);
+		expect(await readDb(context, "translations", TRANSLATION_KEY)).toBeNull();
+		await page.locator("#words-ex-button").click();
+		await expect(
+			page.locator("#words-ex-menu").getByTestId("translator-status"),
+		).toHaveText("Перевод готов");
+		await expect.poll(() => translatedLines(page)).toBe(5);
 	});
 });

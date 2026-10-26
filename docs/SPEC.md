@@ -320,7 +320,8 @@ README.txt   что это за файл
 - В v1 реализуются три провайдера, в таком порядке:
   1. **Chrome Translator API** — режим без ключа и запасной. Переводит только фразы, без идиом и контекстного разбора.
      - В service worker не работает, поэтому вызываем его из документа: контент-скрипт, offscreen или панель.
-     - Языковой пакет en→ru скачивается по жесту пользователя (клик по кнопке в плеере), с прогрессом.
+     - Языковой пакет en→ru скачивается по жесту пользователя (клик по кнопке в плеере или пункт «Скачать перевод» в её меню), с прогрессом в меню. Вызываем из контент-скрипта: жест есть только у документа страницы (DECISIONS п. 52).
+     - Многострочная реплика переводится по строкам (DECISIONS п. 53).
      - `lookup` и `explain` без ключа не делаем: Prompt API (Gemini Nano) не отвечает по-русски (§4).
   2. **Anthropic (Claude Haiku 5.5)** — первый облачный.
   3. **Google Gemini** — бесплатный тариф или платный Flash-Lite.
@@ -369,7 +370,7 @@ README.txt   что это за файл
 |---|---|---|
 | `videos` | `platform:videoId` | `platform`, `videoId`, `title` (у серии — название серии), `show?`, `season?`, `episode?`, `channel?`, `durationMs`, `lastOpenedAt` |
 | `tracks` | `videoKey:trackId`, `trackId` = `язык.вид` (`en.human`, `en.cc`, `en.asr`) | `lang`, `kind` (`human` \| `asr` \| `cc`), `cues: Cue[]` (до очистки), `words?` (поток слов ASR с метками времени), `fetchedAt` |
-| `translations` | `trackKey:provider:model:promptVersion` | `glossary`, `synopsis`, `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
+| `translations` | `trackKey:provider:model:promptVersion` | `trackKey`, `provider`, `model`, `promptVersion`, `glossary?`, `synopsis?` (с этапа 7), `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
 | `lookups` | `hash(lemma|expr, cueText)` | `meaningInContext`, `model`, `createdAt` |
 | `explanations` | `hash(cueText + context)` | `text`, `model` |
 | `words` | `uuid` | `videoKey`, `cueId`, `startMs`, `endMs`, `term`, `lemma`, `meaning`, `generalMeanings`, `ipa`, `example`, `exampleTranslation`, `audioKey?`, `createdAt`, `exportedAt?` |

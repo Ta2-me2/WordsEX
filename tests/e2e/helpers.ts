@@ -72,7 +72,7 @@ export const isOn = (page: Page) =>
 /** Запись из IndexedDB расширения (этап 5): читаем в service worker, где живёт БД. */
 export async function readDb(
 	context: BrowserContext,
-	table: "videos" | "tracks",
+	table: "videos" | "tracks" | "translations",
 	key: string,
 ): Promise<Record<string, unknown> | null> {
 	const worker =
@@ -100,3 +100,18 @@ export async function readDb(
 		[table, key] as const,
 	);
 }
+
+/** Подделка переводчика в сборке E2E: availability до загрузки страницы (localStorage сайта). */
+export const fakeTranslator = (
+	context: BrowserContext,
+	availability: "available" | "downloadable" | "unavailable",
+) =>
+	context.addInitScript((value) => {
+		localStorage.setItem("words-ex:fake-translator", value);
+	}, availability);
+
+/** Сколько строк перевела подделка на этой странице. */
+export const translatedLines = (page: Page) =>
+	page.evaluate(() =>
+		Number(document.documentElement.dataset.wordsExTranslated ?? 0),
+	);

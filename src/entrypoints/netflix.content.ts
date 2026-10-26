@@ -4,10 +4,12 @@ import { post } from "../adapters/platforms/netflix/bridge";
 import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
+import { createTranslatorPack } from "../adapters/translators/pack";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
 import { loadTabState, pageSessionStorage } from "../core/tab-state";
+import { createTranslation } from "../core/translate-runner";
 import { createDbClient } from "../db/messages";
 
 const POLL_MS = 250;
@@ -43,7 +45,12 @@ export default defineContentScript({
 			nativeCss: ".player-timedtext{display:none!important}",
 		});
 		const tab = loadTabState(pageSessionStorage());
-		const menu = mountPowerMenu(container, tab);
+		const db = createDbClient();
+		const translation = createTranslation({
+			pack: createTranslatorPack(),
+			store: db,
+		});
+		const menu = mountPowerMenu(container, tab, translation);
 		const chrome = createNetflixChrome(container);
 		chrome.placeButton(menu.button);
 		setInterval(() => {
@@ -70,8 +77,9 @@ export default defineContentScript({
 			player,
 			overlay,
 			tab,
-			source: createNetflixSource(createDbClient()),
+			source: createNetflixSource(db),
 			label: "Netflix, английская дорожка",
+			translation,
 		});
 	},
 });

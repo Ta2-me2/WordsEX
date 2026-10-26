@@ -1,5 +1,11 @@
 import { browser } from "#imports";
-import type { VideoStore } from "../core/ports";
+import type { TranslationStore, VideoStore } from "../core/ports";
+import type {
+	BatchMark,
+	CueTranslation,
+	TranslationHead,
+	TranslationRecord,
+} from "../core/translation";
 import type { TrackRecord, VideoMeta } from "../core/video";
 
 // Контент-скрипт → фон: БД живёт в фоне, в origin расширения (DECISIONS п. 42).
@@ -7,7 +13,15 @@ import type { TrackRecord, VideoMeta } from "../core/video";
 export type DbRequest =
 	| { channel: "words-ex:db"; op: "openVideo"; meta: VideoMeta }
 	| { channel: "words-ex:db"; op: "getTrack"; key: string }
-	| { channel: "words-ex:db"; op: "putTrack"; track: TrackRecord };
+	| { channel: "words-ex:db"; op: "putTrack"; track: TrackRecord }
+	| { channel: "words-ex:db"; op: "getTranslation"; key: string }
+	| {
+			channel: "words-ex:db";
+			op: "putTranslated";
+			head: TranslationHead;
+			byCue: Record<string, CueTranslation>;
+			batch: BatchMark;
+	  };
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -25,7 +39,7 @@ async function call(req: DbRequest): Promise<unknown> {
 }
 
 /** В контент-скрипте: хранилище через сообщения фону. */
-export function createDbClient(): VideoStore {
+export function createDbClient(): VideoStore & TranslationStore {
 	return {
 		openVideo: async (meta) => {
 			await call({ channel: CHANNEL, op: "openVideo", meta });
@@ -38,6 +52,15 @@ export function createDbClient(): VideoStore {
 			})) as TrackRecord | null,
 		putTrack: async (track) => {
 			await call({ channel: CHANNEL, op: "putTrack", track });
+		},
+		getTranslation: async (key) =>
+			(await call({
+				channel: CHANNEL,
+				op: "getTranslation",
+				key,
+			})) as TranslationRecord | null,
+		putTranslated: async (head, byCue, batch) => {
+			await call({ channel: CHANNEL, op: "putTranslated", head, byCue, batch });
 		},
 	};
 }

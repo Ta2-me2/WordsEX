@@ -1,3 +1,9 @@
+import type {
+	BatchMark,
+	CueTranslation,
+	TranslationHead,
+	TranslationRecord,
+} from "../core/translation";
 import { type TrackRecord, type VideoMeta, videoKey } from "../core/video";
 import type { VideoRow, WordsDb } from "./schema";
 
@@ -38,4 +44,31 @@ export async function getTrack(
 
 export async function putTrack(db: WordsDb, track: TrackRecord) {
 	await db.tracks.put(track);
+}
+
+export async function getTranslation(
+	db: WordsDb,
+	key: string,
+): Promise<TranslationRecord | null> {
+	return (await db.translations.get(key)) ?? null;
+}
+
+/** Пачка перевода сливается с записью: пачки приходят по одной, в любом порядке. */
+export function putTranslated(
+	db: WordsDb,
+	head: TranslationHead,
+	byCue: Record<string, CueTranslation>,
+	batch: BatchMark,
+): Promise<void> {
+	return db.transaction("rw", db.translations, async () => {
+		const old = await db.translations.get(head.key);
+		const same = (b: BatchMark) =>
+			b.range[0] === batch.range[0] && b.range[1] === batch.range[1];
+		await db.translations.put({
+			...old,
+			...head,
+			byCue: { ...old?.byCue, ...byCue },
+			batches: [...(old?.batches.filter((b) => !same(b)) ?? []), batch],
+		});
+	});
 }

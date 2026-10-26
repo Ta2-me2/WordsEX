@@ -15,6 +15,7 @@ import {
 } from "./navigation";
 import type { PlayerControl, SubtitleSource } from "./ports";
 import type { TabState } from "./tab-state";
+import type { TranslationControl } from "./translate-runner";
 
 export interface OverlayControl {
 	show(cue: Cue): void;
@@ -30,8 +31,10 @@ export function startSession(deps: {
 	overlay: OverlayControl;
 	tab: TabState;
 	label: string;
+	/** Перевод дорожки в фоне (F4); выключено (F2) — не переводим. */
+	translation?: Pick<TranslationControl, "setTrack">;
 }) {
-	const { player, source, overlay, tab, label } = deps;
+	const { player, source, overlay, tab, label, translation } = deps;
 	let cues: Cue[] = [];
 	let state: NavState = OFF;
 
@@ -56,6 +59,7 @@ export function startSession(deps: {
 
 	source.onReset(() => {
 		cues = [];
+		translation?.setTrack(null);
 		run(onReset(state));
 	});
 	source.onTrack((track, videoId) => {
@@ -65,6 +69,11 @@ export function startSession(deps: {
 			track && cues.length
 				? `[Words EX] ${cues.length} фраз для ${videoId} (${track.trackKey})`
 				: `[Words EX] нет подходящих субтитров для ${videoId} (${label})`,
+		);
+		translation?.setTrack(
+			track && cues.length && tab.enabled.peek()
+				? { trackKey: track.trackKey, cues }
+				: null,
 		);
 	});
 
@@ -86,6 +95,8 @@ export function startSession(deps: {
 	effect(() => {
 		const on = tab.enabled.value;
 		overlay.setNative(!on);
+		// Включение перевод не запускает: источник сейчас пришлёт дорожку заново.
+		if (!on) translation?.setTrack(null);
 		run(onPower(state, on, tab.mode.peek(), player.currentMs(), cues));
 		source.setActive(on);
 	});

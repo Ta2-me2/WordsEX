@@ -2,10 +2,12 @@ import { defineContentScript } from "#imports";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
+import { createTranslatorPack } from "../adapters/translators/pack";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerMenu } from "../core/overlay/power";
 import { startSession } from "../core/session";
 import { loadTabState, pageSessionStorage } from "../core/tab-state";
+import { createTranslation } from "../core/translate-runner";
 import { createDbClient } from "../db/messages";
 
 const POLL_MS = 250;
@@ -37,15 +39,21 @@ export default defineContentScript({
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 		});
 		const tab = loadTabState(pageSessionStorage());
+		const db = createDbClient();
+		const translation = createTranslation({
+			pack: createTranslatorPack(),
+			store: db,
+		});
 		createYoutubeChrome(container).placeButton(
-			mountPowerMenu(container, tab).button,
+			mountPowerMenu(container, tab, translation).button,
 		);
 		startSession({
 			player,
 			overlay,
 			tab,
-			source: createYoutubeSource(createDbClient()),
+			source: createYoutubeSource(db),
 			label: "YouTube, дорожка от людей",
+			translation,
 		});
 	},
 });

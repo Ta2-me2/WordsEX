@@ -6,6 +6,7 @@ import {
 	readDb,
 	serveVideo,
 	setPower,
+	translatedLines,
 	withExtension,
 } from "./helpers";
 
@@ -528,5 +529,29 @@ test("Netflix: из плеера в каталог и в другой фильм
 					| undefined
 			)?.length,
 		).toBe(5);
+	});
+});
+
+test("Netflix: перевод серии в кэше; следующая серия переводится своя", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(async () => {
+				const row = await readDb(
+					context,
+					"translations",
+					"netflix:1001:en.human:chrome:en-ru:1",
+				);
+				return Object.keys((row?.byCue as object | undefined) ?? {}).length;
+			})
+			.toBe(5);
+		expect(await translatedLines(page)).toBe(5);
+
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод netflix:1002:en.human: из кэша 0, переведено 2");
 	});
 });

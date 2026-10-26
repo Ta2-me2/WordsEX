@@ -2,6 +2,7 @@ import { effect, signal } from "@preact/signals";
 import { render } from "preact";
 import type { Mode } from "../navigation";
 import type { TabState } from "../tab-state";
+import type { PackState, TranslationControl } from "../translate-runner";
 import { followFullscreen } from "./fullscreen";
 
 const STYLE = `
@@ -28,19 +29,60 @@ button[aria-disabled="true"]:hover { background: none; }
 [aria-checked="true"] .switch::after { left: 14px; }
 .radio { width: 14px; text-align: center; }
 hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.15); margin: 4px 0; }
-kbd { font: inherit; opacity: 0.6; }`;
+kbd { font: inherit; opacity: 0.6; }
+.status { padding: 6px 10px; opacity: 0.7; font-size: 13px; }`;
 
 const MODES: { mode: Mode; label: string; key?: string }[] = [
 	{ mode: "hear", label: "На слух" },
 	{ mode: "always", label: "Всегда", key: "H" },
 ];
 
+type TranslationUi = Pick<TranslationControl, "status" | "gesture">;
+
+// Перевод без ключа (F14): что с языковым пакетом.
+function packText(state: PackState): string {
+	switch (state.kind) {
+		case "checking":
+			return "Перевод: проверяем…";
+		case "unavailable":
+			return "Перевод недоступен в этом браузере";
+		case "needs-download":
+			return "Перевод: нужен языковой пакет";
+		case "downloading":
+			return `Перевод: скачивается ${Math.round(state.progress * 100)} %`;
+		case "ready":
+			return "Перевод готов";
+	}
+}
+
+function TranslatorStatus({ translation }: { translation: TranslationUi }) {
+	const state = translation.status.value;
+	if (state.kind === "needs-download")
+		return (
+			<button
+				type="button"
+				role="menuitem"
+				data-testid="translator-download"
+				onClick={() => translation.gesture()}
+			>
+				<span>Скачать перевод en→ru</span>
+			</button>
+		);
+	return (
+		<div class="status" data-testid="translator-status">
+			{packText(state)}
+		</div>
+	);
+}
+
 function Menu({
 	tab,
 	at,
+	translation,
 }: {
 	tab: TabState;
 	at: { left: number; bottom: number };
+	translation?: TranslationUi;
 }) {
 	const on = tab.enabled.value;
 	return (
@@ -81,6 +123,12 @@ function Menu({
 					{key && <kbd>{key}</kbd>}
 				</button>
 			))}
+			{translation && (
+				<>
+					<hr />
+					<TranslatorStatus translation={translation} />
+				</>
+			)}
 		</div>
 	);
 }
@@ -117,6 +165,7 @@ function isolate(el: HTMLElement) {
 export function mountPowerMenu(
 	initial: HTMLElement,
 	tab: TabState,
+	translation?: TranslationUi,
 ): { button: HTMLButtonElement; moveTo(container: HTMLElement): void } {
 	let container = initial;
 	const button = document.createElement("button");
@@ -164,9 +213,14 @@ export function mountPowerMenu(
 	effect(() => {
 		const where = at.value;
 		button.setAttribute("aria-expanded", String(!!where));
-		render(where ? <Menu tab={tab} at={where} /> : null, mountPoint);
+		render(
+			where ? <Menu tab={tab} at={where} translation={translation} /> : null,
+			mountPoint,
+		);
 	});
 	button.addEventListener("click", () => {
+		// Клик — жест пользователя: языковой пакет можно качать только сейчас (F14).
+		translation?.gesture();
 		if (at.value) at.value = null;
 		else open();
 	});

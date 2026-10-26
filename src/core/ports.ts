@@ -1,4 +1,11 @@
 import type { Cue } from "./cues";
+import type {
+	BatchMark,
+	CueTranslation,
+	TranslationHead,
+	TranslationRecord,
+	TranslatorInfo,
+} from "./translation";
 import type { TrackRecord, VideoMeta } from "./video";
 
 /** Субтитры видео с ключами: по ним дальше живут переводы, слова и дневник. */
@@ -40,4 +47,40 @@ export interface VideoStore {
 	openVideo(meta: VideoMeta): Promise<void>;
 	getTrack(key: string): Promise<TrackRecord | null>;
 	putTrack(track: TrackRecord): Promise<void>;
+}
+
+/** Переводчик (F14). Где он живёт — в документе или в фоне, — ядро не знает. */
+export interface Translator {
+	readonly info: TranslatorInfo;
+	/** Перевод пачки фраз; фразы без ответа остаются непереведёнными. */
+	translateBatch(
+		cues: readonly Cue[],
+		signal?: AbortSignal,
+	): Promise<{ id: string; ru: string }[]>;
+}
+
+/** Состояние встроенного переводчика: языковой пакет скачивается только по жесту (F14). */
+export type PackAvailability =
+	| "unavailable"
+	| "downloadable"
+	| "downloading"
+	| "available";
+
+/** Переводчик без ключа с языковым пакетом на устройстве (Chrome Translator API). */
+export interface TranslatorPack {
+	availability(): Promise<PackAvailability>;
+	/** Скачать пакет. Звать синхронно из обработчика клика: без жеста Chrome не качает. Прогресс — 0…1. */
+	install(onProgress: (loaded: number) => void): Promise<Translator>;
+	/** Переводчик со скачанным пакетом. */
+	open(): Promise<Translator>;
+}
+
+/** Кэш переводов (SPEC §5, `translations`). Пачки сливаются в одну запись в фоне. */
+export interface TranslationStore {
+	getTranslation(key: string): Promise<TranslationRecord | null>;
+	putTranslated(
+		head: TranslationHead,
+		byCue: Record<string, CueTranslation>,
+		batch: BatchMark,
+	): Promise<void>;
 }

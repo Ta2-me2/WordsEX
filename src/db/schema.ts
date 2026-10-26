@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import type { TranslationRecord } from "../core/translation";
 import type { TrackRecord, VideoMeta } from "../core/video";
 
 export interface VideoRow extends VideoMeta {
@@ -10,6 +11,7 @@ export interface VideoRow extends VideoMeta {
 export type WordsDb = Dexie & {
 	videos: EntityTable<VideoRow, "key">;
 	tracks: EntityTable<TrackRecord, "key">;
+	translations: EntityTable<TranslationRecord, "key">;
 };
 
 /**
@@ -22,5 +24,7 @@ export function openDb(name = "words-ex"): WordsDb {
 		videos: "key, lastOpenedAt",
 		tracks: "key, videoKey",
 	});
+	// Этап 6: переводы дорожек (F4).
+	db.version(2).stores({ translations: "key, trackKey" });
 	return db;
 }

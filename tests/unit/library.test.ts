@@ -1,7 +1,15 @@
 import "fake-indexeddb/auto";
+import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
-import { getTrack, openVideo, putTrack } from "../../src/db/library";
+import {
+	getTrack,
+	getTranslation,
+	openVideo,
+	putTrack,
+	putTranslated,
+} from "../../src/db/library";
 import { openDb, type WordsDb } from "../../src/db/schema";
 
 let db: WordsDb;
@@ -120,5 +128,79 @@ describe("tracks", () => {
 		expect(
 			await db.tracks.where("videoKey").equals("youtube:abc").count(),
 		).toBe(2);
+	});
+});
+
+describe("translations", () => {
+	const head = {
+		key: "youtube:abc:en.human:chrome:en-ru:1",
+		trackKey: "youtube:abc:en.human",
+		provider: "chrome",
+		model: "en-ru",
+		promptVersion: 1,
+	};
+	const ru = (text: string) => ({ ru: text, idioms: [] });
+
+	it("нет перевода — null", async () => {
+		expect(await getTranslation(db, head.key)).toBeNull();
+	});
+
+	it("пачки сливаются в одну запись, в любом порядке", async () => {
+		await putTranslated(
+			db,
+			head,
+			{ "2": ru("два") },
+			{
+				range: ["2", "2"],
+				status: "done",
+			},
+		);
+		await putTranslated(
+			db,
+			head,
+			{ "0": ru("ноль"), "1": ru("один") },
+			{
+				range: ["0", "1"],
+				status: "done",
+			},
+		);
+		expect(await getTranslation(db, head.key)).toEqual({
+			...head,
+			byCue: { "0": ru("ноль"), "1": ru("один"), "2": ru("два") },
+			batches: [
+				{ range: ["2", "2"], status: "done" },
+				{ range: ["0", "1"], status: "done" },
+			],
+		});
+	});
+
+	it("та же пачка ещё раз — не дублируется, перевод обновляется", async () => {
+		const batch: BatchMark = { range: ["0", "0"], status: "done" };
+		await putTranslated(db, head, { "0": ru("старое") }, batch);
+		await putTranslated(db, head, { "0": ru("новое") }, batch);
+		const row = await getTranslation(db, head.key);
+		expect(row?.batches).toHaveLength(1);
+		expect(row?.byCue["0"]?.ru).toBe("новое");
+	});
+});
+
+describe("схема", () => {
+	it("БД версии 1 открывается как версия 2 без потерь", async () => {
+		const name = `upgrade-${n++}`;
+		const v1 = new Dexie(name);
+		v1.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		await v1.table("videos").put({ ...episode, key: "netflix:81946364" });
+		v1.close();
+
+		const v2 = openDb(name);
+		expect((await v2.videos.get("netflix:81946364"))?.show).toBe(
+			"Cyberpunk: Edgerunners",
+		);
+		expect(await v2.translations.count()).toBe(0);
+		expect(v2.verno).toBe(2);
+		await v2.delete();
 	});
 });
