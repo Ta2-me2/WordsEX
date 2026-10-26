@@ -18,13 +18,13 @@ describe("parseTtml на серии Netflix (English CC, первые 3 мину
 		expect(ttml.textType).toBe("CC");
 	});
 
-	it("все реплики, тики переведены в мс, <br/> — пробел", () => {
+	it("все реплики, тики переведены в мс, <br/> — перенос строки", () => {
 		expect(ttml.cues).toHaveLength(34);
 		expect(ttml.cues[0]).toEqual({
 			id: "0",
 			startMs: 10010,
 			endMs: 12012,
-			text: "-[running footsteps] -[panting]",
+			text: "-[running footsteps]\n-[panting]",
 		});
 		expect(ttml.cues[1]).toMatchObject({
 			startMs: 13222,
@@ -54,7 +54,7 @@ describe("parseTtml: крайние случаи", () => {
 		expect(ttml.lang).toBe("en-US");
 		expect(ttml.textType).toBe("SUBTITLES");
 		expect(ttml.cues.map((c) => [c.startMs, c.endMs, c.text])).toEqual([
-			[1000, 2500, "Two lines"],
+			[1000, 2500, "Two\nlines"],
 			[3000, 4000, "Nested spans"],
 			[5000, 6500, "Clock time."],
 			[7250, 8000, "Offset units."],

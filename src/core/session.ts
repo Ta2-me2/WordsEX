@@ -1,4 +1,5 @@
 import { effect } from "@preact/signals";
+import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
 import { listenKeys } from "./keys";
 import {
@@ -58,10 +59,11 @@ export function startSession(deps: {
 		run(onReset(state));
 	});
 	source.onTrack((found, videoId) => {
-		cues = found ?? [];
+		// Очистка — в ядре: одна для всех платформ (F1).
+		cues = found ? cleanCues(found) : [];
 		console.info(
-			found
-				? `[Words EX] ${found.length} фраз для ${videoId}`
+			cues.length
+				? `[Words EX] ${cues.length} фраз для ${videoId}`
 				: `[Words EX] нет подходящих субтитров для ${videoId} (${label})`,
 		);
 	});

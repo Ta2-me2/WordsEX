@@ -5,11 +5,11 @@ import edge from "../fixtures/json3-edge.json";
 describe("parseJson3", () => {
 	const cues = parseJson3(edge);
 
-	it("склеивает сегменты и сортирует по началу", () => {
+	it("склеивает сегменты, сохраняет строки и сортирует по началу", () => {
 		expect(cues.map((c) => c.text)).toEqual([
 			"Hello there.",
 			"Out of order",
-			"Two lines",
+			"Two\nlines",
 		]);
 	});
 

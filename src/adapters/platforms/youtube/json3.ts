@@ -1,4 +1,4 @@
-import type { Cue } from "../../../core/cues";
+import { type Cue, normalizeLines } from "../../../core/cues";
 
 interface Json3Event {
 	tStartMs?: number;
@@ -17,11 +17,9 @@ export function parseJson3(json: unknown): Cue[] {
 		const startMs = event.tStartMs ?? 0;
 		const endMs = startMs + (event.dDurationMs ?? 0);
 		if (endMs <= startMs) continue;
-		const text = event.segs
-			.map((seg) => seg.utf8 ?? "")
-			.join("")
-			.replace(/\s*\n\s*/g, " ")
-			.trim();
+		const text = normalizeLines(
+			event.segs.map((seg) => seg.utf8 ?? "").join(""),
+		);
 		if (text) cues.push({ id: "", startMs, endMs, text });
 	}
 	cues.sort((a, b) => a.startMs - b.startMs);

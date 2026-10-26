@@ -1,10 +1,72 @@
-// Субтитр — шаг навигации (F1). Для субтитров от людей id — порядковый номер в дорожке.
+// Субтитр — шаг навигации (F1). Для субтитров от людей id — порядковый номер в файле: очистка его не меняет.
 export interface Cue {
 	id: string;
 	startMs: number;
 	endMs: number;
+	/** Строки через `\n`. После очистки строка — одна реплика диалога, без тире и пометок. */
 	text: string;
-	speaker?: string;
+	/** Говорящий каждой строки `text`; нет поля — ни одного говорящего не нашли. */
+	speakers?: (string | null)[];
+}
+
+/** Текст из парсера: пробелы внутри строки сжаты, пустые строки убраны. */
+export function normalizeLines(text: string): string {
+	return text
+		.split("\n")
+		.map((line) => line.replace(/\s+/g, " ").trim())
+		.filter(Boolean)
+		.join("\n");
+}
+
+/** Слово реплики (F5): номер `i` общий для промпта, оверлея и попапа; `start`/`end` — смещения в тексте. */
+export interface Token {
+	i: number;
+	text: string;
+	start: number;
+	end: number;
+}
+
+// Слово: буквы и цифры, внутри — апостроф или дефис (don't, know-it-all), между цифрами — . : , (10:15, 3.5).
+const WORD =
+	/[\p{L}\p{N}]+(?:(?:['’-]|(?<=\p{N})[.:,](?=\p{N}))[\p{L}\p{N}]+)*/gu;
+// Слова с отброшенным началом: апостроф перед ними — часть слова, а не кавычка.
+const ELIDED = new Set([
+	"em",
+	"cause",
+	"til",
+	"bout",
+	"round",
+	"n",
+	"cos",
+	"kay",
+]);
+const APOSTROPHE = /['’]/;
+const LETTER = /[\p{L}\p{N}]/u;
+
+/** Слова реплики по порядку. Тире, многоточие, ♪ и кавычки — разделители. */
+export function tokenize(text: string): Token[] {
+	const tokens: Token[] = [];
+	for (const match of text.matchAll(WORD)) {
+		let start = match.index;
+		let end = start + match[0].length;
+		const word = match[0].toLowerCase();
+		// 'em, 'cause: апостроф в начале слова, а не открывающая кавычка.
+		if (
+			APOSTROPHE.test(text[start - 1] ?? "") &&
+			!LETTER.test(text[start - 2] ?? "") &&
+			ELIDED.has(word)
+		)
+			start--;
+		// scrollin', boys': апостроф в конце слова.
+		if (
+			APOSTROPHE.test(text[end] ?? "") &&
+			!LETTER.test(text[end + 1] ?? "") &&
+			(word.endsWith("in") || word.endsWith("s"))
+		)
+			end++;
+		tokens.push({ i: tokens.length, text: text.slice(start, end), start, end });
+	}
+	return tokens;
 }
 
 /** Фраза по индексу, который гарантированно есть в списке. */

@@ -15,14 +15,20 @@ const CUES = [
 
 // Netflix в Chromium не играет (нет Widevine): страница-двойник на домене netflix.com
 // с API плеера, как его нашла разведка 2a, и CDN субтитров.
-async function openFakeNetflix(context: BrowserContext, enabled = true) {
+async function openFakeNetflix(
+	context: BrowserContext,
+	enabled = true,
+	{ watch = "1001", phrases = 5 } = {},
+) {
 	await context.route("https://*.oca.nflxvideo.net/**", (route) => {
 		const id = new URL(route.request().url()).searchParams.get("t") ?? "";
 		const file = id.startsWith("1002")
 			? "e2e-netflix-other.ttml"
-			: id.endsWith("-cc")
-				? "e2e-netflix-cc.ttml"
-				: "e2e-netflix-en.ttml";
+			: id.startsWith("1003")
+				? "e2e-netflix-sdh.ttml"
+				: id.endsWith("-cc")
+					? "e2e-netflix-cc.ttml"
+					: "e2e-netflix-en.ttml";
 		return route.fulfill({
 			contentType: "text/xml",
 			headers: { "access-control-allow-origin": "*" },
@@ -40,10 +46,12 @@ async function openFakeNetflix(context: BrowserContext, enabled = true) {
 	const page = await context.newPage();
 	const logs: string[] = [];
 	page.on("console", (m) => logs.push(m.text()));
-	await page.goto("https://www.netflix.com/watch/1001");
+	await page.goto(`https://www.netflix.com/watch/${watch}`);
 	if (enabled) {
 		await setPower(page, true);
-		await expect.poll(() => logs.join("\n")).toContain("5 фраз для 1001");
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`${phrases} фраз для ${watch}`);
 	}
 	await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
 	// Фокус странице — кликом в пустой угол: клик по плееру ставит паузу.
@@ -352,5 +360,43 @@ test("Netflix: финальный экран серии — ← выходит �
 		expect(await pageValue<number>(page, "__postPlayExits")).toBe(1);
 		await expectPausedAtEnd(page, 1);
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+test("Netflix: CC с пометками — пустые реплики пропускаются, пометок и говорящих не видно", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		// Из пяти реплик e2e-netflix-sdh.ttml остаются три: [4–6], [7–9], [13–15] с.
+		const { page } = await openFakeNetflix(context, true, {
+			watch: "1003",
+			phrases: 3,
+		});
+		await userSeek(page, 4500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 1);
+
+		// → идёт мимо [door creaks] и ♪♪ — на следующую непустую реплику.
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 2);
+		await page.keyboard.press("ArrowRight");
+		const lines = cueText(page).locator(".line");
+		await expect(lines).toHaveText(["– Hi.", "– Hey."]);
+		await expectPausedAtEnd(page, 4);
+		await expect(cueText(page).locator(".w")).toHaveText(["Hi", "Hey"]);
+		await expect(
+			cueText(page)
+				.locator(".w")
+				.evaluateAll((els) => els.map((el) => el.getAttribute("data-i"))),
+		).resolves.toEqual(["0", "1"]);
+
+		// ← с паузы — на реплику раньше, тоже мимо ♪♪.
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		expect(await cueText(page).innerText()).not.toMatch(/[[\]()♪]|JOEY/);
 	});
 });

@@ -1,4 +1,4 @@
-import type { Cue } from "../../../core/cues";
+import { type Cue, normalizeLines } from "../../../core/cues";
 
 const TTP = "http://www.w3.org/ns/ttml#parameter";
 const NTTM = "http://www.netflix.com/ns/ttml#metadata";
@@ -28,12 +28,12 @@ export function parseTime(value: string, tickRate: number): number | null {
 	return Math.round((Number(h) * 3600 + Number(m) * 60 + Number(s)) * 1000);
 }
 
-// Текст реплики: `<br/>` — пробел, как у json3; вложенные span просто склеиваются.
+// Текст реплики: `<br/>` — перенос строки (по строкам очистка узнаёт диалог); вложенные span просто склеиваются.
 function textOf(node: Node): string {
 	let out = "";
 	for (const child of Array.from(node.childNodes)) {
 		if (child.nodeType === 3) out += child.textContent ?? "";
-		else if ((child as Element).localName === "br") out += " ";
+		else if ((child as Element).localName === "br") out += "\n";
 		else out += textOf(child);
 	}
 	return out;
@@ -57,7 +57,7 @@ export function parseTtml(xml: string): Ttml {
 		const startMs = parseTime(p.getAttribute("begin") ?? "", tickRate);
 		const endMs = parseTime(p.getAttribute("end") ?? "", tickRate);
 		if (startMs === null || endMs === null || endMs <= startMs) continue;
-		const text = textOf(p).replace(/\s+/g, " ").trim();
+		const text = normalizeLines(textOf(p));
 		if (text) cues.push({ id: "", startMs, endMs, text });
 	}
 	cues.sort((a, b) => a.startMs - b.startMs);

@@ -1,0 +1,43 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": "JOEY: Hi." }]
+		},
+		{
+			"tStartMs": 2000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": "- Hi.\n- Hey!" }]
+		},
+		{ "tStartMs": 3000, "dDurationMs": 1000, "segs": [{ "utf8": "(laughs)" }] },
+		{ "tStartMs": 4000, "dDurationMs": 1000, "segs": [{ "utf8": "♪♪" }] },
+		{
+			"tStartMs": 5000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": "♪ la la ♪" }]
+		},
+		{
+			"tStartMs": 6000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": "[door creaks] Who's there?" }]
+		},
+		{ "tStartMs": 7000, "dDurationMs": 1000, "segs": [{ "utf8": "\n" }] },
+		{
+			"tStartMs": 8000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": "(SIGHS) Okay." }]
+		},
+		{
+			"tStartMs": 9000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": ">> RACHEL: I don't\nknow, Ross." }]
+		},
+		{
+			"tStartMs": 10000,
+			"dDurationMs": 1000,
+			"segs": [{ "utf8": "[LAUGHS] - Gonna\nbe fine." }]
+		}
+	]
+}

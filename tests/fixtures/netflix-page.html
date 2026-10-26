@@ -40,8 +40,10 @@
 		{ trackId: "cc", bcp47: "en", displayName: "English", trackType: "ASSISTIVE", rawTrackType: "CLOSEDCAPTIONS", isNoneTrack: false, isForcedNarrative: false, isImageBased: false },
 		{ trackId: "ja", bcp47: "ja", displayName: "Japanese", trackType: "PRIMARY", rawTrackType: "SUBTITLES", isNoneTrack: false, isForcedNarrative: false, isImageBased: false },
 	];
-	let episode = "1001";
-	let current = TRACKS[2];
+	// Серия 1003 — только с CC: пометки звуков и говорящие (этап 4).
+	let episode = location.pathname.split("/").pop();
+	if (episode === "1003") TRACKS.splice(1, 1);
+	let current = TRACKS.find((t) => t.trackId === "cc");
 	window.__setTrackCalls = [];
 	// Как настоящий плеер: файл субтитров качается XHR целиком.
 	const download = (track, ep = episode) => {
