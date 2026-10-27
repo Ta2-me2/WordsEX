@@ -114,3 +114,128 @@ function gapAfter(words: readonly AsrWord[], i: number): number {
 	const next = words[i + 1];
 	return word && next ? next.startMs - word.startMs : Number.POSITIVE_INFINITY;
 }
+
+/** Пачка автосубтитров: у всех её фраз id — диапазоны слов. */
+export const isAsrBatch = (cues: readonly Cue[]) =>
+	cues.length > 0 && cues.every((cue) => wordRange(cue.id));
+
+/** Фраза нарезки LLM: диапазон слов и текст с пунктуацией (`en` в переводе, этап 11b). */
+export interface LlmPhrase {
+	from: number;
+	to: number;
+	text: string;
+}
+
+/** Фразы нарезки LLM из переводов: у них есть `en`, id — диапазон. По порядку слов. */
+export function llmPhrases(
+	translations: Iterable<readonly [string, { en?: string }]>,
+): LlmPhrase[] {
+	const out: LlmPhrase[] = [];
+	for (const [id, t] of translations) {
+		const range = wordRange(id);
+		if (range && t.en) out.push({ from: range[0], to: range[1], text: t.en });
+	}
+	return out.sort((a, b) => a.from - b.from);
+}
+
+/**
+ * Какие эвристические фразы заменяет нарезка LLM. Замена — цепочка фраз LLM подряд, от начала
+ * эвристической фразы до конца той же или более поздней: пачки режутся по границам эвристики,
+ * поэтому фраза LLM может склеить соседние эвристические, но не начаться посреди них.
+ * Цепочка без такой границы не применяется. Возвращает замены по индексу первой эвристической.
+ */
+export function llmRuns(
+	heuristic: readonly Cue[],
+	phrases: readonly LlmPhrase[],
+): Map<number, { phrases: LlmPhrase[]; last: number }> {
+	const byStart = new Map(phrases.map((p) => [p.from, p]));
+	const endAt = new Map<number, number>();
+	heuristic.forEach((cue, i) => {
+		const range = wordRange(cue.id);
+		if (range) endAt.set(range[1], i);
+	});
+	const runs = new Map<number, { phrases: LlmPhrase[]; last: number }>();
+	for (let i = 0; i < heuristic.length; ) {
+		const range = wordRange(heuristic[i]?.id ?? "");
+		const chain: LlmPhrase[] = [];
+		let best: { phrases: LlmPhrase[]; last: number } | null = null;
+		let phrase = range ? byStart.get(range[0]) : undefined;
+		while (phrase) {
+			chain.push(phrase);
+			const last = endAt.get(phrase.to);
+			if (last !== undefined && last >= i) best = { phrases: [...chain], last };
+			phrase = byStart.get(phrase.to + 1);
+		}
+		if (best) {
+			runs.set(i, best);
+			i = best.last + 1;
+		} else i++;
+	}
+	return runs;
+}
+
+/** Id эвристических фраз, которые заменила нарезка LLM: их переводить уже не надо. */
+export function coveredByLlm(
+	heuristic: readonly Cue[],
+	phrases: readonly LlmPhrase[],
+): Set<string> {
+	const covered = new Set<string>();
+	for (const [first, run] of llmRuns(heuristic, phrases))
+		for (let i = first; i <= run.last; i++) covered.add(heuristic[i]?.id ?? "");
+	return covered;
+}
+
+/**
+ * Видимая нарезка автосубтитров (F1): эвристика, где нарезка LLM есть, заменена её фразами.
+ * Тайминги — из меток слов, текст — с пунктуацией LLM.
+ */
+export function phrasesOf(
+	heuristic: readonly Cue[],
+	words: readonly AsrWord[],
+	phrases: readonly LlmPhrase[],
+): Cue[] {
+	const runs = llmRuns(heuristic, phrases);
+	const out: Cue[] = [];
+	for (let i = 0; i < heuristic.length; i++) {
+		const run = runs.get(i);
+		const cue = heuristic[i];
+		if (!run) {
+			if (cue) out.push(cue);
+			continue;
+		}
+		for (const p of run.phrases)
+			out.push({
+				id: asrCueId(p.from, p.to),
+				startMs: words[p.from]?.startMs ?? cue?.startMs ?? 0,
+				endMs: words[p.to]?.endMs ?? cue?.endMs ?? 0,
+				text: p.text,
+			});
+		i = run.last;
+	}
+	return out;
+}
+
+/**
+ * Куда переехала отметка после перенарезки (F1): фраза, которая больше всех перекрывает её время,
+ * при равенстве — та, где начало отметки. Нет перекрытия — `null`.
+ */
+export function relocate(
+	mark: { startMs: number; endMs: number },
+	cues: readonly Cue[],
+): string | null {
+	let best: Cue | null = null;
+	let bestOverlap = 0;
+	for (const cue of cues) {
+		const overlap =
+			Math.min(mark.endMs, cue.endMs) - Math.max(mark.startMs, cue.startMs);
+		const holdsStart = cue.startMs <= mark.startMs && mark.startMs < cue.endMs;
+		if (
+			overlap > bestOverlap ||
+			(overlap === bestOverlap && overlap > 0 && holdsStart)
+		) {
+			best = cue;
+			bestOverlap = overlap;
+		}
+	}
+	return best?.id ?? null;
+}

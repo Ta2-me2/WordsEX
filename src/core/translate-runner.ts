@@ -4,6 +4,13 @@ import {
 	type Signal,
 	signal,
 } from "@preact/signals";
+import {
+	type AsrWord,
+	coveredByLlm,
+	llmPhrases,
+	phrasesOf,
+	wordRange,
+} from "./asr";
 import type { Cue } from "./cues";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
 import { classify, type RetryOptions, withRetry } from "./retry";
@@ -91,8 +98,11 @@ export async function translateTrack(deps: {
 	if (signal.aborted) return result;
 	if (record) {
 		const ids = new Set(cues.map((cue) => cue.id));
+		// Фразы нарезки LLM (`en`) — не эвристические, но тоже этой дорожки (этап 11b).
 		const known = Object.fromEntries(
-			Object.entries(record.byCue).filter(([id]) => ids.has(id)),
+			Object.entries(record.byCue).filter(
+				([id, t]) => ids.has(id) || (t.en && wordRange(id)),
+			),
 		);
 		result.cached = Object.keys(known).length;
 		if (result.cached) deps.onCues(known);
@@ -100,9 +110,9 @@ export async function translateTrack(deps: {
 	// Пачки режутся по всей дорожке: при докачке границы те же, уходят только недостающие фразы.
 	// Автосубтитры — по весу фраз: границы пачек — границы фраз, то есть паузы и предложения.
 	const missing = new Set(missingCues(cues, record).map((cue) => cue.id));
-	const retrying = record
-		? cues.filter((cue) => isRetryable(record?.byCue[cue.id])).length
-		: 0;
+	const retrying = cues.filter(
+		(cue) => missing.has(cue.id) && isRetryable(record?.byCue[cue.id]),
+	).length;
 	if (retrying)
 		console.info(
 			`[Words EX] перевод ${deps.trackKey}: запасных строк ${retrying} — переводим заново`,
@@ -162,15 +172,32 @@ export async function translateTrack(deps: {
 		}
 		if (signal.aborted) return;
 		const ids = new Set(batch.map((cue) => cue.id));
+		// Автосубтитры: модель режет пачку на свои фразы — их id лежат внутри её слов (этап 11b).
+		const span = [wordRange(first.id)?.[0], wordRange(last.id)?.[1]];
+		const inSpan = (id: string) => {
+			const range = wordRange(id);
+			const [from, to] = span;
+			return (
+				!!range &&
+				from !== undefined &&
+				to !== undefined &&
+				range[0] >= from &&
+				range[1] <= to
+			);
+		};
 		const byCue: Record<string, CueTranslation> = {};
 		if (outcome) {
-			for (const { id, ru, idioms } of outcome.items)
-				if (ids.has(id) && ru.trim()) byCue[id] = { ru, idioms: idioms ?? [] };
+			for (const { id, ru, idioms, en } of outcome.items)
+				if ((ids.has(id) || (en && inSpan(id))) && ru.trim())
+					byCue[id] = { ru, idioms: idioms ?? [], ...(en && { en }) };
 			for (const { id, reason } of outcome.failed ?? [])
 				if (ids.has(id) && !byCue[id]) failed.set(id, reason);
-			// Ни перевода, ни причины — ответ не про эту фразу.
+			// Ни перевода, ни причины — ответ не про эту фразу. Фразу, которую заменила
+			// нарезка LLM, переводить не нужно.
+			const covered = coveredByLlm(batch, llmPhrases(Object.entries(byCue)));
 			for (const id of ids)
-				if (!byCue[id] && !failed.has(id)) failed.set(id, "invalid");
+				if (!byCue[id] && !failed.has(id) && !covered.has(id))
+					failed.set(id, "invalid");
 		}
 		result.translated += Object.keys(byCue).length;
 		const spare = deps.fallback?.();
@@ -217,6 +244,26 @@ export async function translateTrack(deps: {
 	const parallel = Math.max(1, translator.info.parallel ?? 1);
 	await Promise.all(Array.from({ length: parallel }, worker));
 	return result;
+}
+
+const SAMPLE_SIZE = 20;
+
+// Dev-сборка: 20 случайных фраз автосубтитров с соседями — проверить нарезку на глаз.
+function logSample(cues: readonly Cue[]) {
+	const picked = new Set<number>();
+	while (picked.size < Math.min(SAMPLE_SIZE, cues.length))
+		picked.add(Math.floor(Math.random() * cues.length));
+	const time = (ms: number) =>
+		`${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+	const lines = [...picked]
+		.sort((a, b) => a - b)
+		.map((i, n) => {
+			const cue = cues[i];
+			return `${n + 1}. ${time(cue?.startMs ?? 0)}  …${cues[i - 1]?.text.slice(-30) ?? ""} | ${cue?.text} | ${cues[i + 1]?.text.slice(0, 30) ?? ""}…`;
+		});
+	console.info(
+		`[Words EX] ${picked.size} случайных фраз для проверки нарезки:\n${lines.join("\n")}`,
+	);
 }
 
 /**
@@ -296,7 +343,13 @@ export interface TranslationControl {
 	translations: Signal<ReadonlyMap<string, CueTranslation>>;
 	/** Дорожка для перевода; `null` — нет дорожки, выключено или сменилось видео. */
 	setTrack(
-		track: { trackKey: string; videoKey?: string; cues: readonly Cue[] } | null,
+		track: {
+			trackKey: string;
+			videoKey?: string;
+			cues: readonly Cue[];
+			/** Поток слов автосубтитров: по нему в dev-сборке — выборка фраз для проверки. */
+			words?: readonly AsrWord[];
+		} | null,
 	): void;
 	/** Клик по кнопке Words EX: если пакет надо скачать, качаем сейчас — пока есть жест. */
 	gesture(): void;
@@ -346,6 +399,7 @@ export function createTranslation(deps: {
 		trackKey: string;
 		videoKey?: string;
 		cues: readonly Cue[];
+		words?: readonly AsrWord[];
 	} | null = null;
 	let job: { trackKey: string; abort: AbortController } | null = null;
 	let installing = false;
@@ -366,6 +420,7 @@ export function createTranslation(deps: {
 		};
 		job = current;
 		const startedAt = Date.now();
+		const { cues: heuristic, words } = wanted;
 		void translateTrack({
 			translator,
 			store,
@@ -398,6 +453,9 @@ export function createTranslation(deps: {
 					(failed ? `, не переведено ${failed}` : "") +
 					`, за ${seconds} с`,
 			);
+			// Критерий этапа 11: ≥ 90% из 20 случайных фраз не рвут предложение посередине.
+			if (import.meta.env.DEV && words)
+				logSample(phrasesOf(heuristic, words, llmPhrases(translations.peek())));
 		});
 	};
 

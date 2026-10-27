@@ -1,4 +1,5 @@
 import { effect, type ReadonlySignal, signal } from "@preact/signals";
+import { type AsrWord, llmPhrases, phrasesOf } from "./asr";
 import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
 import type { Subtitles } from "./episode-status";
@@ -7,6 +8,7 @@ import {
 	type Effect,
 	type NavState,
 	OFF,
+	onCues,
 	onExternal,
 	onFrame,
 	onKey,
@@ -37,11 +39,16 @@ export function startSession(deps: {
 	overlay: OverlayControl;
 	tab: TabState;
 	label: string;
-	/** Перевод дорожки в фоне (F4); выключено (F2) — не переводим. */
-	translation?: Pick<TranslationControl, "setTrack">;
+	/**
+	 * Перевод дорожки в фоне (F4); выключено (F2) — не переводим. У автосубтитров перевод несёт
+	 * и нарезку LLM: по ней фразы меняются на лету (этап 11b).
+	 */
+	translation?: Pick<TranslationControl, "setTrack" | "translations">;
 }): { subtitles: ReadonlySignal<Subtitles> } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	let cues: Cue[] = [];
+	// Автосубтитры: эвристическая нарезка и поток слов — из них и нарезки LLM строятся фразы.
+	let asr: { heuristic: Cue[]; words: AsrWord[] } | null = null;
 	const subtitles = signal<Subtitles>({ kind: "waiting" });
 	let state: NavState = OFF;
 
@@ -67,6 +74,7 @@ export function startSession(deps: {
 
 	source.onReset(() => {
 		cues = [];
+		asr = null;
 		subtitles.value = { kind: "waiting" };
 		translation?.setTrack(null);
 		run(onReset(state));
@@ -74,6 +82,7 @@ export function startSession(deps: {
 	source.onTrack((track, videoId) => {
 		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
 		cues = track ? cleanCues(track.cues) : [];
+		asr = track?.words ? { heuristic: cues, words: track.words } : null;
 		subtitles.value =
 			track && cues.length
 				? {
@@ -90,9 +99,34 @@ export function startSession(deps: {
 		);
 		translation?.setTrack(
 			track && cues.length && tab.enabled.peek()
-				? { trackKey: track.trackKey, videoKey: track.videoKey, cues }
+				? {
+						trackKey: track.trackKey,
+						videoKey: track.videoKey,
+						cues,
+						...(track.words && { words: track.words }),
+					}
 				: null,
 		);
+	});
+
+	// Пришла нарезка LLM (из кэша или пачкой) — фразы меняются, навигация переносится на них.
+	effect(() => {
+		const translations = translation?.translations.value;
+		if (!asr || !translations) return;
+		const next = cleanCues(
+			phrasesOf(asr.heuristic, asr.words, llmPhrases(translations)),
+		);
+		if (
+			next.length === cues.length &&
+			next.every((cue, i) => cue.id === cues[i]?.id)
+		)
+			return;
+		const old = cues;
+		cues = next;
+		const current = subtitles.peek();
+		if (current.kind === "track")
+			subtitles.value = { ...current, cues: cues.length };
+		run(onCues(state, old, next, player.currentMs()));
 	});
 
 	listenKeys((key) =>

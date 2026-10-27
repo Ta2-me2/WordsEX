@@ -24,6 +24,40 @@ Rules:
 - A subtitle with several lines is a dialogue: each line is a different speaker. Return "ru" with the same number of lines in the same order, separated by "\n". Never merge the lines of a dialogue.
 - Idioms: mark idioms, phrasal verbs with a non-literal meaning, set expressions and slang phrases a learner would not understand word by word. Do not mark single ordinary words, a lone swear word, or phrases that mean exactly what their words say. For each one return "expr" — its words exactly as they are written in the subtitle, in the same order (if other words split the expression, leave them out: "gave it up" → "gave up"), and "meaning" — a short explanation in Russian. Most subtitles have no idioms: return an empty list.`;
 
+// Автосубтитры (F1, этап 11b): та же пачка, но модель ещё и режет поток на фразы. Фразы — текстом,
+// номера слов находит `alignPhrases`. Отдельный промпт: у дорожки ASR свой ключ кэша (`.asr`),
+// поэтому `promptVersion` дорожек от людей он не трогает.
+export const ASR_SYSTEM = `You translate English automatic captions of a video into Russian for a learner who watches by ear and peeks at the translation.
+
+The "Translate" section is a stream of recognised speech: the words are right, but sentence boundaries are unreliable and punctuation may be missing.
+
+Rules:
+- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or translate them.
+- "text" is the phrase with punctuation and capital letters. Keep every word exactly as it is, in the same order: never add, drop, change, merge or fix words, even if they look misrecognised.
+- "ru" is the translation of that phrase: natural spoken Russian, as short as a good subtitle. Convey meaning and tone, not word order.
+- Russian only. Never leave English words or interjections in "ru": translate them. Latin script is allowed only for names the glossary keeps in Latin.
+- Keep the register. Profanity, slang, insults and crude jokes are translated with the same strength. Never soften, censor or skip them.
+- Names and terms: follow the glossary. Pick the gender of Russian verbs and adjectives from the character list.
+- Idioms: mark idioms, phrasal verbs with a non-literal meaning, set expressions and slang phrases a learner would not understand word by word. Do not mark single ordinary words, a lone swear word, or phrases that mean exactly what their words say. For each one return "expr" — its words exactly as they are written in the phrase, in the same order (if other words split the expression, leave them out: "gave it up" → "gave up"), and "meaning" — a short explanation in Russian. Most phrases have no idioms: return an empty list.`;
+
+/** Пачка автосубтитров: переводимые слова — сплошным текстом, соседи — по эвристическим фразам. */
+export function asrBatchText(
+	cues: readonly Cue[],
+	context: Pick<BatchContext, "before" | "after">,
+): string {
+	const parts: string[] = [];
+	if (context.before.length)
+		parts.push(
+			`Context before (do not translate):\n${context.before.map(plain).join("\n")}`,
+		);
+	parts.push(`Translate:\n${cues.map((cue) => cue.text).join(" ")}`);
+	if (context.after.length)
+		parts.push(
+			`Context after (do not translate):\n${context.after.map(plain).join("\n")}`,
+		);
+	return parts.join("\n\n");
+}
+
 /** Подготовка: весь текст дорожки, говорящий — перед двоеточием. */
 export function prepText(cues: readonly Cue[]): string {
 	return cues.map((cue) => linesOf(cue).join("\n")).join("\n");
@@ -107,6 +141,29 @@ export const BATCH_SCHEMA = {
 		},
 	},
 	required: ["items"],
+	additionalProperties: false,
+};
+
+const IDIOMS_SCHEMA = BATCH_SCHEMA.properties.items.items.properties.idioms;
+
+export const ASR_SCHEMA = {
+	type: "object",
+	properties: {
+		phrases: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					text: { type: "string" },
+					ru: { type: "string" },
+					idioms: IDIOMS_SCHEMA,
+				},
+				required: ["text", "ru", "idioms"],
+				additionalProperties: false,
+			},
+		},
+	},
+	required: ["phrases"],
 	additionalProperties: false,
 };
 

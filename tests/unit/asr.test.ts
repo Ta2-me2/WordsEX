@@ -3,8 +3,13 @@ import { parseAsrJson3 } from "../../src/adapters/platforms/youtube/json3";
 import {
 	type AsrWord,
 	asrCueId,
+	coveredByLlm,
+	type LlmPhrase,
+	llmPhrases,
 	MAX_WORDS,
 	PAUSE_MS,
+	phrasesOf,
+	relocate,
 	segmentWords,
 	WORD_MS,
 	wordCount,
@@ -169,5 +174,79 @@ describe("asrCueId и wordRange", () => {
 	it("id реплики от людей и мусор — null", () => {
 		for (const id of ["7", "", "3-1", "a-b", "1-2-3"])
 			expect(wordRange(id)).toBeNull();
+	});
+});
+
+describe("нарезка LLM поверх эвристики (этап 11b)", () => {
+	// 20 слов через 300 мс; эвристика — 4 фразы по 5 слов.
+	const list = stream(20);
+	const heuristic = segmentWords(
+		list.map((w, i) => ({ ...w, text: i % 5 === 4 ? `w${i}.` : w.text })),
+	);
+	const p = (from: number, to: number): LlmPhrase => ({
+		from,
+		to,
+		text: `P${from}-${to}.`,
+	});
+	const ids = (cues: { id: string }[]) => cues.map((c) => c.id);
+
+	it("эвристика: 0-4, 5-9, 10-14, 15-19", () => {
+		expect(ids(heuristic)).toEqual(["0-4", "5-9", "10-14", "15-19"]);
+	});
+
+	it("фразы LLM заменяют покрытые эвристические, тайминги — из слов", () => {
+		const cues = phrasesOf(heuristic, list, [p(0, 6), p(7, 9), p(10, 14)]);
+		expect(ids(cues)).toEqual(["0-6", "7-9", "10-14", "15-19"]);
+		expect(cues[1]).toEqual({
+			id: "7-9",
+			startMs: list[7]?.startMs,
+			endMs: list[9]?.endMs,
+			text: "P7-9.",
+		});
+		expect(cues[3]).toBe(heuristic[3]);
+	});
+
+	it("цепочка, не дошедшая до границы эвристики, не применяется", () => {
+		expect(ids(phrasesOf(heuristic, list, [p(0, 6)]))).toEqual(ids(heuristic));
+		expect(coveredByLlm(heuristic, [p(0, 6)]).size).toBe(0);
+	});
+
+	it("фраза, начавшаяся посреди эвристической, не применяется", () => {
+		expect(ids(phrasesOf(heuristic, list, [p(2, 9)]))).toEqual(ids(heuristic));
+	});
+
+	it("покрытые эвристические — по id", () => {
+		expect([...coveredByLlm(heuristic, [p(5, 12), p(13, 14)])]).toEqual([
+			"5-9",
+			"10-14",
+		]);
+	});
+
+	it("llmPhrases: только переводы с `en` и id-диапазоном, по порядку слов", () => {
+		const map = new Map([
+			["10-14", { en: "Ten." }],
+			["0-4", { en: "Zero." }],
+			["5-9", {}],
+			["3", { en: "человеческая реплика" }],
+		]);
+		expect(llmPhrases(map)).toEqual([
+			{ from: 0, to: 4, text: "Zero." },
+			{ from: 10, to: 14, text: "Ten." },
+		]);
+	});
+
+	it("relocate: отметка эвристической фразы переезжает на фразу LLM и обратно", () => {
+		const recut = phrasesOf(heuristic, list, [p(5, 7), p(8, 9)]);
+		// Отметка на эвристической 5-9, слово 8: фраза LLM 8-9.
+		const mark = { startMs: list[8]?.startMs ?? 0, endMs: list[9]?.endMs ?? 0 };
+		expect(relocate(mark, recut)).toBe("8-9");
+		expect(relocate(mark, heuristic)).toBe("5-9");
+		// Отметка на всю эвристическую фразу — к фразе, что перекрывает больше.
+		const whole = {
+			startMs: list[5]?.startMs ?? 0,
+			endMs: list[9]?.endMs ?? 0,
+		};
+		expect(relocate(whole, recut)).toBe("5-7");
+		expect(relocate({ startMs: 99_000, endMs: 99_500 }, recut)).toBeNull();
 	});
 });

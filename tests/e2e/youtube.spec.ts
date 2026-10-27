@@ -1385,3 +1385,78 @@ test("автосубтитры: фразы по паузам, ←/→ по ни�
 		await expect(cueText(page)).toHaveText("and then nobody came back");
 	});
 });
+
+// Этап 11b: нарезка LLM. Подделка API режет поток e2asr на фразы по 10 слов:
+// «So we went down there and then nobody came back.» [1000, 6200] и
+// «We waited for an hour then we went home again.» [7000, 12200].
+const ASR_TRANSLATION = "youtube:e2asr:en.asr:anthropic:claude-haiku-5-5:3";
+
+test("автосубтитры, Claude: фразы LLM с пунктуацией, ← по ним, ↑ — перевод; перезагрузка — 0 запросов", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context, true, ASR);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2asr:en.asr: из кэша 0, переведено 2");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		const row = await readDb(context, "translations", ASR_TRANSLATION);
+		expect(Object.keys(row?.byCue as object).sort()).toEqual(["0-9", "10-19"]);
+
+		// 5500 — во второй эвристической фразе, но в первой фразе LLM: ← идёт к её началу.
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText(
+			"So we went down there and then nobody came back.",
+		);
+		// Фраза LLM длиннее 5 с.
+		await expect
+			.poll(async () => (await state(page)).paused, { timeout: 10_000 })
+			.toBe(true);
+		const seeks = await page.evaluate(
+			() => (window as unknown as { __seeks: number[] }).__seeks,
+		);
+		expect(Math.abs((seeks.at(-1) ?? 0) - 1000)).toBeLessThanOrEqual(150);
+		expect((await state(page)).ms).toBeLessThanOrEqual(6200 + 150);
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText(
+			"claude: So we went down there and then nobody came back.",
+		);
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText(
+			"We waited for an hour then we went home again.",
+		);
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2asr:en.asr: из кэша 2, переведено 0");
+		expect(api).toEqual({ prepare: 1, batch: 1 });
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await page.mouse.click(5, 715);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText(
+			"So we went down there and then nobody came back.",
+		);
+	});
+});
+
+test("автосубтитры, Claude: фразы модели не легли на слова — эвристика остаётся, строки запасного перевода", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context, { misalign: true });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context, true, ASR);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(
+				"перевод youtube:e2asr:en.asr: из кэша 0, переведено 0, запасной 4",
+			);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("and then nobody came back");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toContainText("and then nobody came back");
+	});
+});

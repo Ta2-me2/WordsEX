@@ -453,3 +453,44 @@ describe("translationView", () => {
 		);
 	});
 });
+
+describe("missingCues у автосубтитров (этап 11b)", () => {
+	const asrCue = (from: number, to: number): Cue => ({
+		id: `${from}-${to}`,
+		startMs: from * 300,
+		endMs: to * 300 + 300,
+		text: "",
+	});
+	const heuristic = [asrCue(0, 4), asrCue(5, 9), asrCue(10, 14)];
+	const record = (byCue: TranslationRecord["byCue"]): TranslationRecord => ({
+		key: "k",
+		trackKey: "t",
+		provider: "anthropic",
+		model: "m",
+		promptVersion: 1,
+		byCue,
+		batches: [],
+	});
+
+	it("фразы, которые заменила нарезка LLM, переведены", () => {
+		const r = record({
+			"0-6": { ru: "а", idioms: [], en: "A." },
+			"7-9": { ru: "б", idioms: [], en: "B." },
+		});
+		expect(missingCues(heuristic, r).map((c) => c.id)).toEqual(["10-14"]);
+	});
+
+	it("старая запасная строка под нарезкой LLM больше не переводится", () => {
+		const r = record({
+			"0-4": { ru: "з", idioms: [], fallback: "network" },
+			"0-4x": { ru: "", idioms: [] },
+			"0-1": { ru: "а", idioms: [], en: "A." },
+			"2-4": { ru: "б", idioms: [], en: "B." },
+			"5-9": { ru: "в", idioms: [], fallback: "limit" },
+		});
+		expect(missingCues(heuristic, r).map((c) => c.id)).toEqual([
+			"5-9",
+			"10-14",
+		]);
+	});
+});

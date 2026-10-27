@@ -20,6 +20,7 @@ import type { OnUsage } from "../../src/core/llm/translator";
 import type { TranslationStore, Translator } from "../../src/core/ports";
 import { translateTrack } from "../../src/core/translate-runner";
 import {
+	type CueTranslation,
 	type Prep,
 	type TranslationRecord,
 	type TranslatorInfo,
@@ -523,5 +524,134 @@ describe("кэш у каждого провайдера свой", () => {
 		expect(
 			translationKey(TRACK, geminiInfo("gemini-3.5-flash-lite", true)),
 		).toBe(fast);
+	});
+});
+
+// Автосубтитры (этап 11b): пачка — эвристические фразы с id-диапазонами, модель режет поток
+// на свои фразы текстом; номера слов находит расширение.
+const asrCuesOf = (n: number): Cue[] =>
+	Array.from({ length: n }, (_, i) => ({
+		id: `${i * 3}-${i * 3 + 2}`,
+		startMs: i * 1000,
+		endMs: i * 1000 + 900,
+		text: `w${i * 3} w${i * 3 + 1} w${i * 3 + 2}`,
+	}));
+
+const isAsr = (sent: Sent) => sent.system.includes("automatic captions");
+
+// Валидный ответ на пачку автосубтитров: фразы по 4 слова, с заглавной и точкой.
+function cutAll(sent: Sent): string {
+	const words = (
+		sent.text.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? ""
+	).split(" ");
+	const phrases = [];
+	for (let i = 0; i < words.length; i += 4) {
+		const text = words.slice(i, i + 4).join(" ");
+		phrases.push({
+			text: `${text.charAt(0).toUpperCase()}${text.slice(1)}.`,
+			ru: `Фраза ${text}`,
+			idioms: [],
+		});
+	}
+	return JSON.stringify({ phrases });
+}
+
+describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
+	it("свой промпт: поток слов сплошным текстом, без #id", async () => {
+		const { translator, sent } = stand.make(cutAll);
+		await translator.translateBatch(asrCuesOf(2));
+		expect(isAsr(sent[0] as Sent)).toBe(true);
+		expect(sent[0]?.text).toContain("Translate:\nw0 w1 w2 w3 w4 w5");
+		expect(sent[0]?.text).not.toMatch(/^#/m);
+	});
+
+	it("валидный ответ — фразы LLM с id-диапазонами и текстом `en`", async () => {
+		const { translator } = stand.make(cutAll);
+		const out = await translator.translateBatch(asrCuesOf(3));
+		expect(out.failed).toEqual([]);
+		expect(out.items.map((i) => [i.id, i.en])).toEqual([
+			["0-3", "W0 w1 w2 w3."],
+			["4-7", "W4 w5 w6 w7."],
+			["8-8", "W8."],
+		]);
+	});
+
+	it("фразы не легли на слова дважды — пачка пополам, всё переведено", async () => {
+		const { translator, sent } = stand.make((s, n) =>
+			n <= 2
+				? JSON.stringify({
+						phrases: [{ text: "Something else.", ru: "Что-то", idioms: [] }],
+					})
+				: cutAll(s),
+		);
+		const out = await translator.translateBatch(asrCuesOf(10));
+		expect(sent).toHaveLength(4);
+		expect(out.failed).toEqual([]);
+		expect(out.items.at(-1)?.id).toBe("27-29");
+	});
+
+	it("отказ всегда — эвристические фразы в failed с причиной refusal", async () => {
+		const { translator } = stand.make(() => ({ refusal: true }));
+		const out = await translator.translateBatch(asrCuesOf(2));
+		expect(out.failed).toEqual([
+			{ id: "0-2", reason: "refusal" },
+			{ id: "3-5", reason: "refusal" },
+		]);
+	});
+
+	it("дорожка целиком: нарезка в кэше; повторное открытие — 0 запросов, та же нарезка", async () => {
+		const { store, rows } = memoryStore();
+		const { translator, sent } = stand.make((s) =>
+			isPrep(s) ? JSON.stringify(PREP) : cutAll(s),
+		);
+		const got: Record<string, CueTranslation> = {};
+		const run = () =>
+			translateTrack({
+				translator,
+				store,
+				trackKey: "youtube:abc:en.asr",
+				cues: asrCuesOf(12),
+				signal: new AbortController().signal,
+				onCues: (byCue) => Object.assign(got, byCue),
+			});
+		const first = await run();
+		expect(first.failed).toBe(0);
+		const record = rows.get(translationKey("youtube:abc:en.asr", stand.info));
+		expect(Object.keys(record?.byCue ?? {})).toHaveLength(9);
+		const requests = sent.length;
+		for (const key of Object.keys(got)) delete got[key];
+
+		const again = await run();
+		expect(sent).toHaveLength(requests);
+		expect(again).toMatchObject({ cached: 9, translated: 0 });
+		expect(got["0-3"]).toMatchObject({ en: "W0 w1 w2 w3." });
+	});
+
+	it("отказ с запасным: строки запасного — под эвристическими id", async () => {
+		const { store } = memoryStore();
+		const { translator } = stand.make((s) =>
+			isPrep(s) ? JSON.stringify(PREP) : { refusal: true },
+		);
+		const spare: Translator = {
+			info: { provider: "chrome", model: "x", promptVersion: 1, kind: "local" },
+			translateBatch: async (cues) => ({
+				items: cues.map((c) => ({ id: c.id, ru: `chrome ${c.id}` })),
+			}),
+		};
+		const got: Record<string, CueTranslation> = {};
+		const out = await translateTrack({
+			translator,
+			store,
+			trackKey: "youtube:abc:en.asr",
+			cues: asrCuesOf(2),
+			signal: new AbortController().signal,
+			onCues: (byCue) => Object.assign(got, byCue),
+			fallback: () => spare,
+		});
+		expect(out.fallback).toBe(2);
+		expect(got).toEqual({
+			"0-2": { ru: "chrome 0-2", idioms: [], fallback: "refusal" },
+			"3-5": { ru: "chrome 3-5", idioms: [], fallback: "refusal" },
+		});
 	});
 });

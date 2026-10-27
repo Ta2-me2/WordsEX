@@ -1,4 +1,4 @@
-import { wordCount } from "./asr";
+import { coveredByLlm, llmPhrases, wordCount } from "./asr";
 import type { Cue } from "./cues";
 
 /** Кто переводит (F14): по провайдеру, модели и версии промпта живёт кэш. */
@@ -42,6 +42,8 @@ export interface CueTranslation {
 	ru: string;
 	idioms: Idiom[];
 	fallback?: FallbackReason;
+	/** Фраза нарезки LLM у автосубтитров: её текст с пунктуацией (этап 11b). */
+	en?: string;
 }
 
 /** Переведённая пачка: id первой и последней фразы. */
@@ -90,6 +92,8 @@ export interface BatchItem {
 	id: string;
 	ru: string;
 	idioms?: Idiom[];
+	/** Автосубтитры: id — диапазон слов новой фразы, `en` — её текст (этап 11b). */
+	en?: string;
 }
 
 /** Фраза, которую модель не перевела даже после повтора и деления пачки (F4). */
@@ -151,15 +155,24 @@ export const headOf = (
 export const isRetryable = (t: CueTranslation | undefined) =>
 	t?.fallback === "limit" || t?.fallback === "network";
 
-/** Фразы, перевода которых в записи ещё нет или он запасной из-за лимита или сети. */
-export const missingCues = (
+/**
+ * Фразы, перевода которых в записи ещё нет или он запасной из-за лимита или сети. Фраза
+ * автосубтитров, которую заменила нарезка LLM, переведена — даже если раньше ушла в запасной.
+ */
+export function missingCues(
 	cues: readonly Cue[],
 	record: TranslationRecord | null,
-): Cue[] =>
-	cues.filter((cue) => {
+): Cue[] {
+	const covered = coveredByLlm(
+		cues,
+		llmPhrases(Object.entries(record?.byCue ?? {})),
+	);
+	return cues.filter((cue) => {
+		if (covered.has(cue.id)) return false;
 		const t = record?.byCue[cue.id];
 		return !t || isRetryable(t);
 	});
+}
 
 // Пачка — 50 фраз (F4: 40–60).
 export const BATCH_SIZE = 50;

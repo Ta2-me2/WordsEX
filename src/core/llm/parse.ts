@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import { type Cue, tokenize } from "../cues";
 import type { BatchItem, Idiom, Prep } from "../translation";
+import { alignPhrases } from "./align";
 
 // Ответ LLM (F4, шаг 3). Форму держит структурный вывод API, но проверяем всё заново:
 // ответ мог оборваться, а id и слова идиом схема не проверит.
@@ -14,6 +15,16 @@ const BatchSchema = v.object({
 	items: v.array(
 		v.object({
 			id: v.string(),
+			ru: v.string(),
+			idioms: v.array(IdiomSchema),
+		}),
+	),
+});
+
+const AsrBatchSchema = v.object({
+	phrases: v.array(
+		v.object({
+			text: v.string(),
 			ru: v.string(),
 			idioms: v.array(IdiomSchema),
 		}),
@@ -83,6 +94,41 @@ export function parseBatch(
 	const lost = batch.find((cue) => !seen.has(cue.id));
 	if (lost) return { ok: false, reason: `нет перевода ${lost.id}` };
 	return { ok: true, value: items };
+}
+
+/**
+ * Ответ на пачку автосубтитров (этап 11b): фразы модели выравниваются по словам пачки и получают
+ * id-диапазоны; `en` — текст фразы. Годен, только если фразы покрыли пачку (`alignPhrases`)
+ * и у каждой есть перевод. Идиомы ищутся в тексте фразы.
+ */
+export function parseAsrBatch(
+	text: string,
+	batch: readonly Cue[],
+): Parsed<BatchItem[]> {
+	const raw = json(text);
+	if (!raw.ok) return raw;
+	const parsed = v.safeParse(AsrBatchSchema, raw.value);
+	if (!parsed.success) return { ok: false, reason: "не по схеме" };
+	const phrases = parsed.output.phrases;
+	const empty = phrases.findIndex((p) => !p.ru.trim());
+	if (empty >= 0) return { ok: false, reason: `пустой перевод фразы ${empty}` };
+	const aligned = alignPhrases(
+		batch,
+		phrases.map((p) => p.text),
+	);
+	if (!aligned.ok) return aligned;
+	return {
+		ok: true,
+		value: aligned.phrases.map(({ id, text: en, index }) => {
+			const phrase = phrases[index];
+			return {
+				id,
+				en,
+				ru: phrase?.ru.trim() ?? "",
+				idioms: validIdioms(phrase?.idioms ?? [], en),
+			};
+		}),
+	};
 }
 
 // Слово для сравнения: регистр и вид апострофа не важны.

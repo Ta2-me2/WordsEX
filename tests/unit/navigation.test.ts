@@ -6,6 +6,7 @@ import {
 	type NavKey,
 	type NavState,
 	OFF,
+	onCues,
 	onExternal,
 	onFrame,
 	onKey,
@@ -600,5 +601,80 @@ describe("правый Shift: пауза и продолжение в обоих
 		expect(types(onKey(OFF, "ShiftRight", 2000, cues, false))).toEqual([
 			"passThrough",
 		]);
+	});
+});
+
+describe("onCues: перенарезка автосубтитров на лету (этап 11b)", () => {
+	// Было: две фразы [1000, 3000) и [3000, 6000). Стало: одна [1000, 6000) — LLM склеила.
+	const before: Cue[] = [
+		{ id: "0-4", startMs: 1000, endMs: 3000, text: "so we went" },
+		{ id: "5-9", startMs: 3000, endMs: 6000, text: "down there" },
+		{ id: "10-14", startMs: 7000, endMs: 9000, text: "later" },
+	];
+	const merged: Cue[] = [
+		{ id: "0-9", startMs: 1000, endMs: 6000, text: "So we went down there." },
+		{ id: "10-14", startMs: 7000, endMs: 9000, text: "later" },
+	];
+	const split: Cue[] = [
+		{ id: "0-1", startMs: 1000, endMs: 2000, text: "So we." },
+		{ id: "2-4", startMs: 2000, endMs: 3000, text: "Went." },
+		...before.slice(1),
+	];
+
+	it("подсмотр звучит: фраза с текущим моментом, показ новой, пауза — в её конце", () => {
+		const step = onCues(peek(1, true, true), before, merged, 4000);
+		expect(step.state).toEqual({ ...peek(1, true, true), index: 0 });
+		expect(step.effects).toEqual([{ type: "show", cue: merged[0] }]);
+	});
+
+	it("подсмотр звучит, фраза раскололась: держимся за текущий момент", () => {
+		const step = onCues(peek(0, true, true), before, split, 2500);
+		expect(step.state).toEqual({ ...peek(0, true, true), index: 1 });
+		expect(step.effects).toEqual([{ type: "show", cue: split[1] }]);
+	});
+
+	it("перемотка подсмотра ещё не дошла: по началу показанной фразы", () => {
+		const step = onCues(
+			{ kind: "peek", index: 1, awaitingPause: true, arrived: false },
+			before,
+			merged,
+			8000,
+		);
+		expect(step.state).toMatchObject({ index: 0 });
+	});
+
+	it("пауза подсмотра: по началу показанной фразы", () => {
+		const step = onCues(peek(1, false), before, merged, 6000);
+		expect(step.state).toEqual({ ...peek(1, false), index: 0 });
+	});
+
+	it("та же фраза — индекс поправлен, показ не трогаем", () => {
+		const step = onCues(peek(2, false), before, merged, 9000);
+		expect(step).toEqual({
+			state: { ...peek(2, false), index: 1 },
+			effects: [],
+		});
+	});
+
+	it("«всегда»: показ — фраза под текущим моментом, цель перемотки переносится", () => {
+		const step = onCues(follow(1), before, merged, 4000);
+		expect(step).toEqual({
+			state: follow(0),
+			effects: [{ type: "show", cue: merged[0] }],
+		});
+		expect(onCues(follow(-1, 2), before, merged, 1500).state).toEqual(
+			follow(1, 1),
+		);
+	});
+
+	it("«на слух» без подсмотра и выключено — без изменений", () => {
+		expect(onCues(IDLE, before, merged, 4000)).toEqual({
+			state: IDLE,
+			effects: [],
+		});
+		expect(onCues(OFF, before, merged, 4000)).toEqual({
+			state: OFF,
+			effects: [],
+		});
 	});
 });

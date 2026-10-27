@@ -1,9 +1,13 @@
+import { isAsrBatch } from "../asr";
 import type { Cue } from "../cues";
 import type { Translator } from "../ports";
 import type { TranslatorInfo } from "../translation";
 import type { Tokens } from "../usage";
-import { type Parsed, parseBatch, parsePrep } from "./parse";
+import { type Parsed, parseAsrBatch, parseBatch, parsePrep } from "./parse";
 import {
+	ASR_SCHEMA,
+	ASR_SYSTEM,
+	asrBatchText,
 	BATCH_SCHEMA,
 	BATCH_SYSTEM,
 	batchText,
@@ -81,19 +85,22 @@ export function createLlmTranslator(
 		},
 		async translateBatch(cues, signal, context) {
 			const prep = prepBlock(context?.prep);
+			// Автосубтитры: модель ещё и режет поток на фразы (этап 11b).
+			const asr = isAsrBatch(cues);
 			const { items, failed } = await translateWithSplit(
 				cues,
 				{ before: context?.before ?? [], after: context?.after ?? [] },
 				(part: readonly Cue[], around) =>
 					parsed(
 						{
-							system: BATCH_SYSTEM,
+							system: asr ? ASR_SYSTEM : BATCH_SYSTEM,
 							prep,
-							text: batchText(part, around),
-							schema: BATCH_SCHEMA,
+							text: asr ? asrBatchText(part, around) : batchText(part, around),
+							schema: asr ? ASR_SCHEMA : BATCH_SCHEMA,
 							meta: { kind: "batch", videoKey: context?.videoKey },
 						},
-						(text) => parseBatch(text, part),
+						(text) =>
+							asr ? parseAsrBatch(text, part) : parseBatch(text, part),
 						signal,
 					),
 				signal,

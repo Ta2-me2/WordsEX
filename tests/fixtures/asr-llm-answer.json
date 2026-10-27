@@ -1,0 +1,24 @@
+{
+	"phrases": [
+		{
+			"text": "This represents the total size of GPT-1.",
+			"ru": "Это весь размер GPT-1.",
+			"idioms": []
+		},
+		{
+			"text": "A year later, GPT-2 was about this big.",
+			"ru": "Через год GPT-2 был примерно такой.",
+			"idioms": []
+		},
+		{
+			"text": "Another year after that, GPT-3, the AI model that would eventually power the first version of ChatGPT, was about this big.",
+			"ru": "Ещё через год GPT-3 — модель, на которой потом заработала первая версия ChatGPT, — была примерно такой.",
+			"idioms": []
+		},
+		{
+			"text": "And as these models got bigger, so did the performance.",
+			"ru": "Модели росли, а с ними и качество.",
+			"idioms": [{ "expr": "so did", "meaning": "так же и" }]
+		}
+	]
+}

@@ -255,6 +255,60 @@ export function onReset(state: NavState): Step {
 	return { state: next, effects: [{ type: "hide" }] };
 }
 
+// Фраза в момент `ms`, иначе ближайшая следующая, иначе последняя.
+function nearestCue(cues: readonly Cue[], ms: number): number {
+	const at = findCueAt(cues, ms);
+	if (at >= 0) return at;
+	const next = cues.findIndex((cue) => cue.startMs >= ms);
+	return next >= 0 ? next : cues.length - 1;
+}
+
+const sameCue = (a: Cue | undefined, b: Cue | undefined) =>
+	a?.id === b?.id && a?.text === b?.text;
+
+/**
+ * Перенарезка автосубтитров посреди просмотра (этап 11b): пришли фразы LLM. Индексы состояния
+ * переносятся на новые фразы по времени, показанная фраза заменяется новой. Подсмотр, который
+ * уже звучит, держится за текущий момент: пауза встанет в конце новой фразы с ним.
+ */
+export function onCues(
+	state: NavState,
+	old: readonly Cue[],
+	next: readonly Cue[],
+	nowMs: number,
+): Step {
+	if (state.kind === "peek") {
+		const cue = old[state.index];
+		if (!cue || !next.length)
+			return { state: IDLE, effects: [{ type: "hide" }] };
+		const anchor =
+			state.awaitingPause && state.arrived
+				? Math.min(Math.max(nowMs, cue.startMs), cue.endMs - 1)
+				: cue.startMs;
+		const index = nearestCue(next, anchor);
+		const shown = cueAt(next, index);
+		return {
+			state: { ...state, index },
+			effects: sameCue(shown, cue) ? [] : [{ type: "show", cue: shown }],
+		};
+	}
+	if (state.kind === "follow") {
+		const target = state.pending !== null ? old[state.pending] : undefined;
+		const pending =
+			target && next.length ? nearestCue(next, target.startMs) : null;
+		const shown = pending ?? findCueAt(next, nowMs);
+		const before = old[state.shown];
+		const after = next[shown];
+		return {
+			state: { kind: "follow", shown, pending },
+			effects: sameCue(before, after)
+				? []
+				: [after ? { type: "show", cue: after } : { type: "hide" }],
+		};
+	}
+	return { state, effects: [] };
+}
+
 // Запас вокруг фразы, в который должен попасть кадр после перемотки.
 const ARRIVE_SLACK_MS = 250;
 

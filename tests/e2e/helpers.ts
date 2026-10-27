@@ -164,6 +164,8 @@ export interface FakeCloudOptions {
 	offlineAfter?: number;
 	/** Модель отказывается отвечать на пачки. */
 	refuse?: boolean;
+	/** Автосубтитры: фразы модели не ложатся на слова пачки. */
+	misalign?: boolean;
 	/** id фраз каждой пачки, дошедшей до API. */
 	onBatch?: (ids: string[]) => void;
 }
@@ -338,7 +340,21 @@ async function fakeCloudApi(
 				synopsis: "Тестовое видео.",
 			});
 		else if (seen.batch <= (options.garbage ?? 0)) text = "не JSON";
-		else {
+		else if (system.includes("automatic captions")) {
+			// Автосубтитры (этап 11b): поток слов режется на фразы по 10 слов, с заглавной и точкой.
+			const words = part.trim().split(" ");
+			const phrases = [];
+			for (let i = 0; i < words.length; i += 10) {
+				const said = words.slice(i, i + 10).join(" ");
+				const en = `${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+				phrases.push({ text: en, ru: `${wire.prefix}: ${en}`, idioms: [] });
+			}
+			text = JSON.stringify({
+				phrases: options.misalign
+					? [{ text: "Something else entirely.", ru: "Что-то", idioms: [] }]
+					: phrases,
+			});
+		} else {
 			const items = blocks.map((block) => {
 				const [id = "", ...lines] = block.trimEnd().split("\n");
 				const line = lines.join("\n");
