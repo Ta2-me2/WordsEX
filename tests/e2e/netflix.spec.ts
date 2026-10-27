@@ -795,3 +795,60 @@ test("Netflix, «всегда»: наведение на субтитры — п
 		await expect(cueText(page)).toHaveText("Second line.");
 	});
 });
+
+// Низ плашки над низом плеера и верх панели над ним, px; панели нет — `null`.
+const cueAndControls = (page: Page) =>
+	page.evaluate(() => {
+		const root = document
+			.querySelector(".watch-video")
+			?.getBoundingClientRect();
+		const cue = document
+			.getElementById("words-ex-overlay")
+			?.shadowRoot?.querySelector(".cue")
+			?.getBoundingClientRect();
+		const panel = document
+			.querySelector(".watch-video--bottom-controls-container")
+			?.firstElementChild?.getBoundingClientRect();
+		if (!root || !cue) return null;
+		return {
+			cue: Math.round(root.bottom - cue.bottom),
+			panel: panel ? Math.round(root.bottom - panel.top) : null,
+			height: Math.round(root.height),
+		};
+	});
+
+test("Netflix: субтитры над панелью, пока она на экране; Netflix убрал панель — опускаются на место", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect
+			.poll(async () => {
+				const at = await cueAndControls(page);
+				return at?.panel ? at.cue - at.panel : null;
+			})
+			.toBeGreaterThan(0);
+		await page.evaluate(() =>
+			(window as unknown as { __hideControls(): void }).__hideControls(),
+		);
+		// Без панели — на своём месте: 8 % высоты плеера.
+		await expect
+			.poll(async () => {
+				const at = await cueAndControls(page);
+				return at && at.panel === null
+					? Math.abs(at.cue - at.height * 0.08)
+					: null;
+			})
+			.toBeLessThan(2);
+		await page.evaluate(() =>
+			(window as unknown as { __showControls(): void }).__showControls(),
+		);
+		await expect
+			.poll(async () => {
+				const at = await cueAndControls(page);
+				return at?.panel ? at.cue - at.panel : null;
+			})
+			.toBeGreaterThan(0);
+	});
+});

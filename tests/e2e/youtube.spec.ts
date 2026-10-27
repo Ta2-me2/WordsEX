@@ -2214,3 +2214,34 @@ test("настройка «пауза при наведении»: по умол
 		expect((await state(page)).paused).toBe(false);
 	});
 });
+
+// Плашка и панель плеера по вертикали: > 0 — плашка выше панели, < 0 — заходит на неё.
+const cueAboveControls = (page: Page) =>
+	page.evaluate(() => {
+		const cue = document
+			.getElementById("words-ex-overlay")
+			?.shadowRoot?.querySelector(".cue")
+			?.getBoundingClientRect();
+		const bar = document
+			.querySelector(".ytp-chrome-bottom")
+			?.getBoundingClientRect();
+		return cue && bar ? Math.round(bar.top - cue.bottom) : null;
+	});
+
+test("субтитры над панелью плеера, пока она видна; панель спряталась (ytp-autohide) — опускаются", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect.poll(() => cueAboveControls(page)).toBeGreaterThan(0);
+		await page.evaluate(() =>
+			document.getElementById("movie_player")?.classList.add("ytp-autohide"),
+		);
+		await expect.poll(() => cueAboveControls(page)).toBeLessThan(0);
+		await page.evaluate(() =>
+			document.getElementById("movie_player")?.classList.remove("ytp-autohide"),
+		);
+		await expect.poll(() => cueAboveControls(page)).toBeGreaterThan(0);
+	});
+});

@@ -1,4 +1,5 @@
 import type { PlayerChrome } from "../../../core/ports";
+import { insetOf, watchInset } from "../controls-inset";
 
 // Наш значок нарисован в поле 24×24. Размер значков YouTube задаёт атрибутами svg:
 // в новом интерфейсе 24×24 (живая страница 26.10.2026), в старом — 36×36 на 100%.
@@ -133,6 +134,21 @@ export function createYoutubeChrome(player: HTMLElement): PlayerChrome {
 				childList: true,
 				subtree: true,
 			});
+		},
+		// Панель прячется классом `ytp-autohide` на плеере; на весь экран она выше.
+		onControls(cb) {
+			const changed = watchInset(
+				() =>
+					player.classList.contains("ytp-autohide")
+						? 0
+						: insetOf(player, player.querySelector(".ytp-chrome-bottom")),
+				cb,
+			);
+			new MutationObserver(changed).observe(player, {
+				attributes: true,
+				attributeFilter: ["class"],
+			});
+			new ResizeObserver(changed).observe(player);
 		},
 	};
 }

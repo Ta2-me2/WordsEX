@@ -1,8 +1,11 @@
 import type { PlayerChrome } from "../../../core/ports";
+import { insetOf, watchInset } from "../controls-inset";
 
 // Разметка панели снята с живой серии 26.10.2026 (tests/fixtures/netflix-page.html).
 // Кнопки лежат в обёртках, между ними — распорки; классы хешированные, поэтому копируем их у соседей.
 const ANCHOR = '[data-uia="control-audio-subtitle"]';
+// Нижняя панель: ползунок и кнопки. Спрятанную Netflix убирает из DOM целиком.
+const BOTTOM = ".watch-video--bottom-controls-container";
 
 export interface NetflixChrome extends PlayerChrome {
 	/** Другой фильм — новый плеер (живая проверка 5a): кнопка переезжает в его панель. */
@@ -13,10 +16,12 @@ export interface NetflixChrome extends PlayerChrome {
 export function createNetflixChrome(initial: HTMLElement): NetflixChrome {
 	let root = initial;
 	let replace = () => {};
+	let reinset = () => {};
 	return {
 		moveTo(next) {
 			root = next;
 			replace();
+			reinset();
 		},
 		placeButton(button) {
 			const slot = document.createElement("div");
@@ -54,6 +59,23 @@ export function createNetflixChrome(initial: HTMLElement): NetflixChrome {
 				watch();
 			};
 			watch();
+		},
+		onControls(cb) {
+			const changed = watchInset(
+				() =>
+					insetOf(root, root.querySelector(BOTTOM)?.firstElementChild ?? null),
+				cb,
+			);
+			const mutations = new MutationObserver(changed);
+			const resize = new ResizeObserver(changed);
+			reinset = () => {
+				mutations.disconnect();
+				resize.disconnect();
+				mutations.observe(root, { childList: true, subtree: true });
+				resize.observe(root);
+				changed();
+			};
+			reinset();
 		},
 	};
 }

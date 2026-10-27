@@ -104,6 +104,7 @@ export default defineContentScript({
 		);
 		const chrome = createNetflixChrome(container);
 		chrome.placeButton(controls.button);
+		chrome.onControls(overlay.setControls);
 		setInterval(() => {
 			// Другой фильм или сериал через каталог — Netflix строит `.watch-video` заново
 			// (живая проверка 5a): оверлей, плашки и кнопка переезжают в новый плеер.

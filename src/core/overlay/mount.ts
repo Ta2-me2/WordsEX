@@ -28,9 +28,12 @@ import type { ExplainView, PopupView } from "./WordPopup";
 
 const STYLE = `
 :host { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
-/* Плашка ловит мышь целиком (С2 п. 2): иначе в щелях между словами наведение мигает. */
+/* Плашка ловит мышь целиком (С2 п. 2): иначе в щелях между словами наведение мигает.
+   Видна панель плеера — плашка над ней (--controls — высота панели от адаптера сайта), иначе
+   на своём месте: ползунок и кнопки остаются под мышью. */
 .cue {
-	position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); pointer-events: auto;
+	position: absolute; left: 50%; bottom: max(8%, calc(var(--controls, 0px) + 12px));
+	transform: translateX(-50%); pointer-events: auto; transition: bottom 0.2s ease;
 	max-width: 80%; padding: 0.2em 0.6em; border-radius: 4px;
 	background: rgba(8, 8, 8, 0.75); color: #fff; text-align: center;
 	font: 500 28px/1.3 system-ui, sans-serif; white-space: pre-wrap;
@@ -172,6 +175,10 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 		},
 		setContext(next: SceneContext | null) {
 			context.value = next;
+		},
+		/** Панель плеера заняла `inset` px над его низом (0 — скрыта): плашка встаёт над ней. */
+		setControls(inset: number) {
+			host.style.setProperty("--controls", `${inset}px`);
 		},
 		hide() {
 			reveal.value = false;

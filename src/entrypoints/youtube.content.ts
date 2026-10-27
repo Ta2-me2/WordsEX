@@ -93,6 +93,7 @@ export default defineContentScript({
 			// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
 			mountPowerButton(container, tab, translation, "80px", true).button,
 		);
+		chrome.onControls(overlay.setControls);
 		const { subtitles } = startSession({
 			player,
 			overlay,
