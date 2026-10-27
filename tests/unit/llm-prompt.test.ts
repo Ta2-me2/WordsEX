@@ -8,9 +8,12 @@ import type { Cue } from "../../src/core/cues";
 import {
 	BATCH_SYSTEM,
 	batchText,
+	explainText,
+	lookupText,
 	prepBlock,
 	prepText,
 } from "../../src/core/llm/prompt";
+import { neighborsOf } from "../../src/core/translation";
 
 const cue = (id: string, text: string, speakers?: (string | null)[]): Cue => ({
 	id,
@@ -103,5 +106,52 @@ describe("системный промпт", () => {
 	it("только русский; диалог не склеивать (живой прогон 7b)", () => {
 		expect(BATCH_SYSTEM).toMatch(/Russian only/);
 		expect(BATCH_SYSTEM).toMatch(/Never merge the lines of a dialogue/);
+	});
+});
+
+describe("lookupText и explainText", () => {
+	const track = Array.from({ length: 9 }, (_, i) =>
+		cue(String(i), `Line ${i}`),
+	);
+	const around = (id: string, n: number) => {
+		const at = track.find((c) => c.id === id) as Cue;
+		return { cue: at, ...neighborsOf(track, [at], n) };
+	};
+
+	it("значение в сцене: по одной соседней с каждой стороны, реплика и слово", () => {
+		expect(lookupText({ ...around("4", 1), term: "Line" })).toBe(
+			[
+				"Context before:\nLine 3",
+				"Line:\nLine 4",
+				"Context after:\nLine 5",
+				"Word: Line",
+			].join("\n\n"),
+		);
+	});
+
+	it("объяснение: ±3 соседние, без слова", () => {
+		expect(explainText(around("4", 3))).toBe(
+			[
+				"Context before:\nLine 1\nLine 2\nLine 3",
+				"Line:\nLine 4",
+				"Context after:\nLine 5\nLine 6\nLine 7",
+			].join("\n\n"),
+		);
+	});
+
+	it("на краю дорожки соседей меньше, пустой раздел не пишется", () => {
+		expect(explainText(around("0", 3))).toBe(
+			["Line:\nLine 0", "Context after:\nLine 1\nLine 2\nLine 3"].join("\n\n"),
+		);
+	});
+
+	it("говорящие — перед двоеточием, как в пачке", () => {
+		const text = lookupText({
+			cue: cue("1", "You ran it.\nI did.", ["ROSS", "JOEY"]),
+			before: [],
+			after: [],
+			term: "ran",
+		});
+		expect(text).toContain("Line:\nROSS: You ran it.\nJOEY: I did.");
 	});
 });

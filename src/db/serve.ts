@@ -1,10 +1,14 @@
 import { browser } from "#imports";
 import { lookupWord } from "./dictionary";
 import {
+	getExplanation,
+	getLookup,
 	getTrack,
 	getTranslation,
 	getVideo,
 	openVideo,
+	putExplanation,
+	putLookup,
 	putPrepared,
 	putTrack,
 	putTranslated,
@@ -39,6 +43,10 @@ async function handle(
 	if (req.op === "putPrepared") return putPrepared(db, req.head, req.prep);
 	if (req.op === "putTranslated")
 		return putTranslated(db, req.head, req.byCue, req.batch);
+	if (req.op === "getLookup") return getLookup(db, req.key);
+	if (req.op === "putLookup") return putLookup(db, req.row);
+	if (req.op === "getExplanation") return getExplanation(db, req.key);
+	if (req.op === "putExplanation") return putExplanation(db, req.row);
 	// Контент-скрипт новее фона (Chrome держит старый service worker): говорим прямо, а не пишем мусор.
 	throw new Error(
 		`фон не знает операцию «${(req as { op: string }).op}»: перезагрузите расширение`,

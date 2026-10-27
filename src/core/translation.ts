@@ -137,6 +137,25 @@ export function neighborsOf(
 	};
 }
 
+/**
+ * Реплика в сцене (F5 слой 2, F13): соседи — только для контекста. С `term` — значение этого слова
+ * в реплике, без него — объяснение всей реплики.
+ */
+export interface SceneRequest {
+	cue: Cue;
+	before: readonly Cue[];
+	after: readonly Cue[];
+	/** Слово как в реплике. */
+	term?: string;
+	prep?: Prep;
+	/** Чья реплика: по нему фон пишет токены и цену в `usage`. */
+	videoKey?: string;
+}
+
+/** Значению в сцене — реплика и две соседние (F5), объяснению — ±3 (F13). */
+export const LOOKUP_CONTEXT = 1;
+export const EXPLAIN_CONTEXT = 3;
+
 export const translationKey = (trackKey: string, info: TranslatorInfo) =>
 	`${trackKey}:${info.provider}:${info.model}:${info.promptVersion}`;
 

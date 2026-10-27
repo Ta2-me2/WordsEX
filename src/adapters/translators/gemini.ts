@@ -140,7 +140,37 @@ export interface GenerateClient {
 		generateContent(
 			params: GenerateContentParameters,
 		): Promise<GenerateContentResponse>;
+		/** Для объяснения потоком (F13). Нет — ответ придёт одним куском. */
+		generateContentStream?(
+			params: GenerateContentParameters,
+		): Promise<AsyncGenerator<GenerateContentResponse>>;
 	};
+}
+
+// Мысли модели приходят частями с `thought`: в ответ они не входят.
+const textOf = (response: GenerateContentResponse) =>
+	(response.candidates?.[0]?.content?.parts ?? [])
+		.flatMap((part) => (!part.thought && part.text ? [part.text] : []))
+		.join("");
+
+/**
+ * Поток ответа (F13): куски текста — в `onText`; итог — склеенный текст и последний чанк, в нём
+ * токены за весь ответ и причина остановки.
+ */
+async function streamed(
+	chunks: AsyncGenerator<GenerateContentResponse>,
+	onText: (delta: string) => void,
+): Promise<{ last: GenerateContentResponse | undefined; text: string }> {
+	let last: GenerateContentResponse | undefined;
+	let text = "";
+	for await (const chunk of chunks) {
+		last = chunk;
+		const delta = textOf(chunk);
+		if (!delta) continue;
+		text += delta;
+		onText(delta);
+	}
+	return { last, text };
 }
 
 /** Переводчик на Gemini. Живёт в service worker: ключ не уходит на страницу. */
@@ -151,34 +181,49 @@ export function createGeminiTranslator(
 ): Translator {
 	const model = isGeminiModel(info.model) ? info.model : DEFAULT_GEMINI_MODEL;
 	return createLlmTranslator(info, async (request, signal) => {
-		let response: GenerateContentResponse;
-		try {
-			response = await client.models.generateContent({
-				model,
-				// Подготовка — первой частью: общий префикс пачек дорожки, его кэширует API сам.
-				contents: [
-					{
-						role: "user",
-						parts: [
-							...(request.prep !== undefined ? [{ text: request.prep }] : []),
-							{ text: request.text },
-						],
-					},
-				],
-				config: {
-					systemInstruction: request.system,
+		const params: GenerateContentParameters = {
+			model,
+			// Подготовка — первой частью: общий префикс пачек дорожки, его кэширует API сам.
+			contents: [
+				{
+					role: "user",
+					parts: [
+						...(request.prep !== undefined ? [{ text: request.prep }] : []),
+						{ text: request.text },
+					],
+				},
+			],
+			config: {
+				systemInstruction: request.system,
+				...(request.schema && {
 					responseMimeType: "application/json",
 					responseJsonSchema: request.schema,
-					thinkingConfig: MODELS[model].thinking,
-					safetySettings: SAFETY,
-					maxOutputTokens: MAX_TOKENS,
-					abortSignal: signal,
-				},
-			});
+				}),
+				thinkingConfig: MODELS[model].thinking,
+				safetySettings: SAFETY,
+				maxOutputTokens: request.maxTokens ?? MAX_TOKENS,
+				abortSignal: signal,
+			},
+		};
+		let response: GenerateContentResponse | undefined;
+		let text: string;
+		try {
+			const { stream } = request;
+			if (stream && client.models.generateContentStream) {
+				({ last: response, text } = await streamed(
+					await client.models.generateContentStream(params),
+					stream,
+				));
+			} else {
+				response = await client.models.generateContent(params);
+				text = textOf(response);
+				if (stream && text) stream(text);
+			}
 		} catch (error) {
 			if (signal?.aborted) throw error;
 			throw asFailure(error);
 		}
+		if (!response) return { ok: false, reason: "пустой поток" };
 		onUsage?.(geminiTokens(response.usageMetadata), request.meta);
 		const blocked = response.promptFeedback?.blockReason;
 		if (blocked)
@@ -191,10 +236,6 @@ export function createGeminiTranslator(
 				reason: `finishReason ${finish ?? "нет ответа"}`,
 				...(finish && REFUSALS.has(finish) && { refusal: true as const }),
 			};
-		// Мысли модели приходят частями с `thought`: в ответ они не входят.
-		const text = (candidate?.content?.parts ?? [])
-			.flatMap((part) => (!part.thought && part.text ? [part.text] : []))
-			.join("");
 		return { ok: true, text };
 	});
 }

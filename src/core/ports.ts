@@ -7,6 +7,7 @@ import type {
 	BatchOutcome,
 	CueTranslation,
 	Prep,
+	SceneRequest,
 	TranslationHead,
 	TranslationRecord,
 	TranslatorInfo,
@@ -80,6 +81,14 @@ export interface Translator {
 		signal?: AbortSignal,
 		context?: BatchContext,
 	): Promise<BatchOutcome>;
+	/** Значение `req.term` в этой реплике (F5, слой 2): коротко, по-русски. Есть только у LLM. */
+	lookup?(req: SceneRequest, signal?: AbortSignal): Promise<string>;
+	/** Объяснение реплики по-русски (F13); текст идёт потоком в `onText`, итог — весь текст. */
+	explain?(
+		req: SceneRequest,
+		signal?: AbortSignal,
+		onText?: (delta: string) => void,
+	): Promise<string>;
 }
 
 /** Состояние встроенного переводчика: языковой пакет скачивается только по жесту (F14). */

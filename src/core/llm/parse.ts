@@ -190,3 +190,16 @@ export function parsePrep(text: string): Parsed<Prep> {
 		},
 	};
 }
+
+const LookupSchema = v.object({ meaning: v.string() });
+
+/** Значение в сцене (F5, слой 2): годно непустое. */
+export function parseLookup(text: string): Parsed<string> {
+	const raw = json(text);
+	if (!raw.ok) return raw;
+	const parsed = v.safeParse(LookupSchema, raw.value);
+	if (!parsed.success) return { ok: false, reason: "не по схеме" };
+	const meaning = parsed.output.meaning.trim();
+	if (!meaning) return { ok: false, reason: "пустое значение" };
+	return { ok: true, value: meaning };
+}

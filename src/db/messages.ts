@@ -1,6 +1,7 @@
 import { browser } from "#imports";
 import type { DictEntry } from "../core/dictionary";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
+import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
 import type {
 	BatchMark,
 	CueTranslation,
@@ -34,7 +35,11 @@ export type DbRequest =
 			prep: Prep;
 	  }
 	| { channel: "words-ex:db"; op: "usageOf"; videoKey: string }
-	| { channel: "words-ex:db"; op: "lookupWords"; words: string[] };
+	| { channel: "words-ex:db"; op: "lookupWords"; words: string[] }
+	| { channel: "words-ex:db"; op: "getLookup"; key: string }
+	| { channel: "words-ex:db"; op: "putLookup"; row: LookupRow }
+	| { channel: "words-ex:db"; op: "getExplanation"; key: string }
+	| { channel: "words-ex:db"; op: "putExplanation"; row: ExplanationRow };
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -61,8 +66,27 @@ export interface LibraryReader {
 export function createDbClient(): VideoStore &
 	TranslationStore &
 	LibraryReader &
-	WordLookup {
+	WordLookup &
+	SceneStore {
 	return {
+		getLookup: async (key) =>
+			(await call({
+				channel: CHANNEL,
+				op: "getLookup",
+				key,
+			})) as LookupRow | null,
+		putLookup: async (row) => {
+			await call({ channel: CHANNEL, op: "putLookup", row });
+		},
+		getExplanation: async (key) =>
+			(await call({
+				channel: CHANNEL,
+				op: "getExplanation",
+				key,
+			})) as ExplanationRow | null,
+		putExplanation: async (row) => {
+			await call({ channel: CHANNEL, op: "putExplanation", row });
+		},
 		lookupWords: async (words) =>
 			(await call({ channel: CHANNEL, op: "lookupWords", words })) as Record<
 				string,

@@ -1,0 +1,150 @@
+import type { Cue } from "./cues";
+import { type DictEntry, dictKey } from "./dictionary";
+import type { Translator } from "./ports";
+import type { SceneRequest } from "./translation";
+
+// Слой 2 попапа (F5) и «Объясни фразу» (F13): сначала кэш, потом LLM, ответ — в кэш.
+// Попадание в кэш — 0 запросов и 0 строк `usage`.
+
+/** Растёт с любой правкой `LOOKUP_SYSTEM`, `EXPLAIN_SYSTEM` и их текста запроса: старый кэш — другим промптом. */
+export const SCENE_PROMPT_VERSION = 1;
+
+/** Значение в сцене (SPEC §5, `lookups`). */
+export interface LookupRow {
+	/** `hash(lemma, cueText)` */
+	key: string;
+	meaningInContext: string;
+	model: string;
+	createdAt: number;
+}
+
+/** Объяснение реплики (SPEC §5, `explanations`). */
+export interface ExplanationRow {
+	/** `hash(cueText + context)` */
+	key: string;
+	text: string;
+	model: string;
+	createdAt: number;
+}
+
+/** Кэш слоя 2. БД живёт в фоне, контент-скрипт ходит к ней сообщениями. */
+export interface SceneStore {
+	getLookup(key: string): Promise<LookupRow | null>;
+	putLookup(row: LookupRow): Promise<void>;
+	getExplanation(key: string): Promise<ExplanationRow | null>;
+	putExplanation(row: ExplanationRow): Promise<void>;
+}
+
+async function sha256(text: string): Promise<string> {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(text),
+	);
+	return [...new Uint8Array(digest)]
+		.map((b) => b.toString(16).padStart(2, "0"))
+		.join("");
+}
+
+/** Лемма слова для ключа кэша: `ran` и `run` в одной реплике — одно значение. Нет статьи — само слово. */
+export const lemmaOf = (word: string, entries: readonly DictEntry[]) =>
+	entries[0]?.lemma ?? dictKey(word);
+
+/** Ключ `lookups`: лемма и текст реплики (SPEC §5). Соседи в ключ не входят. */
+export const lookupKey = (lemma: string, cue: Cue) =>
+	sha256(JSON.stringify([SCENE_PROMPT_VERSION, lemma, cue.text]));
+
+/** Ключ `explanations`: текст реплики и соседей (SPEC §5). */
+export const explainKey = (req: SceneRequest) =>
+	sha256(
+		JSON.stringify([
+			SCENE_PROMPT_VERSION,
+			req.before.map((cue) => cue.text),
+			req.cue.text,
+			req.after.map((cue) => cue.text),
+		]),
+	);
+
+/** Ответ слоя 2: текст (из кэша или от LLM) или «нужен ключ». */
+export type SceneAnswer =
+	| { kind: "text"; text: string; cached: boolean }
+	| { kind: "needs-key" };
+
+// Кэш — не главное: не прочитался или не записался — запрос всё равно идёт, ответ всё равно показан.
+async function quietly<T>(what: string, job: Promise<T>): Promise<T | null> {
+	try {
+		return await job;
+	} catch (error) {
+		console.warn(`[Words EX] кэш слоя 2: ${what}`, error);
+		return null;
+	}
+}
+
+/**
+ * Значение в сцене и объяснение. `translator` — облачный переводчик по текущим настройкам;
+ * `null` или переводчик без LLM (Chrome) — «нужен ключ». Кэш читается и без ключа: уже
+ * оплаченное показываем всегда. Отмена — исключение, в кэш ничего не пишется.
+ */
+export function createScene({
+	translator,
+	store,
+	now = Date.now,
+}: {
+	translator: () => Translator | null;
+	store: SceneStore;
+	now?: () => number;
+}) {
+	return {
+		async meaning(
+			req: SceneRequest & { term: string },
+			lemma: string,
+			signal?: AbortSignal,
+		): Promise<SceneAnswer> {
+			const key = await lookupKey(lemma, req.cue);
+			const cached = await quietly("чтение", store.getLookup(key));
+			signal?.throwIfAborted();
+			if (cached)
+				return { kind: "text", text: cached.meaningInContext, cached: true };
+			const t = translator();
+			if (!t?.lookup) return { kind: "needs-key" };
+			const text = await t.lookup(req, signal);
+			await quietly(
+				"запись",
+				store.putLookup({
+					key,
+					meaningInContext: text,
+					model: t.info.model,
+					createdAt: now(),
+				}),
+			);
+			return { kind: "text", text, cached: false };
+		},
+
+		/** Из кэша текст приходит в `onText` целиком, одним куском. */
+		async explain(
+			req: SceneRequest,
+			signal?: AbortSignal,
+			onText?: (delta: string) => void,
+		): Promise<SceneAnswer> {
+			const key = await explainKey(req);
+			const cached = await quietly("чтение", store.getExplanation(key));
+			signal?.throwIfAborted();
+			if (cached) {
+				onText?.(cached.text);
+				return { kind: "text", text: cached.text, cached: true };
+			}
+			const t = translator();
+			if (!t?.explain) return { kind: "needs-key" };
+			const text = await t.explain(req, signal, onText);
+			await quietly(
+				"запись",
+				store.putExplanation({
+					key,
+					text,
+					model: t.info.model,
+					createdAt: now(),
+				}),
+			);
+			return { kind: "text", text, cached: false };
+		},
+	};
+}

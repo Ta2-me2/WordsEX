@@ -9,6 +9,7 @@ import type {
 	BatchContext,
 	BatchOutcome,
 	Prep,
+	SceneRequest,
 	TranslatorInfo,
 } from "../../core/translation";
 
@@ -34,6 +35,8 @@ type Request =
 			cues: Cue[];
 			context?: BatchContext;
 	  }
+	| { id: number; op: "lookup"; info: TranslatorInfo; req: SceneRequest }
+	| { id: number; op: "explain"; info: TranslatorInfo; req: SceneRequest }
 	| { id: number; op: "cancel" }
 	| { id: number; op: "ping" };
 
@@ -41,6 +44,9 @@ type Request =
 type Response =
 	| { id: number; ok: true; value: unknown }
 	| ({ id: number; ok: false; error: string } & ProviderFailure);
+
+// Кусок ответа потоком (объяснение, F13): приходит до `Response` того же запроса.
+type Chunk = { id: number; chunk: string };
 
 /** То, что берём у `runtime.Port`: в тестах — пара поддельных портов. */
 export interface PortLike {
@@ -89,6 +95,17 @@ export function serveLlmPort(
 				if (!t.prepare) throw new Error("переводчик без подготовки");
 				return t.prepare(req.cues, abort.signal, { videoKey: req.videoKey });
 			}
+			if (req.op === "lookup") {
+				if (!t.lookup) throw new Error("переводчик без значения в сцене");
+				return t.lookup(req.req, abort.signal);
+			}
+			if (req.op === "explain") {
+				if (!t.explain) throw new Error("переводчик без объяснения");
+				return t.explain(req.req, abort.signal, (chunk) => {
+					if (running.has(req.id) && !closed)
+						port.postMessage({ id: req.id, chunk } satisfies Chunk);
+				});
+			}
 			return t.translateBatch(req.cues, abort.signal, req.context);
 		})().then(
 			(value) => reply({ id: req.id, ok: true, value }),
@@ -116,7 +133,11 @@ export function createCloudTranslator(
 	let ping: ReturnType<typeof setInterval> | null = null;
 	const pending = new Map<
 		number,
-		{ resolve: (value: unknown) => void; reject: (error: Error) => void }
+		{
+			resolve: (value: unknown) => void;
+			reject: (error: Error) => void;
+			onChunk?: (chunk: string) => void;
+		}
 	>();
 
 	const settle = () => {
@@ -129,9 +150,10 @@ export function createCloudTranslator(
 		if (port) return port;
 		const p = connect();
 		p.onMessage.addListener((message) => {
-			const res = message as Response;
+			const res = message as Response | Chunk;
 			const waiting = pending.get(res.id);
 			if (!waiting) return;
+			if ("chunk" in res) return waiting.onChunk?.(res.chunk);
 			pending.delete(res.id);
 			settle();
 			if (res.ok) waiting.resolve(res.value);
@@ -153,11 +175,12 @@ export function createCloudTranslator(
 	const call = (
 		req: Exclude<Request, { op: "cancel" | "ping" }>,
 		signal?: AbortSignal,
+		onChunk?: (chunk: string) => void,
 	): Promise<unknown> =>
 		new Promise((resolve, reject) => {
 			if (signal?.aborted) return reject(signal.reason);
 			const p = open();
-			pending.set(req.id, { resolve, reject });
+			pending.set(req.id, { resolve, reject, onChunk });
 			ping ??= setInterval(
 				() => port?.postMessage({ id: -1, op: "ping" }),
 				PING_MS,
@@ -193,5 +216,13 @@ export function createCloudTranslator(
 				{ id: nextId++, op: "batch", info, cues: [...cues], context },
 				signal,
 			)) as BatchOutcome,
+		lookup: async (req, signal) =>
+			(await call({ id: nextId++, op: "lookup", info, req }, signal)) as string,
+		explain: async (req, signal, onText) =>
+			(await call(
+				{ id: nextId++, op: "explain", info, req },
+				signal,
+				onText,
+			)) as string,
 	};
 }

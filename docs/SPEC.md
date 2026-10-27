@@ -186,7 +186,7 @@ Words EX — расширение Chrome для YouTube и Netflix. Оно по�
    - запрос уходит, если мышь задержалась на слове ≥ 400 мс, или по клику; уход мыши отменяет запрос;
    - значение в этой фразе — запрос с репликой и двумя соседними;
    - кэш по `(лемма или выражение, хэш реплики)`;
-   - без ключа вместо этого слоя — «нужен ключ».
+   - без ключа (и у Chrome) вместо этого слоя — «нужен ключ», тоже после ≥ 400 мс или по клику: при обычном наведении попап не шумит (решение 27.10.2026). Уже оплаченное из кэша показываем и без ключа.
 3. **Кнопки:**
    - «+ в слова» — с возможностью поправить значение перед сохранением;
    - «Объясни фразу».
@@ -316,7 +316,7 @@ README.txt   что это за файл
 - **Dia.** По changelog Dia 1.10.1 боковые панели расширений поддерживаются. Запасное popup-окно делаем, только если ручная проверка (ROADMAP, этап 28) этого не подтвердит.
 
 ### F13. «Объясни фразу»
-- Запрос к LLM с репликой и ±3 соседними. Ответ на русском, 2–5 предложений, потоком в попап. Кэшируется. Без ключа — «нужен ключ».
+- Запрос к LLM с репликой и ±3 соседними. Ответ на русском, 2–5 предложений, потоком в попап — в тот же попап слова, под переводами; по клику он шире (решение 27.10.2026). Кэшируется. Без ключа — «нужен ключ».
 
 ### F14. Провайдеры перевода
 - Интерфейс `Translator` с методами:
@@ -382,7 +382,7 @@ README.txt   что это за файл
 | `tracks` | `videoKey:trackId`, `trackId` = `язык.вид` (`en.human`, `en.cc`, `en.asr`) | `lang`, `kind` (`human` \| `asr` \| `cc`), `cues: Cue[]` (до очистки), `words?` (поток слов ASR с метками времени), `fetchedAt` |
 | `translations` | `trackKey:provider:model:promptVersion` | `trackKey`, `provider`, `model`, `promptVersion`, `glossary?`, `characters?` (пол персонажей), `synopsis?` (с этапа 7), `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
 | `lookups` | `hash(lemma|expr, cueText)` | `meaningInContext`, `model`, `createdAt` |
-| `explanations` | `hash(cueText + context)` | `text`, `model` |
+| `explanations` | `hash(cueText + context)` | `text`, `model`, `createdAt` — ключи обеих таблиц: SHA-256 с версией промпта слоя 2 (с этапа 15a, схема v5, DECISIONS п. 135) |
 | `words` | `uuid` | `videoKey`, `cueId`, `startMs`, `endMs`, `term`, `lemma`, `meaning`, `generalMeanings`, `ipa`, `example`, `exampleTranslation`, `audioKey?`, `createdAt`, `exportedAt?` |
 | `peeks` | `videoKey:cueId` | `startMs`, `endMs`, `count`, `firstAt`, `lastAt`, `audioKey?`, `selected`, `exportedAt?` |
 | `audio` | `uuid` | `blob`, `mime`, `seconds` |

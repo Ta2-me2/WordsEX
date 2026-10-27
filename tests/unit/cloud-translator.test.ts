@@ -305,3 +305,99 @@ describe("облачный переводчик через фон", () => {
 		expect(pings()).toBe(2);
 	});
 });
+
+describe("слой 2 попапа через фон", () => {
+	const scene = { cue: cues[0] as Cue, before: [], after: [cues[1] as Cue] };
+	const none = async () => ({ items: [] });
+
+	it("значение в сцене: запрос с репликой и соседями доходит до фона, ответ — обратно", async () => {
+		const { proxy } = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: none,
+			lookup: async (req) =>
+				`${req.term} в «${req.cue.text}», после «${req.after[0]?.text}»`,
+		});
+		expect(await proxy.lookup?.({ ...scene, term: "Hi" })).toBe(
+			"Hi в «Hi», после «Bye»",
+		);
+	});
+
+	it("объяснение: куски потока приходят до итога, по порядку", async () => {
+		let release = () => {};
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		const { proxy } = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: none,
+			explain: async (_req, _signal, onText) => {
+				onText?.("Это ");
+				onText?.("приветствие.");
+				await gate;
+				return "Это приветствие.";
+			},
+		});
+		const deltas: string[] = [];
+		let done = false;
+		const pending = proxy
+			.explain?.(scene, undefined, (d) => deltas.push(d))
+			.then((text) => {
+				done = true;
+				return text;
+			});
+		await vi.waitFor(() => expect(deltas).toEqual(["Это ", "приветствие."]));
+		expect(done).toBe(false);
+		release();
+		expect(await pending).toBe("Это приветствие.");
+	});
+
+	it("отмена посреди потока отменяет объяснение в фоне, куски больше не идут", async () => {
+		let seen: AbortSignal | undefined;
+		let emit: (d: string) => void = () => {};
+		const { proxy } = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: none,
+			explain: (_req, signal, onText) => {
+				seen = signal;
+				emit = (d) => onText?.(d);
+				onText?.("начало");
+				return new Promise(() => {});
+			},
+		});
+		const deltas: string[] = [];
+		const abort = new AbortController();
+		const pending = proxy.explain?.(scene, abort.signal, (d) => deltas.push(d));
+		await vi.waitFor(() => expect(deltas).toEqual(["начало"]));
+		abort.abort();
+		await expect(pending).rejects.toBeDefined();
+		await vi.waitFor(() => expect(seen?.aborted).toBe(true));
+		emit("хвост");
+		await new Promise((r) => setTimeout(r, 0));
+		expect(deltas).toEqual(["начало"]);
+	});
+
+	it("фон отключился посреди потока — сбой с признаком network", async () => {
+		const [content, background] = portPair();
+		serveLlmPort(background, async () => ({
+			info: CLAUDE_INFO,
+			translateBatch: none,
+			explain: (_req, _signal, onText) => {
+				onText?.("начало");
+				return new Promise(() => {});
+			},
+		}));
+		const proxy = createCloudTranslator(CLAUDE_INFO, () => content);
+		const deltas: string[] = [];
+		const pending = proxy.explain?.(scene, undefined, (d) => deltas.push(d));
+		await vi.waitFor(() => expect(deltas).toEqual(["начало"]));
+		background.disconnect();
+		await expect(pending).rejects.toMatchObject({ network: true });
+	});
+
+	it("переводчик без слоя 2 в фоне — ошибка, а не тишина", async () => {
+		const { proxy } = bridge({ info: CLAUDE_INFO, translateBatch: none });
+		await expect(proxy.lookup?.({ ...scene, term: "Hi" })).rejects.toThrow(
+			/без значения в сцене/,
+		);
+	});
+});

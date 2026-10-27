@@ -38,6 +38,12 @@ function asFailure(error: unknown): Error {
 	return providerError(message, { status, retryAfterMs });
 }
 
+/** Поток ответа: куски текста и итоговое сообщение с токенами (SDK `MessageStream`). */
+export interface MessageStreamLike {
+	on(event: "text", listener: (delta: string) => void): unknown;
+	finalMessage(): Promise<Anthropic.Message>;
+}
+
 /** Что берём у SDK: в фоне — настоящий клиент, в тестах — подделка. */
 export interface MessagesClient {
 	messages: {
@@ -45,6 +51,11 @@ export interface MessagesClient {
 			body: Anthropic.MessageCreateParamsNonStreaming,
 			options?: { signal?: AbortSignal },
 		): Promise<Anthropic.Message>;
+		/** Для объяснения потоком (F13). Нет — ответ придёт одним куском. */
+		stream?(
+			body: Anthropic.MessageCreateParamsNonStreaming,
+			options?: { signal?: AbortSignal },
+		): MessageStreamLike;
 	};
 }
 
@@ -75,22 +86,31 @@ export function createClaudeTranslator(
 				: []),
 			{ type: "text", text: request.text },
 		];
+		const body: Anthropic.MessageCreateParamsNonStreaming = {
+			model: CLAUDE_INFO.model,
+			max_tokens: request.maxTokens ?? MAX_TOKENS,
+			// Thinking у Haiku 5.5 адаптивный по умолчанию; `low` — меньше думать на простой задаче.
+			output_config: {
+				effort: "low",
+				...(request.schema && {
+					format: { type: "json_schema", schema: request.schema },
+				}),
+			},
+			system: request.system,
+			messages: [{ role: "user", content }],
+		};
 		let message: Anthropic.Message;
 		try {
-			message = await client.messages.create(
-				{
-					model: CLAUDE_INFO.model,
-					max_tokens: MAX_TOKENS,
-					// Thinking у Haiku 5.5 адаптивный по умолчанию; `low` — меньше думать на простой задаче.
-					output_config: {
-						effort: "low",
-						format: { type: "json_schema", schema: request.schema },
-					},
-					system: request.system,
-					messages: [{ role: "user", content }],
-				},
-				{ signal },
-			);
+			const { stream } = request;
+			if (stream && client.messages.stream) {
+				const answer = client.messages.stream(body, { signal });
+				answer.on("text", stream);
+				message = await answer.finalMessage();
+			} else {
+				message = await client.messages.create(body, { signal });
+				const text = textOf(message);
+				if (stream && text) stream(text);
+			}
 		} catch (error) {
 			if (signal?.aborted) throw error;
 			throw asFailure(error);
@@ -103,9 +123,11 @@ export function createClaudeTranslator(
 				reason: `stop_reason ${message.stop_reason}`,
 				...(message.stop_reason === "refusal" && { refusal: true as const }),
 			};
-		const text = message.content
-			.flatMap((block) => (block.type === "text" ? [block.text] : []))
-			.join("");
-		return { ok: true, text };
+		return { ok: true, text: textOf(message) };
 	});
 }
+
+const textOf = (message: Anthropic.Message) =>
+	message.content
+		.flatMap((block) => (block.type === "text" ? [block.text] : []))
+		.join("");

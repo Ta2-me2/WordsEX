@@ -1,5 +1,5 @@
 import type { Cue } from "../cues";
-import type { BatchContext, Prep } from "../translation";
+import type { BatchContext, Prep, SceneRequest } from "../translation";
 
 // Промпты облачного перевода (F4). Любая правка здесь, в схемах или в нумерации токенов —
 // повод поднять `promptVersion` переводчика: старый кэш переводился другим промптом.
@@ -78,6 +78,44 @@ export function prepBlock(prep: Prep | undefined): string {
 		`Characters:\n${characters || "-"}`,
 	].join("\n\n");
 }
+
+// Значение в сцене и объяснение (F5 слой 2, F13) — свои промпты: кэш перевода дорожек они не
+// трогают. Любая правка здесь — повод поднять `SCENE_PROMPT_VERSION` (`core/scene.ts`).
+
+export const LOOKUP_SYSTEM = `You help a Russian speaker who watches an English TV episode or video by ear.
+You get one subtitle line with its neighbours and one word from that line.
+
+Return "meaning": what this word means in this very line, in Russian — 1 to 4 words or a short phrase, the way a good bilingual dictionary would give the right sense. If the word is part of an idiom or a phrasal verb here, give the meaning of the whole expression. Never explain, never add English, never repeat the word itself.`;
+
+export const EXPLAIN_SYSTEM = `You help a Russian speaker who watches an English TV episode or video by ear.
+You get one subtitle line with its neighbours for context.
+
+Explain the line in Russian, in 2–5 short sentences: what it really means here and why, slang, grammar that a learner might trip over, wordplay, jokes or cultural references. Do not translate the line word by word and do not retell the neighbours. Plain text only: no Markdown, no lists, no headings. Keep profanity and crude jokes as they are.`;
+
+/** Значение слова в реплике: соседи, реплика, слово. */
+export const lookupText = (req: SceneRequest): string =>
+	[...sceneParts(req), `Word: ${req.term ?? ""}`].join("\n\n");
+
+/** Объяснение реплики: соседи и реплика. */
+export const explainText = (req: SceneRequest): string =>
+	sceneParts(req).join("\n\n");
+
+function sceneParts(req: SceneRequest): string[] {
+	const parts: string[] = [];
+	if (req.before.length)
+		parts.push(`Context before:\n${req.before.map(plain).join("\n")}`);
+	parts.push(`Line:\n${plain(req.cue)}`);
+	if (req.after.length)
+		parts.push(`Context after:\n${req.after.map(plain).join("\n")}`);
+	return parts;
+}
+
+export const LOOKUP_SCHEMA = {
+	type: "object",
+	properties: { meaning: { type: "string" } },
+	required: ["meaning"],
+	additionalProperties: false,
+};
 
 /** Пачка: соседи для контекста — просто текст, переводимые фразы — с id. */
 export function batchText(

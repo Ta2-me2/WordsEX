@@ -2,8 +2,14 @@ import { isAsrBatch } from "../asr";
 import type { Cue } from "../cues";
 import type { Translator } from "../ports";
 import type { TranslatorInfo } from "../translation";
-import type { Tokens } from "../usage";
-import { type Parsed, parseAsrBatch, parseBatch, parsePrep } from "./parse";
+import type { Tokens, UsageKind } from "../usage";
+import {
+	type Parsed,
+	parseAsrBatch,
+	parseBatch,
+	parseLookup,
+	parsePrep,
+} from "./parse";
 import {
 	ASR_SCHEMA,
 	ASR_SYSTEM,
@@ -11,6 +17,11 @@ import {
 	BATCH_SCHEMA,
 	BATCH_SYSTEM,
 	batchText,
+	EXPLAIN_SYSTEM,
+	explainText,
+	LOOKUP_SCHEMA,
+	LOOKUP_SYSTEM,
+	lookupText,
 	PREP_SCHEMA,
 	PREP_SYSTEM,
 	prepBlock,
@@ -23,7 +34,7 @@ import { translateWithSplit } from "./split";
 
 /** Чей и какой запрос: по этому фон пишет строку `usage`. */
 export interface UsageMeta {
-	kind: "prepare" | "batch";
+	kind: UsageKind;
 	videoKey?: string;
 }
 
@@ -35,8 +46,12 @@ export interface LlmRequest {
 	/** Подготовка серии — общий префикс всех пачек дорожки: его кэширует API. */
 	prep?: string;
 	text: string;
-	/** JSON Schema структурного вывода. */
-	schema: Record<string, unknown>;
+	/** JSON Schema структурного вывода; нет — ответ простым текстом. */
+	schema?: Record<string, unknown>;
+	/** Потолок ответа вместе с мышлением; нет — свой у провайдера, под пачку. */
+	maxTokens?: number;
+	/** Ответ потоком (F13): куски текста по мере прихода; итог — весь текст, как без потока. */
+	stream?: (delta: string) => void;
 	meta: UsageMeta;
 }
 
@@ -53,6 +68,10 @@ export type LlmAsk = (
 	request: LlmRequest,
 	signal?: AbortSignal,
 ) => Promise<LlmAnswer>;
+
+// Слой 2 попапа отвечает коротко: потолок с запасом на мышление, а не под пачку.
+const LOOKUP_MAX_TOKENS = 1024;
+const EXPLAIN_MAX_TOKENS = 2048;
 
 export function createLlmTranslator(
 	info: TranslatorInfo,
@@ -110,6 +129,40 @@ export function createLlmTranslator(
 					`[Words EX] ${info.label ?? info.provider} не перевёл фразы: ${failed.map((f) => `${f.id} (${f.reason})`).join(", ")}`,
 				);
 			return { items, failed };
+		},
+		// Слой 2 без повторов и запасного: один короткий запрос, сбой — «не получилось» в попапе.
+		async lookup(req, signal) {
+			const answer = await parsed(
+				{
+					system: LOOKUP_SYSTEM,
+					...(req.prep && { prep: prepBlock(req.prep) }),
+					text: lookupText(req),
+					schema: LOOKUP_SCHEMA,
+					maxTokens: LOOKUP_MAX_TOKENS,
+					meta: { kind: "lookup", videoKey: req.videoKey },
+				},
+				parseLookup,
+				signal,
+			);
+			if (!answer.ok) throw new Error(`значение в сцене: ${answer.reason}`);
+			return answer.value;
+		},
+		async explain(req, signal, onText) {
+			const answer = await ask(
+				{
+					system: EXPLAIN_SYSTEM,
+					...(req.prep && { prep: prepBlock(req.prep) }),
+					text: explainText(req),
+					maxTokens: EXPLAIN_MAX_TOKENS,
+					stream: (delta) => onText?.(delta),
+					meta: { kind: "explain", videoKey: req.videoKey },
+				},
+				signal,
+			);
+			if (!answer.ok) throw new Error(`объяснение: ${answer.reason}`);
+			const text = answer.text.trim();
+			if (!text) throw new Error("объяснение: пустой ответ");
+			return text;
 		},
 	};
 }

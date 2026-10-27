@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "../../src/core/cues";
-import { locateExpr, parseBatch, parsePrep } from "../../src/core/llm/parse";
+import {
+	locateExpr,
+	parseBatch,
+	parseLookup,
+	parsePrep,
+} from "../../src/core/llm/parse";
 
 const cue = (id: string, text: string): Cue => ({
 	id,
@@ -161,5 +166,22 @@ describe("locateExpr", () => {
 		["пустое выражение — нет", "Hi.", "...", null],
 	])("%s", (_, text, expr, tokens) => {
 		expect(locateExpr(text, expr)).toEqual(tokens);
+	});
+});
+
+describe("parseLookup", () => {
+	it("значение без пробелов по краям", () => {
+		expect(parseLookup(JSON.stringify({ meaning: " руководил " }))).toEqual({
+			ok: true,
+			value: "руководил",
+		});
+	});
+
+	it.each([
+		["пустое значение", JSON.stringify({ meaning: "  " })],
+		["не JSON", "руководил"],
+		["не по схеме", JSON.stringify({ text: "руководил" })],
+	])("%s — не годен", (_, text) => {
+		expect(parseLookup(text).ok).toBe(false);
 	});
 });

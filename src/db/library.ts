@@ -1,3 +1,4 @@
+import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
 	CueTranslation,
@@ -140,4 +141,28 @@ export function usageRowsOf(
 	videoKey: string,
 ): Promise<UsageRow[]> {
 	return db.usage.where("videoKey").equals(videoKey).toArray();
+}
+
+/** Значение в сцене из кэша (F5, слой 2). */
+export async function getLookup(
+	db: WordsDb,
+	key: string,
+): Promise<LookupRow | null> {
+	return (await db.lookups.get(key)) ?? null;
+}
+
+export async function putLookup(db: WordsDb, row: LookupRow) {
+	await db.lookups.put(row);
+}
+
+/** Объяснение реплики из кэша (F13). */
+export async function getExplanation(
+	db: WordsDb,
+	key: string,
+): Promise<ExplanationRow | null> {
+	return (await db.explanations.get(key)) ?? null;
+}
+
+export async function putExplanation(db: WordsDb, row: ExplanationRow) {
+	await db.explanations.put(row);
 }

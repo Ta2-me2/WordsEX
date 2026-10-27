@@ -5,10 +5,14 @@ import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import {
 	addUsage,
+	getExplanation,
+	getLookup,
 	getTrack,
 	getTranslation,
 	getVideo,
 	openVideo,
+	putExplanation,
+	putLookup,
 	putPrepared,
 	putTrack,
 	putTranslated,
@@ -243,7 +247,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(4);
+		expect(v2.verno).toBe(5);
 		await v2.delete();
 	});
 
@@ -261,11 +265,11 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(4);
+		expect(v3.verno).toBe(5);
 		await v3.delete();
 	});
 
-	it("БД версии 3 открывается как версия 4: usage на месте, словаря ещё нет", async () => {
+	it("БД версии 3 открывается как текущая: usage на месте, словаря ещё нет", async () => {
 		const name = `upgrade-${n++}`;
 		const v3 = new Dexie(name);
 		v3.version(1).stores({
@@ -281,8 +285,49 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(4);
+		expect(v4.verno).toBe(5);
 		await v4.delete();
+	});
+});
+
+describe("схема 4 → 5", () => {
+	it("БД версии 4 открывается как версия 5: словарь на месте, кэши слоя 2 пустые", async () => {
+		const name = `upgrade-${n++}`;
+		const v4 = new Dexie(name);
+		v4.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v4.version(2).stores({ translations: "key, trackKey" });
+		v4.version(3).stores({ usage: "++id, videoKey, at" });
+		v4.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
+		await v4.table("dictionary").put({ lemma: "run", pos: [], senses: [] });
+		v4.close();
+
+		const v5 = openDb(name);
+		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
+		expect(await v5.lookups.count()).toBe(0);
+		expect(await v5.explanations.count()).toBe(0);
+		expect(v5.verno).toBe(5);
+		await v5.delete();
+	});
+});
+
+describe("кэш слоя 2", () => {
+	it("значение в сцене и объяснение: запись, чтение по ключу, нет — null", async () => {
+		const lookup = {
+			key: "a",
+			meaningInContext: "руководил",
+			model: "m",
+			createdAt: 1,
+		};
+		await putLookup(db, lookup);
+		expect(await getLookup(db, "a")).toEqual(lookup);
+		expect(await getLookup(db, "b")).toBeNull();
+		const explanation = { key: "e", text: "Т.", model: "m", createdAt: 2 };
+		await putExplanation(db, explanation);
+		expect(await getExplanation(db, "e")).toEqual(explanation);
+		expect(await getExplanation(db, "a")).toBeNull();
 	});
 });
 

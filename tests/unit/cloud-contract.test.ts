@@ -16,7 +16,7 @@ import {
 	geminiInfo,
 } from "../../src/adapters/translators/gemini";
 import type { Cue } from "../../src/core/cues";
-import type { OnUsage } from "../../src/core/llm/translator";
+import type { OnUsage, UsageMeta } from "../../src/core/llm/translator";
 import type { TranslationStore, Translator } from "../../src/core/ports";
 import { translateTrack } from "../../src/core/translate-runner";
 import {
@@ -52,7 +52,15 @@ interface Sent {
 	system: string;
 	text: string;
 	signal?: AbortSignal;
+	/** Запрос шёл потоком. */
+	stream?: true;
 }
+
+// Поток поддельных SDK: ответ приходит двумя кусками.
+const pieces = (text: string) => {
+	const half = Math.ceil(text.length / 2);
+	return [text.slice(0, half), text.slice(half)].filter(Boolean);
+};
 
 /** Сбой запроса: HTTP-код (у 429 — пауза в секундах) или обрыв связи. */
 type Failure = { status: number; retrySeconds?: number } | "network" | "abort";
@@ -77,36 +85,57 @@ const claude: Stand = {
 	info: CLAUDE_INFO,
 	make(answer, onUsage) {
 		const sent: Sent[] = [];
+		const respond = (
+			body: Anthropic.MessageCreateParamsNonStreaming,
+			options?: { signal?: AbortSignal },
+			stream?: true,
+		) => {
+			const content = body.messages[0]?.content;
+			const text = Array.isArray(content)
+				? content.map((b) => (b.type === "text" ? b.text : "")).join("\n")
+				: String(content);
+			const s: Sent = {
+				system: String(body.system),
+				text,
+				signal: options?.signal,
+				...(stream && { stream }),
+			};
+			sent.push(s);
+			const reply = answer(s, sent.length);
+			const [out, stop] =
+				typeof reply === "string"
+					? [reply, "end_turn"]
+					: "refusal" in reply
+						? ["", "refusal"]
+						: [reply.truncated, "max_tokens"];
+			return {
+				id: "msg",
+				type: "message",
+				role: "assistant",
+				model: CLAUDE_INFO.model,
+				content: [{ type: "text", text: out, citations: null }],
+				stop_reason: stop,
+				stop_sequence: null,
+				usage: { input_tokens: 10, output_tokens: 5 },
+			} as unknown as Anthropic.Message;
+		};
 		const client: MessagesClient = {
 			messages: {
-				create: async (body, options) => {
-					const content = body.messages[0]?.content;
-					const text = Array.isArray(content)
-						? content.map((b) => (b.type === "text" ? b.text : "")).join("\n")
-						: String(content);
-					const s = {
-						system: String(body.system),
-						text,
-						signal: options?.signal,
-					};
-					sent.push(s);
-					const reply = answer(s, sent.length);
-					const [out, stop] =
-						typeof reply === "string"
-							? [reply, "end_turn"]
-							: "refusal" in reply
-								? ["", "refusal"]
-								: [reply.truncated, "max_tokens"];
+				create: async (body, options) => respond(body, options),
+				stream: (body, options) => {
+					const listeners: ((delta: string) => void)[] = [];
 					return {
-						id: "msg",
-						type: "message",
-						role: "assistant",
-						model: CLAUDE_INFO.model,
-						content: [{ type: "text", text: out, citations: null }],
-						stop_reason: stop,
-						stop_sequence: null,
-						usage: { input_tokens: 10, output_tokens: 5 },
-					} as unknown as Anthropic.Message;
+						on: (_event, listener) => listeners.push(listener),
+						finalMessage: async () => {
+							const message = respond(body, options, true);
+							const block = message.content[0];
+							for (const piece of pieces(
+								block?.type === "text" ? block.text : "",
+							))
+								for (const listener of listeners) listener(piece);
+							return message;
+						},
+					};
 				},
 			},
 		};
@@ -137,34 +166,58 @@ const gemini: Stand = {
 	info: geminiInfo(),
 	make(answer, onUsage) {
 		const sent: Sent[] = [];
+		const respond = (params: GenerateContentParameters, stream?: true) => {
+			const contents = params.contents as {
+				parts: { text: string }[];
+			}[];
+			const s: Sent = {
+				system: String(params.config?.systemInstruction),
+				text: (contents[0]?.parts ?? []).map((p) => p.text).join("\n"),
+				signal: params.config?.abortSignal,
+				...(stream && { stream }),
+			};
+			sent.push(s);
+			const reply = answer(s, sent.length);
+			const [out, finishReason] =
+				typeof reply === "string"
+					? [reply, "STOP"]
+					: "refusal" in reply
+						? ["", "SAFETY"]
+						: [reply.truncated, "MAX_TOKENS"];
+			return {
+				candidates: [
+					{
+						content: { role: "model", parts: [{ text: out }] },
+						finishReason,
+					},
+				],
+				usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+			} as unknown as GenerateContentResponse;
+		};
 		const client: GenerateClient = {
 			models: {
-				generateContent: async (params: GenerateContentParameters) => {
-					const contents = params.contents as {
-						parts: { text: string }[];
-					}[];
-					const s = {
-						system: String(params.config?.systemInstruction),
-						text: (contents[0]?.parts ?? []).map((p) => p.text).join("\n"),
-						signal: params.config?.abortSignal,
-					};
-					sent.push(s);
-					const reply = answer(s, sent.length);
-					const [out, finishReason] =
-						typeof reply === "string"
-							? [reply, "STOP"]
-							: "refusal" in reply
-								? ["", "SAFETY"]
-								: [reply.truncated, "MAX_TOKENS"];
-					return {
-						candidates: [
-							{
-								content: { role: "model", parts: [{ text: out }] },
-								finishReason,
-							},
-						],
-						usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
-					} as unknown as GenerateContentResponse;
+				generateContent: async (params) => respond(params),
+				// Как у Google: куски текста, причина остановки и токены — в последнем.
+				generateContentStream: async (params) => {
+					const whole = respond(params, true);
+					const candidate = whole.candidates?.[0];
+					const text = candidate?.content?.parts?.[0]?.text ?? "";
+					const parts = pieces(text);
+					return (async function* () {
+						for (const [i, piece] of parts.entries()) {
+							const last = i === parts.length - 1;
+							yield {
+								candidates: [
+									{
+										content: { role: "model", parts: [{ text: piece }] },
+										...(last && { finishReason: candidate?.finishReason }),
+									},
+								],
+								...(last && { usageMetadata: whole.usageMetadata }),
+							} as unknown as GenerateContentResponse;
+						}
+						if (!parts.length) yield whole;
+					})();
 				},
 			},
 		};
@@ -655,3 +708,86 @@ describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
 		});
 	});
 });
+
+const scene = {
+	cue: { id: "1", startMs: 1000, endMs: 1900, text: "He ran the show." },
+	before: [{ id: "0", startMs: 0, endMs: 900, text: "Who was in charge?" }],
+	after: [{ id: "2", startMs: 2000, endMs: 2900, text: "Like a boss." }],
+	videoKey: "youtube:abc",
+};
+
+describe.each([claude, gemini])(
+	"$name: значение в сцене и объяснение",
+	(stand) => {
+		const metas = () => {
+			const seen: UsageMeta[] = [];
+			return {
+				seen,
+				onUsage: (_t: unknown, meta: UsageMeta) => seen.push(meta),
+			};
+		};
+
+		it("значение в сцене: слово, реплика и по соседу с каждой стороны; usage `lookup`", async () => {
+			const { seen, onUsage } = metas();
+			const { translator, sent } = stand.make(
+				() => JSON.stringify({ meaning: " руководил " }),
+				onUsage,
+			);
+			const meaning = await translator.lookup?.({ ...scene, term: "ran" });
+			expect(meaning).toBe("руководил");
+			expect(sent).toHaveLength(1);
+			expect(sent[0]?.stream).toBeUndefined();
+			expect(sent[0]?.text).toContain("Context before:\nWho was in charge?");
+			expect(sent[0]?.text).toContain("Line:\nHe ran the show.");
+			expect(sent[0]?.text).toContain("Context after:\nLike a boss.");
+			expect(sent[0]?.text).toContain("Word: ran");
+			expect(seen).toEqual([{ kind: "lookup", videoKey: "youtube:abc" }]);
+		});
+
+		it.each<[string, Reply]>([
+			["мусор вместо JSON", "руководил"],
+			["пустое значение", JSON.stringify({ meaning: " " })],
+			["отказ модели", { refusal: true }],
+		])("значение в сцене: %s — ошибка, без повтора", async (_, bad) => {
+			const { translator, sent } = stand.make(() => bad);
+			await expect(
+				translator.lookup?.({ ...scene, term: "ran" }),
+			).rejects.toThrow(/значение в сцене/);
+			expect(sent).toHaveLength(1);
+		});
+
+		it("объяснение потоком: куски по порядку, итог — их склейка; usage `explain`", async () => {
+			const { seen, onUsage } = metas();
+			const answer = "Run the show — руководить. Здесь это про начальника.";
+			const { translator, sent } = stand.make(() => answer, onUsage);
+			const deltas: string[] = [];
+			const text = await translator.explain?.(scene, undefined, (d) =>
+				deltas.push(d),
+			);
+			expect(sent[0]?.stream).toBe(true);
+			expect(deltas.length).toBeGreaterThan(1);
+			expect(deltas.join("")).toBe(answer);
+			expect(text).toBe(answer);
+			expect(sent[0]?.text).not.toContain("Word:");
+			expect(seen).toEqual([{ kind: "explain", videoKey: "youtube:abc" }]);
+		});
+
+		it("объяснение: отказ модели — ошибка", async () => {
+			const { translator } = stand.make(() => ({ refusal: true }));
+			await expect(translator.explain?.(scene)).rejects.toThrow(/объяснение/);
+		});
+
+		it("объяснение: сбой сети — сбой с признаком network", async () => {
+			const translator = stand.failing("network");
+			await expect(translator.explain?.(scene)).rejects.toMatchObject({
+				network: true,
+			});
+		});
+
+		it("подготовка серии уходит и в слой 2: синопсис и глоссарий", async () => {
+			const { translator, sent } = stand.make(() => "Объяснение.");
+			await translator.explain?.({ ...scene, prep: PREP });
+			expect(sent[0]?.text).toContain("Synopsis: Друзья в кафе.");
+		});
+	},
+);
