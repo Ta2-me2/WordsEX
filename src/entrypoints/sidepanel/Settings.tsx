@@ -18,6 +18,8 @@ import {
 	geminiInfo,
 	isGeminiModel,
 } from "../../adapters/translators/gemini";
+import { DEFAULT_DISPLAY, DISPLAY_KEY, isDisplay } from "../../core/display";
+import type { Display } from "../../core/translation";
 
 const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
 	{
@@ -35,6 +37,17 @@ const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
 		label: "Gemini",
 		hint: "Нужен ключ Gemini из Google AI Studio. Контекст серии, имена, идиомы. Есть бесплатный тариф, но его данные Google использует для своих продуктов.",
 	},
+];
+
+// Способ показа перевода в «всегда» (F2): раньше — в меню кнопки плеера, с этапа 3c — здесь.
+const DISPLAYS: { id: Display; label: string; hint: string }[] = [
+	{ id: "open", label: "Открыт", hint: "Перевод виден сразу под строкой." },
+	{
+		id: "blur",
+		label: "Размыт",
+		hint: "Проступает при наведении мыши или по ↑.",
+	},
+	{ id: "hidden", label: "Скрыт", hint: "Только по ↑." },
 ];
 
 // Цена серии ~45 мин — по оценке `estimateCost` на 400–700 реплик.
@@ -77,7 +90,10 @@ function KeyField(props: {
 	);
 }
 
-/** «Настройки» (F12): провайдер, модель, ключи и вопрос перед платным переводом; остальное — этап 27. */
+/**
+ * «Настройки» (F12): провайдер, модель, ключи, вопрос перед платным переводом и способ показа
+ * перевода (этап 3c); остальное — этап 27.
+ */
 export function Settings() {
 	const store = extensionSettings();
 	const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
@@ -87,6 +103,7 @@ export function Settings() {
 	const [model, setModel] = useState<GeminiModel>(DEFAULT_GEMINI_MODEL);
 	const [free, setFree] = useState(false);
 	const [confirm, setConfirm] = useState(true);
+	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
 	const [loaded, setLoaded] = useState(false);
 	const [note, setNote] = useState("");
@@ -100,8 +117,9 @@ export function Settings() {
 				GEMINI_MODEL_KEY,
 				GEMINI_FREE_KEY,
 				PAID_CONFIRM_KEY,
+				DISPLAY_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c]) => {
+		).then(([p, a, g, m, f, c, d]) => {
 			if (isProvider(p)) setProvider(p);
 			setSaved({
 				anthropic: typeof a === "string" ? a : "",
@@ -110,6 +128,7 @@ export function Settings() {
 			if (isGeminiModel(m)) setModel(m);
 			setFree(f === true);
 			setConfirm(c !== false);
+			if (isDisplay(d)) setDisplay(d);
 			setLoaded(true);
 		});
 	}, []);
@@ -124,6 +143,7 @@ export function Settings() {
 		await store.set(PAID_CONFIRM_KEY, confirm);
 		await store.set(GEMINI_MODEL_KEY, model);
 		await store.set(GEMINI_FREE_KEY, free);
+		await store.set(DISPLAY_KEY, display);
 		if (anthropicKey.trim()) await store.set(ANTHROPIC_KEY, next.anthropic);
 		if (geminiKey.trim()) await store.set(GEMINI_KEY, next.gemini);
 		setSaved(next);
@@ -242,6 +262,30 @@ export function Settings() {
 					</small>
 				</span>
 			</label>
+			<fieldset disabled={!loaded}>
+				<legend>Перевод в режиме «всегда»</legend>
+				{DISPLAYS.map((d) => (
+					<label class="option" key={d.id}>
+						<input
+							type="radio"
+							name="display"
+							value={d.id}
+							data-testid={`display-${d.id}`}
+							checked={display === d.id}
+							onChange={() => setDisplay(d.id)}
+						/>
+						<span>
+							{d.label}
+							<small>{d.hint}</small>
+						</span>
+					</label>
+				))}
+				<small>
+					В «на слух» перевод всегда скрыт до ↑. Кнопка Words EX в плеере: выкл
+					→ «всегда» → «на слух» → выкл, для всех видео. E — включить или
+					выключить только это видео, H — сменить режим.
+				</small>
+			</fieldset>
 			<button type="submit" data-testid="save" disabled={!loaded}>
 				Сохранить
 			</button>

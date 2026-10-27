@@ -18,11 +18,105 @@ function fitIcon(button: HTMLElement, right: Element) {
 	svg.setAttribute("height", like.getAttribute("height") ?? "24");
 }
 
+// Подсказка — на столько выше кнопки и не ближе этого к краю плеера (живая страница 27.10.2026).
+const TOOLTIP_GAP = 22;
+const TOOLTIP_EDGE = 12;
+// Уход мыши не на кнопку плеера — затухание, как у YouTube: его же переход opacity,
+// через ~140 мс подсказки уже нет (замер на живой странице 27.10.2026).
+const TOOLTIP_FADE = "opacity 0.2s cubic-bezier(0.05, 0, 0, 1)";
+const TOOLTIP_FADE_MS = 140;
+
+function el(className: string, tag = "div"): HTMLElement {
+	const node = document.createElement(tag);
+	node.className = className;
+	return node;
+}
+
+/**
+ * Подсказка над кнопкой в стиле YouTube (этап 3c): название и клавиша в рамке. Это своя копия
+ * `.ytp-tooltip` с той же разметкой — стили берёт у YouTube. Общий элемент YouTube брать нельзя:
+ * он создаётся только при наведении на его кнопки, прячется его таймерами через ~100 мс после
+ * ухода с соседней кнопки и плавно съезжает (`transition: top`). Своя ведёт себя как подсказки
+ * кнопок плеера: появляется сразу; на соседнюю кнопку — исчезает сразу, в другую сторону —
+ * коротко затухает. Текст — `aria-label`, клавиша — `aria-keyshortcuts`.
+ */
+export function attachYoutubeTooltip(player: HTMLElement, button: HTMLElement) {
+	const tip = el("ytp-tooltip ytp-bottom");
+	tip.id = "words-ex-tooltip";
+	tip.dataset.layer = "4";
+	tip.setAttribute("aria-hidden", "true");
+	tip.style.display = "none";
+	tip.style.transition = "none";
+	const bottom = el("ytp-tooltip-bottom-text");
+	const text = el("ytp-tooltip-text", "span");
+	const key = el("ytp-tooltip-keyboard-shortcut");
+	bottom.append(text, key);
+	const wrapper = el("ytp-tooltip-text-wrapper");
+	wrapper.append(bottom);
+	tip.append(wrapper);
+
+	let hovered = false;
+	let fading: ReturnType<typeof setTimeout> | undefined;
+	const reset = () => {
+		clearTimeout(fading);
+		tip.style.transition = "none";
+		tip.style.opacity = "";
+	};
+	const show = () => {
+		hovered = true;
+		reset();
+		if (!player.contains(tip)) player.append(tip);
+		text.textContent = button.getAttribute("aria-label") ?? "Words EX";
+		const shortcut = button.getAttribute("aria-keyshortcuts") ?? "";
+		key.textContent = shortcut.toUpperCase();
+		key.style.display = shortcut ? "" : "none";
+		tip.style.display = "";
+		// В CSS YouTube подсказка прозрачна, пока у неё `aria-hidden="true"`.
+		tip.removeAttribute("aria-hidden");
+		const box = player.getBoundingClientRect();
+		const at = button.getBoundingClientRect();
+		const left = Math.min(
+			Math.max(
+				at.left + at.width / 2 - box.left - tip.offsetWidth / 2,
+				TOOLTIP_EDGE,
+			),
+			box.width - tip.offsetWidth - TOOLTIP_EDGE,
+		);
+		tip.style.left = `${left}px`;
+		tip.style.top = `${at.top - box.top - tip.offsetHeight - TOOLTIP_GAP}px`;
+	};
+	const hide = (event: MouseEvent) => {
+		hovered = false;
+		reset();
+		const to = event.relatedTarget;
+		// На соседнюю кнопку плеера — сразу: у неё своя подсказка, YouTube покажет её без паузы.
+		if (to instanceof Element && to.closest(".ytp-button")) {
+			tip.style.display = "none";
+			tip.setAttribute("aria-hidden", "true");
+			return;
+		}
+		tip.style.transition = TOOLTIP_FADE;
+		tip.style.opacity = "0";
+		fading = setTimeout(() => {
+			tip.style.display = "none";
+			tip.setAttribute("aria-hidden", "true");
+			reset();
+		}, TOOLTIP_FADE_MS);
+	};
+	button.addEventListener("mouseenter", show);
+	button.addEventListener("mouseleave", hide);
+	// Нажатие меняет состояние — подсказка показывает новое.
+	button.addEventListener("click", () => {
+		if (hovered) show();
+	});
+}
+
 /** Кнопка Words EX — в правой части панели плеера, перед кнопкой субтитров (F2). */
 export function createYoutubeChrome(player: HTMLElement): PlayerChrome {
 	return {
 		placeButton(button) {
 			button.classList.add("ytp-button");
+			attachYoutubeTooltip(player, button);
 			const place = () => {
 				if (player.contains(button)) return;
 				const right = player.querySelector(".ytp-right-controls");

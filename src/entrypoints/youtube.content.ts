@@ -1,20 +1,25 @@
 import { defineContentScript } from "#imports";
+import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
-import { extensionSettings } from "../adapters/settings";
+import {
+	extensionSettings,
+	onSettingsChange,
+	powerStore,
+} from "../adapters/settings";
 import { sendTabStatus } from "../adapters/tab-status";
 import { loadTranslatorChoice } from "../adapters/translators/choice";
 import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
-import { loadDisplay } from "../core/display";
+import { DISPLAY_KEY, loadDisplay } from "../core/display";
 import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
-import { mountPowerMenu } from "../core/overlay/power";
+import { mountPowerButton } from "../core/overlay/power";
+import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { startSession } from "../core/session";
-import { loadTabState, pageSessionStorage } from "../core/tab-state";
 import { createTranslation } from "../core/translate-runner";
 import { createDbClient } from "../db/messages";
 
@@ -43,7 +48,12 @@ export default defineContentScript({
 		console.info("[Words EX] youtube.content");
 		const { video, container } = await whenPlayer();
 		const player = createYoutubePlayer(video);
-		const tab = loadTabState(pageSessionStorage());
+		// Вкл/выкл навсегда — общее для вкладок, E — только это видео (этап 3c).
+		const tab = createPowerState({
+			store: powerStore(),
+			session: pageSessionStorage(),
+			videoId: watchVideoId(youtubeVideoId),
+		});
 		const db = createDbClient();
 		const translation = createTranslation({
 			pack: createTranslatorPack(),
@@ -53,15 +63,16 @@ export default defineContentScript({
 			retry: { online: () => navigator.onLine },
 			batchSize: batchSizeOverride(),
 		});
-		const display = loadDisplay(extensionSettings());
+		const display = loadDisplay(extensionSettings(), (cb) =>
+			onSettingsChange([DISPLAY_KEY], cb),
+		);
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
 		});
 		createYoutubeChrome(container).placeButton(
 			// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
-			mountPowerMenu(container, tab, { ...translation, display }, "80px")
-				.button,
+			mountPowerButton(container, tab, translation, "80px", true).button,
 		);
 		const { subtitles } = startSession({
 			player,

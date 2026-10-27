@@ -17,7 +17,7 @@ import {
 	onReset,
 } from "./navigation";
 import type { PlayerControl, SubtitleSource } from "./ports";
-import type { TabState } from "./tab-state";
+import type { PowerState } from "./power-state";
 import type { TranslationControl } from "./translate-runner";
 
 export interface OverlayControl {
@@ -37,13 +37,17 @@ export function startSession(deps: {
 	player: PlayerControl;
 	source: SubtitleSource;
 	overlay: OverlayControl;
-	tab: TabState;
+	/** Вкл/выкл и режим (этап 3c): кнопка, E и H меняют их через методы. */
+	tab: PowerState;
 	label: string;
 	/**
 	 * Перевод дорожки в фоне (F4); выключено (F2) — не переводим. У автосубтитров перевод несёт
 	 * и нарезку LLM: по ней фразы меняются на лету (этап 11b).
 	 */
-	translation?: Pick<TranslationControl, "setTrack" | "translations">;
+	translation?: Pick<
+		TranslationControl,
+		"setTrack" | "translations" | "gesture"
+	>;
 }): { subtitles: ReadonlySignal<Subtitles> } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	let cues: Cue[] = [];
@@ -63,7 +67,7 @@ export function startSession(deps: {
 			else if (effect.type === "show") overlay.show(effect.cue);
 			else if (effect.type === "hide") overlay.hide();
 			else if (effect.type === "reveal") overlay.toggleReveal();
-			else if (effect.type === "mode") tab.mode.value = effect.mode;
+			else if (effect.type === "mode") tab.setMode(effect.mode);
 		}
 		return ours;
 	};
@@ -129,9 +133,15 @@ export function startSession(deps: {
 		run(onCues(state, old, next, player.currentMs()));
 	});
 
-	listenKeys((key) =>
-		run(onKey(state, key, player.currentMs(), cues, player.paused())),
-	);
+	listenKeys((key) => {
+		// E — только это видео (этап 3c). Нажатие — жест: пакет Chrome можно качать сейчас.
+		if (key === "KeyE") {
+			tab.toggleVideo();
+			translation?.gesture();
+			return true;
+		}
+		return run(onKey(state, key, player.currentMs(), cues, player.paused()));
+	});
 	player.onExternal(() => run(onExternal(state)));
 	player.onFrame((mediaMs) => {
 		const step = onFrame(state, mediaMs, cues);

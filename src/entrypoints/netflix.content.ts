@@ -4,19 +4,24 @@ import { post } from "../adapters/platforms/netflix/bridge";
 import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
-import { extensionSettings } from "../adapters/settings";
+import { netflixVideoId, watchVideoId } from "../adapters/platforms/video-url";
+import {
+	extensionSettings,
+	onSettingsChange,
+	powerStore,
+} from "../adapters/settings";
 import { sendTabStatus } from "../adapters/tab-status";
 import { loadTranslatorChoice } from "../adapters/translators/choice";
 import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
-import { loadDisplay } from "../core/display";
+import { DISPLAY_KEY, loadDisplay } from "../core/display";
 import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
-import { mountPowerMenu } from "../core/overlay/power";
+import { mountPowerButton } from "../core/overlay/power";
+import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { startSession } from "../core/session";
-import { loadTabState, pageSessionStorage } from "../core/tab-state";
 import { createTranslation } from "../core/translate-runner";
 import { createDbClient } from "../db/messages";
 
@@ -49,7 +54,12 @@ export default defineContentScript({
 		const player = createNetflixPlayer(video, (op, ms) =>
 			post({ source: BRIDGE, type: "cmd", op, ms }),
 		);
-		const tab = loadTabState(pageSessionStorage());
+		// Вкл/выкл навсегда — общее для вкладок, E — только это видео (этап 3c).
+		const tab = createPowerState({
+			store: powerStore(),
+			session: pageSessionStorage(),
+			videoId: watchVideoId(netflixVideoId),
+		});
 		const db = createDbClient();
 		const translation = createTranslation({
 			pack: createTranslatorPack(),
@@ -59,29 +69,31 @@ export default defineContentScript({
 			retry: { online: () => navigator.onLine },
 			batchSize: batchSizeOverride(),
 		});
-		const display = loadDisplay(extensionSettings());
+		const display = loadDisplay(extensionSettings(), (cb) =>
+			onSettingsChange([DISPLAY_KEY], cb),
+		);
 		const overlay = mountOverlay(container, {
 			nativeCss: ".player-timedtext{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
 		});
 		// Над «Skip Intro» и «Следующая серия»: их верх ~165 px над низом плеера в окне и на весь экран
 		// (MacBook Air 13", скриншоты пользователя).
-		const menu = mountPowerMenu(
+		const controls = mountPowerButton(
 			container,
 			tab,
-			{ ...translation, display },
+			translation,
 			"max(22%, 190px)",
 		);
 		const chrome = createNetflixChrome(container);
-		chrome.placeButton(menu.button);
+		chrome.placeButton(controls.button);
 		setInterval(() => {
 			// Другой фильм или сериал через каталог — Netflix строит `.watch-video` заново
-			// (живая проверка 5a): оверлей, меню и кнопка переезжают в новый плеер.
+			// (живая проверка 5a): оверлей, плашки и кнопка переезжают в новый плеер.
 			const box = document.querySelector<HTMLElement>(".watch-video");
 			if (box && box !== container) {
 				container = box;
 				overlay.moveTo(box);
-				menu.moveTo(box);
+				controls.moveTo(box);
 				chrome.moveTo(box);
 				if (import.meta.env.DEV)
 					console.info("[Words EX] новый плеер на странице");

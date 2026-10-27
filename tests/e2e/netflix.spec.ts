@@ -669,7 +669,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 			ask: true,
 		});
 		const { page, logs } = await openFakeNetflix(context);
-		const ask = page.locator("#words-ex-menu").getByTestId("confirm");
+		const ask = page.locator("#words-ex-controls").getByTestId("confirm");
 		await expect(ask).toContainText(
 			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов",
 		);

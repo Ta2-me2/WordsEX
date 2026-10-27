@@ -1,11 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>fake youtube</title>
-<style>.ytp-right-controls{display:flex}.ytp-button{width:48px;height:48px}</style></head>
+<style>.ytp-right-controls{display:flex}.ytp-button{width:48px;height:48px}#movie_player{position:relative}.ytp-tooltip{position:absolute;white-space:nowrap;opacity:0}.ytp-tooltip:not([aria-hidden="true"]){opacity:1}.ytp-tooltip-title{display:none}.ytp-tooltip-bottom-text{display:flex}</style></head>
 <body>
 <div id="movie_player">
 	<div id="fs-box"><video src="/e2e/video.webm" muted width="320" height="180"></video></div>
 	<div class="ytp-caption-window-container">native caption</div>
+	<!-- Подсказка плеера, как на живой странице 27.10.2026: одна на все кнопки. -->
+	<div class="ytp-tooltip ytp-bottom" style="display: none;"><div class="ytp-tooltip-text-wrapper"><div class="ytp-tooltip-title"><span></span><div class="ytp-tooltip-keyboard-shortcut"></div></div><div class="ytp-tooltip-bottom-text"><span class="ytp-tooltip-text"></span><div class="ytp-tooltip-keyboard-shortcut"></div></div></div></div>
 	<div class="ytp-chrome-bottom"><div class="ytp-chrome-controls">
 		<div class="ytp-left-controls"><button type="button" class="ytp-play-button ytp-button" aria-label="Play"></button></div>
 		<div class="ytp-right-controls"></div>
@@ -69,8 +71,10 @@
 	};
 	player.toggleSubtitles();
 
+	// Как настоящий YouTube: SPA-переход меняет адрес (по нему Words EX узнаёт видео, этап 3c).
 	window.__navigate = (id) => {
 		videoId = id;
+		history.pushState({}, "", `/watch?v=${id}`);
 		document.dispatchEvent(new Event("yt-navigate-finish"));
 	};
 	window.addEventListener("DOMContentLoaded", () =>

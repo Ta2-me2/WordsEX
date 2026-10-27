@@ -1,5 +1,6 @@
 import { browser } from "#imports";
 import type { SettingsStore } from "../core/display";
+import type { PowerStore } from "../core/power-state";
 
 /**
  * Ключ Anthropic (SPEC §5): не шифруется. Запросы с ним делает только фон; контент-скрипт
@@ -44,3 +45,17 @@ export function onSettingsChange(keys: string[], cb: () => void) {
 		if (keys.some((key) => key in changes)) cb();
 	});
 }
+
+/** Вкл/выкл и последний режим (F2, этап 3c): общие для всех вкладок, навсегда. */
+export const POWER_KEY = "words-ex:power";
+
+/** Общее состояние вкл/выкл в `chrome.storage.local`; другие вкладки видят его изменения. */
+export const powerStore = (): PowerStore => ({
+	load: async () => (await browser.storage.local.get(POWER_KEY))[POWER_KEY],
+	save: (power) => browser.storage.local.set({ [POWER_KEY]: power }),
+	onChange(cb) {
+		browser.storage.local.onChanged.addListener((changes) => {
+			if (POWER_KEY in changes) cb(changes[POWER_KEY]?.newValue);
+		});
+	},
+});

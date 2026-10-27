@@ -1,4 +1,4 @@
-import { computed, type Signal, signal } from "@preact/signals";
+import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import { h, render } from "preact";
 import type { Cue } from "../cues";
 import type { Mode } from "../navigation";
@@ -40,8 +40,8 @@ export interface OverlayOptions {
 	/** Перевод под репликой (F2, F3): переводы дорожки, режим и способ показа. */
 	translation?: {
 		control: Pick<TranslationControl, "translations" | "status">;
-		mode: Signal<Mode>;
-		display: Signal<Display>;
+		mode: ReadonlySignal<Mode>;
+		display: ReadonlySignal<Display>;
 	};
 }
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createNetflixChrome } from "../../src/adapters/platforms/netflix/controls";
 import { createYoutubeChrome } from "../../src/adapters/platforms/youtube/controls";
 
@@ -55,6 +55,85 @@ describe("YouTube: кнопка в панели", () => {
 		player.innerHTML = '<div class="ytp-right-controls"></div>';
 		await tick();
 		expect(b.parentElement?.className).toBe("ytp-right-controls");
+	});
+
+	it("подсказка в стиле YouTube: своя `.ytp-tooltip`, текст и клавиша из aria, без анимации", () => {
+		const player = page();
+		const b = button();
+		b.setAttribute("aria-label", "Words EX: на слух");
+		b.setAttribute("aria-keyshortcuts", "e");
+		createYoutubeChrome(player).placeButton(b);
+		b.dispatchEvent(new MouseEvent("mouseenter"));
+		const tip = player.querySelector<HTMLElement>("#words-ex-tooltip");
+		expect(tip?.classList.contains("ytp-tooltip")).toBe(true);
+		expect(tip?.style.display).toBe("");
+		expect(tip?.style.transition).toBe("none");
+		// CSS YouTube прячет `.ytp-tooltip[aria-hidden="true"]` прозрачностью.
+		expect(tip?.hasAttribute("aria-hidden")).toBe(false);
+		expect(tip?.querySelector(".ytp-tooltip-text")?.textContent).toBe(
+			"Words EX: на слух",
+		);
+		expect(
+			tip?.querySelector(".ytp-tooltip-keyboard-shortcut")?.textContent,
+		).toBe("E");
+		// Нажатие сменило состояние — подсказка тоже.
+		b.setAttribute("aria-label", "Words EX выключен");
+		b.dispatchEvent(new MouseEvent("click"));
+		expect(tip?.querySelector(".ytp-tooltip-text")?.textContent).toBe(
+			"Words EX выключен",
+		);
+		// На соседнюю кнопку плеера — сразу, без затухания.
+		player.querySelector(".ytp-subtitles-button")?.classList.add("ytp-button");
+		b.dispatchEvent(
+			new MouseEvent("mouseleave", {
+				relatedTarget: player.querySelector(".ytp-subtitles-button"),
+			}),
+		);
+		expect(tip?.style.display).toBe("none");
+		expect(tip?.getAttribute("aria-hidden")).toBe("true");
+	});
+
+	it("уход мыши не на кнопку — затухание, как у YouTube, потом скрыта; новое наведение — сразу", () => {
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const player = page();
+		player.querySelector(".ytp-subtitles-button")?.classList.add("ytp-button");
+		const b = button();
+		createYoutubeChrome(player).placeButton(b);
+		b.dispatchEvent(new MouseEvent("mouseenter"));
+		const tip = player.querySelector<HTMLElement>("#words-ex-tooltip");
+		b.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: player }));
+		expect(tip?.style.opacity).toBe("0");
+		expect(tip?.style.transition).toContain("opacity 0.2s");
+		expect(tip?.style.display).toBe("");
+		// Вернулись раньше, чем погасла, — снова видна, без анимации.
+		b.dispatchEvent(new MouseEvent("mouseenter"));
+		expect(tip?.style.opacity).toBe("");
+		expect(tip?.style.transition).toBe("none");
+		vi.advanceTimersByTime(500);
+		expect(tip?.style.display).toBe("");
+		b.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: player }));
+		vi.advanceTimersByTime(140);
+		expect(tip?.style.display).toBe("none");
+		expect(tip?.style.opacity).toBe("");
+	});
+
+	it("подсказку YouTube не трогает: её прячут свои таймеры, а наша — отдельный элемент", () => {
+		const player = page();
+		player.insertAdjacentHTML(
+			"beforeend",
+			'<div class="ytp-tooltip ytp-bottom" style="display: none;"></div>',
+		);
+		const b = button();
+		createYoutubeChrome(player).placeButton(b);
+		b.dispatchEvent(new MouseEvent("mouseenter"));
+		const own = player.querySelector<HTMLElement>(
+			".ytp-tooltip:not(#words-ex-tooltip)",
+		);
+		expect(own?.style.display).toBe("none");
+		expect(player.querySelectorAll(".ytp-tooltip")).toHaveLength(2);
 	});
 });
 

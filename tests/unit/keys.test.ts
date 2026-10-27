@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { listenKeys } from "../../src/core/keys";
-import type { NavKey } from "../../src/core/navigation";
+import { type Key, listenKeys } from "../../src/core/keys";
 
-const got: NavKey[] = [];
+const got: Key[] = [];
 listenKeys((key) => {
 	got.push(key);
 	return true;
@@ -28,6 +27,15 @@ describe("listenKeys", () => {
 			prevented: true,
 		});
 		expect(press({ key: "р", code: "KeyH" }).keys).toEqual(["KeyH"]);
+	});
+
+	it("E — по физической клавише, и на русской раскладке (этап 3c)", () => {
+		expect(press({ key: "e", code: "KeyE" })).toEqual({
+			keys: ["KeyE"],
+			prevented: true,
+		});
+		expect(press({ key: "у", code: "KeyE" }).keys).toEqual(["KeyE"]);
+		expect(press({ key: "E", code: "KeyE", shiftKey: true }).keys).toEqual([]);
 	});
 
 	it("стрелки и Пробел — по key", () => {

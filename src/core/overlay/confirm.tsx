@@ -36,7 +36,7 @@ export const CONFIRM_STYLE = `
 /**
  * Вопрос о платном переводе поверх плеера: появляется сам, когда расширение включили
  * на серии без перевода. «Да» — облачный провайдер, «нет» — бесплатный Chrome,
- * крестик — выключить Words EX на вкладке: включили случайно.
+ * крестик — выключить Words EX для этого видео: включили случайно (этап 3c).
  */
 export function ConfirmBar({
 	state,
@@ -54,8 +54,8 @@ export function ConfirmBar({
 				<button
 					type="button"
 					class="close"
-					title="Выключить Words EX"
-					aria-label="Выключить Words EX"
+					title="Выключить Words EX для этого видео"
+					aria-label="Выключить Words EX для этого видео"
 					data-testid="confirm-close"
 					onClick={onClose}
 				>

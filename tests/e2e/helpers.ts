@@ -47,23 +47,59 @@ export async function withExtension(
 	}
 }
 
-const menuItem = (page: Page, id: string) =>
-	page.locator(`#words-ex-menu [data-testid="${id}"]`);
+/** Шаг цикла кнопки Words EX: `off`, `always`, `hear` (этап 3c). */
+export const powerMode = (page: Page) =>
+	page.locator("#words-ex-button").getAttribute("data-mode");
 
-/** Меню кнопки Words EX в плеере (F2): включить или выключить и выбрать режим. */
+/**
+ * Кнопка Words EX в плеере (этап 3c): жмём, пока цикл выкл → «всегда» → «на слух» не придёт
+ * к нужному шагу. По умолчанию — «на слух», как раньше включалось из меню.
+ */
 export async function setPower(
 	page: Page,
 	on: boolean,
-	mode?: "hear" | "always",
+	mode: "hear" | "always" = "hear",
 ) {
-	await page.locator("#words-ex-button").click();
-	const power = menuItem(page, "power");
-	if ((await power.getAttribute("aria-checked")) !== String(on))
-		await power.click();
-	await expect(power).toHaveAttribute("aria-checked", String(on));
-	if (mode) await menuItem(page, `mode-${mode}`).click();
-	await page.keyboard.press("Escape");
-	await expect(page.locator("#words-ex-menu .menu")).toHaveCount(0);
+	const want = on ? mode : "off";
+	const button = page.locator("#words-ex-button");
+	for (let i = 0; i < 3 && (await powerMode(page)) !== want; i++)
+		await button.click();
+	await expect(button).toHaveAttribute("data-mode", want);
+}
+
+/** Статус переводчика — в подсказке кнопки Words EX (этап 3c). */
+export const translatorStatus = (page: Page) =>
+	page.locator("#words-ex-button").getAttribute("data-status");
+
+/** Общее вкл/выкл в хранилище расширения: «включено с прошлого раза» без жеста на странице. */
+export async function storePower(
+	context: BrowserContext,
+	power: { on: boolean; mode: "hear" | "always" },
+) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	await worker.evaluate((value) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: { storage: { local: { set(v: object): Promise<void> } } };
+		};
+		return chrome.storage.local.set({ "words-ex:power": value });
+	}, power);
+}
+
+/** Способ показа перевода в «Настройках» боковой панели (этап 3c). */
+export async function chooseDisplay(
+	context: BrowserContext,
+	id: string,
+	display: "open" | "blur" | "hidden",
+) {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+	await panel.getByRole("tab", { name: "Настройки" }).click();
+	await panel.getByTestId(`display-${display}`).check();
+	await panel.getByTestId("save").click();
+	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+	await panel.close();
 }
 
 export const isOn = (page: Page) =>

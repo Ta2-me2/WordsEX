@@ -35,27 +35,31 @@ describe("loadDisplay", () => {
 		expect(display.value).toBe("hidden");
 	});
 
-	it("выбор сохраняется", async () => {
-		const { store, data } = memory();
-		const display = loadDisplay(store);
-		await flush();
-		display.value = "open";
-		expect(data["words-ex:display"]).toBe("open");
-	});
-
 	it("мусор в хранилище — по умолчанию", async () => {
 		const display = loadDisplay(memory({ "words-ex:display": 42 }).store);
 		await flush();
 		expect(display.value).toBe("blur");
 	});
 
-	it("выбор до прочтения сохранённого главнее", async () => {
+	it("вкладка ничего не пишет: способ выбирают в «Настройках» (этап 3c)", async () => {
+		const { store } = memory({ "words-ex:display": "open" });
+		loadDisplay(store);
+		await flush();
+		expect(store.set).not.toHaveBeenCalled();
+	});
+
+	it("панель поменяла способ — вкладка подхватывает на лету", async () => {
 		const { store, data } = memory({ "words-ex:display": "hidden" });
-		const display = loadDisplay(store);
-		display.value = "open";
+		let changed = () => {};
+		const display = loadDisplay(store, (cb) => {
+			changed = cb;
+		});
+		await flush();
+		expect(display.value).toBe("hidden");
+		data["words-ex:display"] = "open";
+		changed();
 		await flush();
 		expect(display.value).toBe("open");
-		expect(data["words-ex:display"]).toBe("open");
 	});
 
 	it("без хранилища — по умолчанию", () => {
