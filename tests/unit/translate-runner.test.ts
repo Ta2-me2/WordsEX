@@ -10,6 +10,7 @@ import type {
 import { providerError } from "../../src/core/retry";
 import {
 	createTranslation,
+	RUSH_MS,
 	type TranslatorChoice,
 	translateTrack,
 } from "../../src/core/translate-runner";
@@ -85,6 +86,7 @@ function run(
 	store: TranslationStore,
 	cues: Cue[],
 	signal = new AbortController().signal,
+	position?: () => number,
 ) {
 	const seen: Record<string, CueTranslation> = {};
 	const done = translateTrack({
@@ -94,6 +96,7 @@ function run(
 		cues,
 		signal,
 		onCues: (byCue) => Object.assign(seen, byCue),
+		...(position && { position }),
 	});
 	return { done, seen };
 }
@@ -761,6 +764,94 @@ describe("translateTrack: очередь и параллельность", () =>
 		});
 		expect(most).toBe(3);
 		expect(rows.get(KEY)?.batches).toHaveLength(6);
+	});
+
+	// Живой Netflix, 27.10.2026: «Да» до перемотки — три пачки Claude ушли с начала серии, а
+	// строка на экране ждала, пока освободится воркер, и ещё свою пачку.
+	describe("пачка текущего места, пока все воркеры заняты", () => {
+		// Пачки висят, пока тест не отпустит: `release()` отвечает на все в полёте.
+		function stuckTranslator(parallel: number) {
+			const calls: string[][] = [];
+			const waiting: (() => void)[] = [];
+			let inFlight = 0;
+			let most = 0;
+			const translator: Translator = {
+				info: { ...INFO, parallel },
+				translateBatch: async (cues) => {
+					calls.push(cues.map((c) => c.id));
+					most = Math.max(most, ++inFlight);
+					await new Promise<void>((r) => waiting.push(r));
+					inFlight--;
+					return { items: cues.map((c) => ({ id: c.id, ru: "ru" })) };
+				},
+			};
+			const release = () => {
+				for (const r of waiting.splice(0)) r();
+			};
+			return { translator, calls, release, most: () => most };
+		}
+
+		it("перемотка в середину — её пачка уходит сразу, сверх parallel", async () => {
+			let at = 0;
+			const t = stuckTranslator(3);
+			const { done } = run(
+				t.translator,
+				memoryStore().store,
+				cuesOf(300),
+				undefined,
+				() => at,
+			);
+			await vi.waitFor(() => expect(firstIds(t.calls)).toEqual([0, 1, 2]));
+			at = 160_000;
+			await vi.waitFor(() => expect(firstIds(t.calls)).toEqual([0, 1, 2, 3]));
+			expect(t.most()).toBe(4);
+			// Лишняя одна: следующая перемотка ждёт, пока сверхпачка не ответит.
+			at = 260_000;
+			await new Promise((r) => setTimeout(r, 2 * RUSH_MS));
+			expect(t.calls).toHaveLength(4);
+			while ((await Promise.race([done, flush().then(() => null)])) === null)
+				t.release();
+			expect(t.most()).toBe(4);
+			expect(new Set(firstIds(t.calls))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
+			expect(t.calls).toHaveLength(6);
+		});
+
+		it("без перемотки лишних пачек нет", async () => {
+			const t = stuckTranslator(3);
+			const { done } = run(
+				t.translator,
+				memoryStore().store,
+				cuesOf(300),
+				undefined,
+				() => 0,
+			);
+			await vi.waitFor(() => expect(t.calls).toHaveLength(3));
+			await new Promise((r) => setTimeout(r, 2 * RUSH_MS));
+			expect(t.most()).toBe(3);
+			while ((await Promise.race([done, flush().then(() => null)])) === null)
+				t.release();
+			expect(t.most()).toBe(3);
+		});
+
+		it("одна пачка за раз (бесплатный Gemini) — сверх лимита не шлём", async () => {
+			let at = 0;
+			const t = stuckTranslator(1);
+			const { done } = run(
+				t.translator,
+				memoryStore().store,
+				cuesOf(300),
+				undefined,
+				() => at,
+			);
+			await vi.waitFor(() => expect(t.calls).toHaveLength(1));
+			at = 160_000;
+			await new Promise((r) => setTimeout(r, 2 * RUSH_MS));
+			expect(t.calls).toHaveLength(1);
+			t.release();
+			await vi.waitFor(() => expect(firstIds(t.calls)).toEqual([0, 3]));
+			while ((await Promise.race([done, flush().then(() => null)])) === null)
+				t.release();
+		});
 	});
 
 	it("отмена при параллельных пачках гасит все и новых не берёт", async () => {

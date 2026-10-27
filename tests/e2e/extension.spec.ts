@@ -88,6 +88,44 @@ test("Настройки: провайдер и ключ сохраняются;
 	});
 });
 
+test("Настройки: рекомендуемый Gemini — первый облачный, с пометкой; тариф по умолчанию бесплатный; без ключа — Chrome", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await expect(panel.getByTestId("provider-chrome")).toBeChecked();
+		const radios = panel.locator("input[name=provider]");
+		await expect(radios).toHaveCount(3);
+		await expect(radios.nth(0)).toHaveAttribute("value", "chrome");
+		await expect(radios.nth(1)).toHaveAttribute("value", "gemini");
+		await expect(radios.nth(2)).toHaveAttribute("value", "anthropic");
+		await expect(panel.getByTestId("recommended")).toHaveCount(1);
+		await expect(
+			panel.locator("label", { has: panel.getByTestId("provider-gemini") }),
+		).toContainText("рекомендуем");
+
+		await panel.getByTestId("provider-gemini").check();
+		await expect(panel.getByTestId("gemini-free")).toBeChecked();
+		await expect(panel.getByTestId("gemini-warning")).toBeVisible();
+		await panel.getByTestId("gemini-key").fill("AIza-e2e-1234");
+		await panel.getByTestId("save").click();
+		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		const stored = await panel.evaluate(
+			(keys) =>
+				(
+					globalThis as unknown as {
+						chrome: { storage: { local: LocalArea } };
+					}
+				).chrome.storage.local.get(keys),
+			["words-ex:provider", "words-ex:gemini-free"],
+		);
+		expect(stored).toEqual({
+			"words-ex:provider": "gemini",
+			"words-ex:gemini-free": true,
+		});
+	});
+});
+
 test("Настройки: Gemini — модель, ключ и тариф сохраняются; предупреждение о данных — у бесплатного", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const panel = await context.newPage();
@@ -97,6 +135,8 @@ test("Настройки: Gemini — модель, ключ и тариф сох
 		await expect(panel.getByTestId("gemini-model")).toHaveValue(
 			"gemini-3.5-flash-lite",
 		);
+		// По умолчанию тариф бесплатный (этап 12): снимаем и ставим снова.
+		await panel.getByTestId("gemini-free").uncheck();
 		await expect(panel.getByTestId("gemini-warning")).toHaveCount(0);
 		await panel
 			.getByTestId("gemini-model")

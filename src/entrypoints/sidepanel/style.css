@@ -127,6 +127,10 @@ button[type="submit"] {
 	color: inherit;
 	font: inherit;
 }
+.badge {
+	color: var(--accent);
+	font-size: 12px;
+}
 .warning {
 	margin: 0 0 8px;
 	padding: 8px 10px;

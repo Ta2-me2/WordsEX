@@ -117,14 +117,15 @@ export async function translateTrack(deps: {
 		console.info(
 			`[Words EX] перевод ${deps.trackKey}: запасных строк ${retrying} — переводим заново`,
 		);
-	const pending = batchesOf(cues, deps.batchSize, cueWeight).flatMap((all) => {
+	const spans = batchesOf(cues, deps.batchSize, cueWeight).flatMap((all) => {
 		const first = all[0];
 		const last = all.at(-1);
 		const todo = all.filter((cue) => missing.has(cue.id));
-		return first && last && todo.length
+		return first && last
 			? [{ startMs: first.startMs, endMs: last.endMs, todo }]
 			: [];
 	});
+	const pending = spans.filter((span) => span.todo.length);
 	let prep: Prep | undefined;
 	if (pending.length) {
 		const prepTry = await prepared(
@@ -242,9 +243,35 @@ export async function translateTrack(deps: {
 		}
 	};
 	const parallel = Math.max(1, translator.info.parallel ?? 1);
-	await Promise.all(Array.from({ length: parallel }, worker));
+	// Пачка текущего места ещё не ушла, а все воркеры заняты (перемотка, пока пачки в полёте, —
+	// живой Netflix, 27.10.2026): она уходит сразу, сверх `parallel`, но не больше одной лишней.
+	// При одной пачке за раз (бесплатный Gemini) не спешим: у тарифа лимит в минуту, а пачка
+	// отвечает за секунды.
+	let rushed: Promise<void> | null = null;
+	const rush = () => {
+		if (rushed || signal.aborted || !deps.position) return;
+		const at = queueOrder(spans, deps.position())[0];
+		const span = at === undefined ? undefined : spans[at];
+		const i = span ? pending.indexOf(span) : -1;
+		if (!span || i < 0) return;
+		pending.splice(i, 1);
+		rushed = translateOne(span.todo).finally(() => {
+			rushed = null;
+		});
+	};
+	const timer =
+		parallel > 1 && deps.position ? setInterval(rush, RUSH_MS) : undefined;
+	try {
+		await Promise.all(Array.from({ length: parallel }, worker));
+		while (rushed) await rushed;
+	} finally {
+		clearInterval(timer);
+	}
 	return result;
 }
+
+/** Как часто смотреть, не ждёт ли пачка текущего места свободного воркера. */
+export const RUSH_MS = 250;
 
 const SAMPLE_SIZE = 20;
 

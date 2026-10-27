@@ -112,3 +112,32 @@ export async function usageOf(
 ): Promise<UsageTotal> {
 	return sumUsage(await db.usage.where("videoKey").equals(videoKey).toArray());
 }
+
+/** Недавние видео, новые сверху (этап 12: сравнение провайдеров). */
+export function recentVideos(db: WordsDb, limit = 50): Promise<VideoRow[]> {
+	return db.videos.orderBy("lastOpenedAt").reverse().limit(limit).toArray();
+}
+
+/** Дорожки видео. */
+export function tracksOf(
+	db: WordsDb,
+	videoKey: string,
+): Promise<TrackRecord[]> {
+	return db.tracks.where("videoKey").equals(videoKey).toArray();
+}
+
+/** Переводы дорожки всеми провайдерами и версиями промпта. */
+export function translationsOf(
+	db: WordsDb,
+	trackKey: string,
+): Promise<TranslationRecord[]> {
+	return db.translations.where("trackKey").equals(trackKey).toArray();
+}
+
+/** Строки `usage` видео: по ним цена серии у каждого провайдера. */
+export function usageRowsOf(
+	db: WordsDb,
+	videoKey: string,
+): Promise<UsageRow[]> {
+	return db.usage.where("videoKey").equals(videoKey).toArray();
+}

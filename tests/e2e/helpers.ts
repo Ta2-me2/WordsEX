@@ -174,8 +174,10 @@ export async function chooseProvider(
 	await panel.getByTestId(`provider-${provider}`).check();
 	if (key) await panel.getByTestId(`${provider}-key`).fill(key);
 	if (model) await panel.getByTestId("gemini-model").selectOption(model);
-	if (free !== undefined)
-		await panel.getByTestId("gemini-free").setChecked(free);
+	// Тесты Gemini писались под платный тариф: он у них, пока тест не попросит бесплатный.
+	const tier = free ?? (provider === "gemini" ? false : undefined);
+	if (tier !== undefined)
+		await panel.getByTestId("gemini-free").setChecked(tier);
 	await panel.getByTestId("paid-confirm").setChecked(ask);
 	await panel.getByTestId("save").click();
 	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
@@ -200,6 +202,8 @@ export interface FakeCloudOptions {
 	offlineAfter?: number;
 	/** Модель отказывается отвечать на пачки. */
 	refuse?: boolean;
+	/** Модель отказывается отвечать на пачки с этими id фраз (этап 12: отказ на одной фразе). */
+	refuseIds?: string[];
 	/** Автосубтитры: фразы модели не ложатся на слова пачки. */
 	misalign?: boolean;
 	/** id фраз каждой пачки, дошедшей до API. */
@@ -364,8 +368,10 @@ async function fakeCloudApi(
 			)
 				return route.abort("internetdisconnected");
 			answered++;
-			options.onBatch?.(blocks.map((b) => b.split("\n")[0] ?? ""));
-			if (options.refuse) return route.fulfill(ok("", true));
+			const ids = blocks.map((b) => b.split("\n")[0] ?? "");
+			options.onBatch?.(ids);
+			if (options.refuse || ids.some((id) => options.refuseIds?.includes(id)))
+				return route.fulfill(ok("", true));
 		}
 		if (options.status) return route.fulfill(fail(options.status));
 		let text: string;

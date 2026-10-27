@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	ANTHROPIC_KEY,
+	DEFAULT_PROVIDER,
 	GEMINI_FREE_KEY,
 	GEMINI_KEY,
 	GEMINI_MODEL_KEY,
 	PAID_CONFIRM_KEY,
 	PROVIDER_KEY,
+	RECOMMENDED_PROVIDER,
 } from "../../src/adapters/settings";
 import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { chooseTranslator } from "../../src/adapters/translators/choice";
@@ -74,26 +76,42 @@ describe("chooseTranslator", () => {
 
 	it("Gemini: модель по умолчанию — 3.5 Flash-Lite, мусор — тоже она", () => {
 		const values = { [PROVIDER_KEY]: "gemini", [GEMINI_KEY]: "AIza" };
-		expect(infoOf(values)).toEqual(geminiInfo("gemini-3.5-flash-lite"));
+		expect(infoOf(values)).toEqual(geminiInfo("gemini-3.5-flash-lite", true));
 		expect(infoOf({ ...values, [GEMINI_MODEL_KEY]: "gemini-9" })).toEqual(
-			geminiInfo("gemini-3.5-flash-lite"),
+			geminiInfo("gemini-3.5-flash-lite", true),
 		);
 		expect(
 			infoOf({ ...values, [GEMINI_MODEL_KEY]: "gemini-2.5-flash-lite" }),
-		).toEqual(geminiInfo("gemini-2.5-flash-lite"));
+		).toEqual(geminiInfo("gemini-2.5-flash-lite", true));
 	});
 
 	it("Gemini платный спрашивает о цене, бесплатный — нет даже с галочкой", () => {
-		const values = { [PROVIDER_KEY]: "gemini", [GEMINI_KEY]: "AIza" };
+		const values = {
+			[PROVIDER_KEY]: "gemini",
+			[GEMINI_KEY]: "AIza",
+			[GEMINI_FREE_KEY]: false,
+		};
 		expect(choose(values)).toMatchObject({ confirm: true });
+		expect(infoOf(values)).toEqual(geminiInfo("gemini-3.5-flash-lite", false));
 		const free = choose({ ...values, [GEMINI_FREE_KEY]: true });
 		expect(free).toMatchObject({ kind: "cloud", confirm: false });
 		expect(infoOf({ ...values, [GEMINI_FREE_KEY]: true })).toEqual(
 			geminiInfo("gemini-3.5-flash-lite", true),
 		);
-		// Тариф — только явное true.
-		expect(choose({ ...values, [GEMINI_FREE_KEY]: "да" })).toMatchObject({
-			confirm: true,
-		});
+	});
+
+	it("тариф Gemini по умолчанию бесплатный (этап 12): платный — только явное false", () => {
+		const values = { [PROVIDER_KEY]: "gemini", [GEMINI_KEY]: "AIza" };
+		expect(choose(values)).toMatchObject({ kind: "cloud", confirm: false });
+		expect(infoOf(values)).toEqual(geminiInfo("gemini-3.5-flash-lite", true));
+		expect(infoOf({ ...values, [GEMINI_FREE_KEY]: "мусор" })).toEqual(
+			geminiInfo("gemini-3.5-flash-lite", true),
+		);
+	});
+
+	it("без настроек — Chrome без ключа, рекомендуемый Gemini сам не включается", () => {
+		expect(choose({})).toEqual({ kind: "pack" });
+		expect(RECOMMENDED_PROVIDER).toBe("gemini");
+		expect(DEFAULT_PROVIDER).toBe("chrome");
 	});
 });

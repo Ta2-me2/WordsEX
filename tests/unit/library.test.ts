@@ -12,7 +12,11 @@ import {
 	putPrepared,
 	putTrack,
 	putTranslated,
+	recentVideos,
+	tracksOf,
+	translationsOf,
 	usageOf,
+	usageRowsOf,
 } from "../../src/db/library";
 import { openDb, type WordsDb } from "../../src/db/schema";
 
@@ -130,8 +134,8 @@ describe("tracks", () => {
 			videoKey: "youtube:x",
 		});
 		expect(
-			await db.tracks.where("videoKey").equals("youtube:abc").count(),
-		).toBe(2);
+			(await tracksOf(db, "youtube:abc")).map((t) => t.key).sort(),
+		).toEqual(["youtube:abc:en.asr", "youtube:abc:en.human"]);
 	});
 });
 
@@ -304,5 +308,74 @@ describe("usage", () => {
 			"Let You Down",
 		);
 		expect(await getVideo(db, "netflix:0")).toBeNull();
+	});
+});
+
+describe("чтения для сравнения провайдеров (этап 12)", () => {
+	const head = (trackKey: string, provider: string) => ({
+		key: `${trackKey}:${provider}:m:1`,
+		trackKey,
+		provider,
+		model: "m",
+		promptVersion: 1,
+	});
+	const mark = (id: string): BatchMark => ({ range: [id, id], status: "done" });
+
+	it("translationsOf — все провайдеры дорожки, чужая дорожка не попадает", async () => {
+		const ru = { 0: { ru: "x", idioms: [] } };
+		await putTranslated(
+			db,
+			head("youtube:a:en.human", "anthropic"),
+			ru,
+			mark("0"),
+		);
+		await putTranslated(
+			db,
+			head("youtube:a:en.human", "gemini"),
+			ru,
+			mark("0"),
+		);
+		await putTranslated(
+			db,
+			head("youtube:b:en.human", "gemini"),
+			ru,
+			mark("0"),
+		);
+		expect(
+			(await translationsOf(db, "youtube:a:en.human"))
+				.map((r) => r.provider)
+				.sort(),
+		).toEqual(["anthropic", "gemini"]);
+	});
+
+	it("usageRowsOf — строки видео с провайдером и моделью", async () => {
+		const row = (videoKey: string, provider: string) => ({
+			videoKey,
+			kind: "batch" as const,
+			provider,
+			model: "m",
+			tokensIn: 1,
+			tokensOut: 1,
+			costUsd: 0,
+			at: 1,
+		});
+		await addUsage(db, row("youtube:a", "anthropic"));
+		await addUsage(db, row("youtube:a", "gemini"));
+		await addUsage(db, row("youtube:b", "gemini"));
+		expect(
+			(await usageRowsOf(db, "youtube:a")).map((r) => r.provider).sort(),
+		).toEqual(["anthropic", "gemini"]);
+	});
+
+	it("recentVideos — новые сверху", async () => {
+		await openVideo(db, { ...episode, videoId: "1" }, 1000);
+		await openVideo(db, { ...episode, videoId: "2" }, 3000);
+		await openVideo(db, { ...episode, videoId: "3" }, 2000);
+		expect((await recentVideos(db)).map((v) => v.videoId)).toEqual([
+			"2",
+			"3",
+			"1",
+		]);
+		expect(await recentVideos(db, 1)).toHaveLength(1);
 	});
 });

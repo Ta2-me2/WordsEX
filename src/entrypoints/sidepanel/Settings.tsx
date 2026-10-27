@@ -6,10 +6,12 @@ import {
 	GEMINI_FREE_KEY,
 	GEMINI_KEY,
 	GEMINI_MODEL_KEY,
+	isGeminiFree,
 	isProvider,
 	PAID_CONFIRM_KEY,
 	PROVIDER_KEY,
 	type Provider,
+	RECOMMENDED_PROVIDER,
 } from "../../adapters/settings";
 import {
 	DEFAULT_GEMINI_MODEL,
@@ -27,15 +29,16 @@ const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
 		label: "Chrome",
 		hint: "Без ключа, на устройстве. Только фразы: без идиом и контекста.",
 	},
-	{
-		id: "anthropic",
-		label: "Claude Haiku 5.5",
-		hint: "Нужен ключ Anthropic. Контекст серии, имена, идиомы; ≈ $0,02 за серию.",
-	},
+	// Рекомендуемый — первым облачным (этап 12).
 	{
 		id: "gemini",
 		label: "Gemini",
-		hint: "Нужен ключ Gemini из Google AI Studio. Контекст серии, имена, идиомы. Есть бесплатный тариф, но его данные Google использует для своих продуктов.",
+		hint: "Нужен ключ Gemini из Google AI Studio — бесплатно, без карты. Контекст серии, имена, идиомы. Данные бесплатного тарифа Google использует для своих продуктов.",
+	},
+	{
+		id: "anthropic",
+		label: "Claude Haiku 5.5",
+		hint: "Платно: нужен ключ Anthropic с оплатой. Контекст серии, имена, идиомы; ≈ $0,03–0,06 за серию.",
 	},
 ];
 
@@ -101,7 +104,7 @@ export function Settings() {
 	const [anthropicKey, setAnthropicKey] = useState("");
 	const [geminiKey, setGeminiKey] = useState("");
 	const [model, setModel] = useState<GeminiModel>(DEFAULT_GEMINI_MODEL);
-	const [free, setFree] = useState(false);
+	const [free, setFree] = useState(true);
 	const [confirm, setConfirm] = useState(true);
 	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
@@ -126,7 +129,7 @@ export function Settings() {
 				gemini: typeof g === "string" ? g : "",
 			});
 			if (isGeminiModel(m)) setModel(m);
-			setFree(f === true);
+			setFree(isGeminiFree(f));
 			setConfirm(c !== false);
 			if (isDisplay(d)) setDisplay(d);
 			setLoaded(true);
@@ -176,6 +179,12 @@ export function Settings() {
 							/>
 							<span>
 								{p.label}
+								{p.id === RECOMMENDED_PROVIDER && (
+									<span class="badge" data-testid="recommended">
+										{" "}
+										рекомендуем
+									</span>
+								)}
 								<small>{p.hint}</small>
 							</span>
 						</label>
@@ -292,6 +301,14 @@ export function Settings() {
 			{note && (
 				<p role="status" data-testid="settings-note">
 					{note}
+				</p>
+			)}
+			{/* Этап 12: слепое сравнение провайдеров, страницы нет в выпускной сборке. */}
+			{import.meta.env.DEV && (
+				<p>
+					<a href="/compare.html" target="_blank" rel="noopener">
+						Сравнение провайдеров
+					</a>
 				</p>
 			)}
 		</form>

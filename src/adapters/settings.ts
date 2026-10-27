@@ -14,7 +14,10 @@ export const GEMINI_KEY = "words-ex:gemini-key";
 /** Модель Gemini (F14): нет значения — 3.5 Flash-Lite. */
 export const GEMINI_MODEL_KEY = "words-ex:gemini-model";
 
-/** Ключ бесплатного тарифа Gemini (F14): цена 0, без вопроса о цене, одна пачка за раз. */
+/**
+ * Ключ бесплатного тарифа Gemini (F14): цена 0, без вопроса о цене, одна пачка за раз.
+ * Нет значения — бесплатный (этап 12): рекомендуемый путь — бесплатный ключ из AI Studio.
+ */
 export const GEMINI_FREE_KEY = "words-ex:gemini-free";
 
 /** Провайдер перевода (F12, F14): Chrome без ключа, Claude или Gemini. */
@@ -23,6 +26,15 @@ export const PROVIDER_KEY = "words-ex:provider";
 export type Provider = "chrome" | "anthropic" | "gemini";
 
 export const DEFAULT_PROVIDER: Provider = "chrome";
+
+/**
+ * Рекомендуемый облачный провайдер (этап 12, слепое сравнение 27.10.2026): по качеству вровень
+ * с Claude, на бесплатном тарифе $0, ключ — без карты. Без ключа по умолчанию остаётся Chrome.
+ */
+export const RECOMMENDED_PROVIDER: Provider = "gemini";
+
+/** Тариф Gemini по настройке: бесплатный, пока галочку не сняли явно. */
+export const isGeminiFree = (v: unknown) => v !== false;
 
 /**
  * Спрашивать перед платным переводом новой серии (F4 «Подтверждение», F12).

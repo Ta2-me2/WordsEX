@@ -8,6 +8,7 @@ import {
 	GEMINI_FREE_KEY,
 	GEMINI_KEY,
 	GEMINI_MODEL_KEY,
+	isGeminiFree,
 	onSettingsChange,
 	PAID_CONFIRM_KEY,
 	PROVIDER_KEY,
@@ -41,7 +42,7 @@ export function chooseTranslator(
 		return withKey(values[ANTHROPIC_KEY], CLAUDE_INFO, ask, cloud);
 	if (provider === "gemini") {
 		const model = values[GEMINI_MODEL_KEY];
-		const free = values[GEMINI_FREE_KEY] === true;
+		const free = isGeminiFree(values[GEMINI_FREE_KEY]);
 		const info = geminiInfo(
 			isGeminiModel(model) ? model : DEFAULT_GEMINI_MODEL,
 			free,

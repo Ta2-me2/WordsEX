@@ -1,0 +1,75 @@
+main.compare {
+	max-width: 720px;
+	margin: 0 auto;
+	padding: 24px 16px;
+}
+.compare .pair {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+	margin: 16px 0;
+}
+.compare .pair > div {
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	font-size: 16px;
+}
+.compare .pair b {
+	display: block;
+	color: var(--muted);
+	font-size: 12px;
+	margin-bottom: 4px;
+}
+.compare .en {
+	font-size: 17px;
+	margin: 4px 0;
+}
+.compare .ctx {
+	color: var(--muted);
+	margin: 0;
+}
+.compare .votes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.compare .votes button,
+.compare .actions button {
+	padding: 6px 12px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.compare .votes button[aria-pressed="true"] {
+	border-color: var(--accent);
+}
+.compare .actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 16px;
+}
+.compare textarea {
+	width: 100%;
+	box-sizing: border-box;
+	min-height: 180px;
+	font:
+		12px / 1.4 ui-monospace,
+		monospace;
+	background: transparent;
+	color: inherit;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	padding: 8px;
+}
+.compare section {
+	margin-bottom: 16px;
+}
+@media (max-width: 520px) {
+	.compare .pair {
+		grid-template-columns: 1fr;
+	}
+}

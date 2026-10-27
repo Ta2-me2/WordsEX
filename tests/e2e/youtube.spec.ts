@@ -1340,6 +1340,93 @@ test("кэш у каждого провайдера свой: Claude → Gemini 
 	});
 });
 
+// Этап 12: dev-страница слепого сравнения по кэшам двух провайдеров.
+test("сравнение: слепая оценка по кэшам Claude и Gemini — без имён до раскрытия, голоса переживают перезагрузку, итог с отказами и ценой", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await smallBatches(context);
+		// Пачки по 2: [0, 1], [2, 3], [4] — Claude отказывается только на последней.
+		await fakeClaudeApi(context, { refuseIds: ["4"] });
+		await fakeGeminiApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 4, запасной 1");
+		logs.length = 0;
+		await chooseProvider(context, id, "gemini", GEMINI_KEY, { free: true });
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+
+		const page = await context.newPage();
+		await page.goto(`chrome-extension://${id}/compare.html`);
+		await expect(page.getByTestId("compare-track")).toHaveCount(1);
+		// Фраза с отказом Claude ушла в запасной Chrome — в пары не идёт.
+		await expect(page.getByTestId("compare-track")).toContainText(
+			"пар 4, исключено (запасной или без перевода) 1",
+		);
+		await page.getByTestId("compare-start").click();
+
+		// Имени провайдера нет в DOM до раскрытия. Переводы подделок подписаны «claude:» и
+		// «gemini:» — их текст из проверки убираем, атрибуты остаются.
+		const blind = () =>
+			page.evaluate(() => {
+				const doc = document.documentElement.cloneNode(true) as HTMLElement;
+				for (const el of doc.querySelectorAll(
+					"[data-testid=compare-left], [data-testid=compare-right]",
+				))
+					for (const node of [...el.childNodes])
+						if (node.nodeType === Node.TEXT_NODE) node.remove();
+				return doc.outerHTML;
+			});
+		const leak = /claude|gemini|anthropic|haiku|flash/i;
+		expect(await blind()).not.toMatch(leak);
+
+		// Голос «А лучше» на каждую пару; Claude выигрывает там, где он слева.
+		let claudeLeft = 0;
+		const voteLeft = async (n: number) => {
+			await expect(page.getByTestId("compare-progress")).toContainText(
+				`${n} из 4`,
+			);
+			expect(await blind()).not.toMatch(leak);
+			const left = await page.getByTestId("compare-left").textContent();
+			if (left?.includes("claude:")) claudeLeft++;
+			await page.keyboard.press("1");
+		};
+		await voteLeft(1);
+		await voteLeft(2);
+		await page.reload();
+		await expect(page.getByTestId("compare-progress")).toContainText(
+			"3 из 4 · голосов 2",
+		);
+		await voteLeft(3);
+		await voteLeft(4);
+		await expect(page.getByTestId("compare-progress")).toContainText(
+			"Все 4 пар оценены",
+		);
+		expect(await blind()).not.toMatch(leak);
+
+		await page.getByTestId("compare-reveal").click();
+		await expect(page.getByTestId("compare-total")).toHaveText(
+			`Claude Haiku 5.5 — ${claudeLeft}, Gemini 3.5 Flash-Lite — ${4 - claudeLeft}, одинаково — 0, оба плохо — 0`,
+		);
+		const summary = await page.getByTestId("compare-summary").inputValue();
+		expect(summary).toContain("Claude Haiku 5.5: отказ 1, невалидно 0");
+		expect(summary).toContain("без перевода 0 из 5 (20.0%)");
+		expect(summary).toContain("Gemini 3.5 Flash-Lite: отказ 0");
+		// Бесплатный Gemini пишет цену 0 — на странице она по платной цене 3.5.
+		const gemini = summary
+			.split("\n")
+			.find((l) => l.includes("Gemini 3.5 Flash-Lite: "));
+		expect(gemini).toMatch(/× 60 — \$\d+\.\d{3}/);
+		expect(gemini).not.toContain("$0.000 за серию");
+
+		// Раскрытие переживает перезагрузку.
+		await page.reload();
+		await expect(page.getByTestId("compare-report")).toBeVisible();
+	});
+});
+
 test("Gemini без ключа — «нужен ключ Gemini», запросов нет, хотя ключ Anthropic есть", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const api = await fakeGeminiApi(context);

@@ -21,6 +21,14 @@ export default defineConfig({
 		action: { default_title: "Words EX" },
 		permissions: ["sidePanel", "storage", "unlimitedStorage"],
 	},
+	hooks: {
+		// Dev-страница слепого сравнения (этап 12): только в `npm run dev` и сборке E2E.
+		"entrypoints:resolved": (wxt, entrypoints) => {
+			if (wxt.config.mode === "development" || process.env.WXT_E2E) return;
+			for (const entry of entrypoints)
+				if (entry.name === "compare") entry.skipped = true;
+		},
+	},
 	webExt: {
 		startUrls: ["https://www.youtube.com"],
 		chromiumProfile: devProfile,
