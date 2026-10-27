@@ -4,6 +4,13 @@ import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
 import type { Subtitles } from "./episode-status";
 import {
+	CLOCK_START,
+	type Clock,
+	clockFrame,
+	clockSeek,
+	tokenTimes,
+} from "./highlight";
+import {
 	HOVER_IDLE,
 	type HoverStep,
 	hoverEnter,
@@ -28,7 +35,10 @@ import type { PowerState } from "./power-state";
 import type { TranslationControl } from "./translate-runner";
 
 export interface OverlayControl {
-	show(cue: Cue): void;
+	/** `times` — время начала каждого токена у автосубтитров (этап 11c); нет — без подсветки. */
+	show(cue: Cue, times?: number[] | null): void;
+	/** Время видео для подсветки произносимых слов. */
+	tick?(ms: number): void;
 	hide(): void;
 	/** ↑: показать или скрыть перевод показанной фразы (F3). */
 	toggleReveal(): void;
@@ -68,17 +78,28 @@ export function startSession(deps: {
 	let asr: { heuristic: Cue[]; words: AsrWord[] } | null = null;
 	const subtitles = signal<Subtitles>({ kind: "waiting" });
 	let state: NavState = OFF;
+	// Часы подсветки слов: своя перемотка ставит их на цель сразу (этап 11c).
+	let clock: Clock = CLOCK_START;
+	const tick = (next: Clock) => {
+		clock = next;
+		overlay.tick?.(clock.ms);
+	};
 
 	const apply = (effects: Effect[]): boolean => {
 		let ours = false;
 		for (const effect of effects) {
 			if (effect.type === "passThrough") return false;
 			ours = true;
-			if (effect.type === "seek") player.seek(effect.ms);
-			else if (effect.type === "play") player.play();
+			if (effect.type === "seek") {
+				player.seek(effect.ms);
+				tick(clockSeek(effect.ms, performance.now()));
+			} else if (effect.type === "play") player.play();
 			else if (effect.type === "pause") player.pause();
-			else if (effect.type === "show") overlay.show(effect.cue);
-			else if (effect.type === "hide") overlay.hide();
+			else if (effect.type === "show") {
+				// Показ без своей перемотки (H, включение, перенарезка) — по времени видео сейчас.
+				if (!clock.seek) tick({ ms: player.currentMs(), seek: null });
+				overlay.show(effect.cue, asr && tokenTimes(effect.cue, asr.words));
+			} else if (effect.type === "hide") overlay.hide();
 			else if (effect.type === "reveal") overlay.toggleReveal();
 			else if (effect.type === "mode") tab.setMode(effect.mode);
 		}
@@ -180,6 +201,7 @@ export function startSession(deps: {
 		run(onExternal(state));
 	});
 	player.onFrame((mediaMs) => {
+		tick(clockFrame(clock, mediaMs, performance.now()));
 		const step = onFrame(state, mediaMs, cues);
 		const pausing = step.effects.some((e) => e.type === "pause");
 		const cue = state.kind === "peek" ? cues[state.index] : undefined;

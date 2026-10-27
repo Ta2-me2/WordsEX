@@ -7,8 +7,8 @@ import { type Cue, tokenize } from "../cues";
 /** Сколько слов пачки должно найтись во фразах модели, иначе ответ не годен. */
 export const MIN_MATCHED = 0.9;
 
-// Слово для сравнения: регистр и вид апострофа не важны.
-const key = (word: string) => word.toLowerCase().replace(/’/g, "'");
+/** Слово для сравнения: регистр и вид апострофа не важны. */
+export const wordKey = (word: string) => word.toLowerCase().replace(/’/g, "'");
 
 /** Фраза пачки после выравнивания: диапазон слов и текст для показа. */
 export interface AlignedPhrase {
@@ -44,14 +44,14 @@ export function alignPhrases(
 			stream.push({
 				index: range[0] + k,
 				text,
-				key: key(tokenize(text)[0]?.text ?? text),
+				key: wordKey(tokenize(text)[0]?.text ?? text),
 			});
 		});
 	}
 	const said: { phrase: number; key: string }[] = [];
 	phrases.forEach((text, phrase) => {
 		for (const token of tokenize(text))
-			said.push({ phrase, key: key(token.text) });
+			said.push({ phrase, key: wordKey(token.text) });
 	});
 
 	const pairs = lcs(
@@ -84,7 +84,7 @@ export function alignPhrases(
 		const model = phrases[phrase] ?? "";
 		const same =
 			tokenize(model)
-				.map((t) => key(t.text))
+				.map((t) => wordKey(t.text))
 				.join(" ") === words.map((w) => w.key).join(" ");
 		result.push({
 			id: asrCueId(words[0]?.index ?? 0, words.at(-1)?.index ?? 0),
@@ -102,8 +102,11 @@ export function alignPhrases(
 	return { ok: true, phrases: result };
 }
 
-// Наибольшая общая подпоследовательность: пары индексов (a, b) по порядку. На пачку ~300 слов.
-function lcs(a: readonly string[], b: readonly string[]): [number, number][] {
+/** Наибольшая общая подпоследовательность: пары индексов (a, b) по порядку. На пачку ~300 слов. */
+export function lcs(
+	a: readonly string[],
+	b: readonly string[],
+): [number, number][] {
 	const n = a.length;
 	const m = b.length;
 	const table = new Uint16Array((n + 1) * (m + 1));

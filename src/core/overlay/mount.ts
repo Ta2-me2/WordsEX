@@ -1,7 +1,14 @@
-import { computed, effect, type ReadonlySignal, signal } from "@preact/signals";
+import {
+	batch,
+	computed,
+	effect,
+	type ReadonlySignal,
+	signal,
+} from "@preact/signals";
 import { h, render } from "preact";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
+import { spokenCount } from "../highlight";
 import type { Mode } from "../navigation";
 import type { WordLookup } from "../ports";
 import type { TranslationControl } from "../translate-runner";
@@ -42,6 +49,8 @@ const STYLE = `
    (этап 17) мышь дотягивается от слова. Цвет свой, чтобы не сливался с плашкой (живая проверка 14a). */
 .w { pointer-events: auto; border-radius: 3px; }
 .w:hover { background: rgba(37, 99, 235, 0.45); }
+/* Автосубтитры (этап 11c): ещё не сказанное слово приглушено. */
+.w[data-ahead] { color: rgba(255, 255, 255, 0.45); }
 .pop {
 	position: absolute; transform: translate(-50%, calc(-100% - 10px));
 	width: max-content; max-width: 16em; padding: 0.35em 0.8em; border-radius: 8px;
@@ -80,6 +89,13 @@ const CLOSE_MS = 150;
 export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	let container = initial;
 	const shown = signal<Cue | null>(null);
+	// Подсветка автосубтитров (этап 11c): время токенов показанной фразы и время видео.
+	const times = signal<number[] | null>(null);
+	const now = signal(0);
+	const spoken = computed(() => {
+		const t = times.value;
+		return t ? spokenCount(t, now.value) : null;
+	});
 	// Перевод раскрыт ↑. Новая фраза приходит со скрытым, повтор той же (↓) — нет.
 	const reveal = signal(false);
 	const t = options.translation;
@@ -110,7 +126,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const popup = options.words && createPopup(shown, options.words);
 	const hover = createZone();
 	render(
-		h(Overlay, { shown, translation, popup, zone: hover.zone }),
+		h(Overlay, { shown, spoken, translation, popup, zone: hover.zone }),
 		mountPoint,
 	);
 
@@ -125,10 +141,16 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			container = next;
 			if (!document.fullscreenElement?.contains(host)) next.append(host);
 		},
-		show(cue: Cue) {
-			if (shown.peek()?.id !== cue.id) reveal.value = false;
-			shown.value = cue;
+		show(cue: Cue, cueTimes?: number[] | null) {
+			batch(() => {
+				if (shown.peek()?.id !== cue.id) reveal.value = false;
+				times.value = cueTimes ?? null;
+				shown.value = cue;
+			});
 			host.dataset.state = "shown";
+		},
+		tick(ms: number) {
+			now.value = ms;
 		},
 		hide() {
 			reveal.value = false;

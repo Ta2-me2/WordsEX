@@ -1,6 +1,9 @@
 const FRAME_FALLBACK_MS = 16;
 
-/** Каждый кадр видео (`requestVideoFrameCallback`, запасной путь — таймер): время в мс. */
+/**
+ * Каждый кадр видео (`requestVideoFrameCallback`, запасной путь — таймер): время в мс.
+ * На паузе кадров нет — перемотка на паузе (`seeked`) тоже даёт кадр: по ней встаёт подсветка слов.
+ */
 export function onVideoFrame(
 	video: HTMLVideoElement,
 	cb: (mediaMs: number) => void,
@@ -15,4 +18,7 @@ export function onVideoFrame(
 		else setTimeout(tick, FRAME_FALLBACK_MS);
 	};
 	schedule();
+	video.addEventListener("seeked", () => {
+		if (video.paused) cb(video.currentTime * 1000);
+	});
 }

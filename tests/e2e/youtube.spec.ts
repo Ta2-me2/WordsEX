@@ -106,6 +106,11 @@ test("← откатывает на начало фразы, показывае�
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("Second line.");
+		// Субтитры от людей — без подсветки слов (этап 11c): времени слов у них нет.
+		await expect(page.locator("#words-ex-overlay .w").first()).toBeVisible();
+		await expect(page.locator("#words-ex-overlay .w[data-ahead]")).toHaveCount(
+			0,
+		);
 		await expectPausedAtEnd(page, 1);
 		const seeks = await page.evaluate(
 			() => (window as unknown as { __seeks: number[] }).__seeks,
@@ -1626,6 +1631,94 @@ test("автосубтитры: фразы по паузам, ←/→ по ни�
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("and then nobody came back");
+	});
+});
+
+// Этап 11c: подсветка произносимых слов. Слова фразы «and then nobody came back» —
+// в 4000, 4300, 4600, 4900, 5200 мс; ещё не сказанное помечено `data-ahead`.
+const ahead = (page: Page) =>
+	page.locator("#words-ex-overlay .w[data-ahead]").count();
+
+// Сколько слов приглушено после каждой смены подсветки: пишет сама страница, без опроса.
+const recordAhead = (page: Page) =>
+	page.evaluate(() => {
+		const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+		const log: number[] = [];
+		const changes: string[] = [];
+		(window as unknown as { __ahead: number[] }).__ahead = log;
+		(window as unknown as { __changes: string[] }).__changes = changes;
+		if (!root) return;
+		new MutationObserver((records) => {
+			for (const r of records)
+				changes.push(r.type === "attributes" ? `${r.attributeName}` : r.type);
+			const n = root.querySelectorAll(".w[data-ahead]").length;
+			if (log.at(-1) !== n) log.push(n);
+		}).observe(root, { subtree: true, childList: true, attributes: true });
+	});
+const recorded = (page: Page) =>
+	page.evaluate(() => {
+		const w = window as unknown as { __ahead: number[]; __changes: string[] };
+		return { ahead: w.__ahead, changes: w.__changes };
+	});
+
+test("автосубтитры, «всегда»: горят ровно сказанные слова, перемотка назад гасит лишние", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, ASR);
+		await setPower(page, true, "always");
+		await expect.poll(() => logs.join("\n")).toContain(ASR.ready);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+
+		// Между вторым и третьим словом, на паузе: кадры не идут, подсветку ставит перемотка.
+		await setTime(page, 4450);
+		await expect(cueText(page)).toHaveText("and then nobody came back");
+		await expect(page.locator("#words-ex-overlay .w")).toHaveCount(5);
+		await expect.poll(() => ahead(page)).toBe(3);
+
+		await recordAhead(page);
+		await setTime(page, 5000);
+		await expect.poll(() => ahead(page)).toBe(1);
+		await setTime(page, 4100);
+		await expect.poll(() => ahead(page)).toBe(4);
+		// Меняется только пометка слов: плашку и строки не перестраивали.
+		const { changes } = await recorded(page);
+		expect(new Set(changes)).toEqual(new Set(["data-ahead"]));
+
+		// Играет — слова загораются по ходу, в конце фразы горят все.
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await expect.poll(() => ahead(page)).toBe(0);
+	});
+});
+
+test("автосубтитры, «на слух»: ← и ↓ начинают подсветку заново, на паузе в конце горит вся фраза", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, ASR);
+		await setTime(page, 8000);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("we waited for an hour");
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		expect(await ahead(page)).toBe(0);
+
+		// ↓ — повтор: подсветка с начала, без вспышки всей фразы от старого времени.
+		await recordAhead(page);
+		await page.keyboard.press("ArrowDown");
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		expect(await ahead(page)).toBe(0);
+		let { ahead: log } = await recorded(page);
+		expect(log[0]).toBeGreaterThanOrEqual(4);
+		expect(log).toEqual([...log].sort((a, b) => b - a));
+		expect(log.at(-1)).toBe(0);
+
+		// ← на паузе — фраза раньше, её подсветка тоже с начала.
+		await recordAhead(page);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("and then nobody came back");
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		({ ahead: log } = await recorded(page));
+		expect(log[0]).toBeGreaterThanOrEqual(4);
+		expect(log).toEqual([...log].sort((a, b) => b - a));
+		expect(log.at(-1)).toBe(0);
 	});
 });
 

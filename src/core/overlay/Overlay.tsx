@@ -1,6 +1,6 @@
-import type { ReadonlySignal, Signal } from "@preact/signals";
+import { type ReadonlySignal, type Signal, useComputed } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { type Cue, tokenize } from "../cues";
+import { type Cue, type Token, tokenize } from "../cues";
 import type { TranslationView } from "../translation";
 import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 
@@ -10,8 +10,44 @@ export interface WordHover {
 	leave(): void;
 }
 
+// Слово реплики. Ещё не сказанное (автосубтитры, этап 11c) приглушено: на смене подсветки
+// перерисовывается только это слово, а не плашка.
+function Word({
+	token,
+	hover,
+	spoken,
+}: {
+	token: Token;
+	hover?: WordHover;
+	spoken?: ReadonlySignal<number | null>;
+}) {
+	const ahead = useComputed(() => {
+		const n = spoken?.value;
+		return n !== null && n !== undefined && token.i >= n;
+	});
+	return (
+		<span
+			class="w"
+			data-i={token.i}
+			data-ahead={ahead.value || undefined}
+			onPointerEnter={(e) => hover?.enter(token.i, e.currentTarget)}
+			onPointerLeave={() => hover?.leave()}
+		>
+			{token.text}
+		</span>
+	);
+}
+
 // Строки реплики; слова — span с номером токена (F5): на них встаёт попап.
-function CueLines({ text, hover }: { text: string; hover?: WordHover }) {
+function CueLines({
+	text,
+	hover,
+	spoken,
+}: {
+	text: string;
+	hover?: WordHover;
+	spoken?: ReadonlySignal<number | null>;
+}) {
 	const tokens = tokenize(text);
 	const lines = text.split("\n");
 	const dialogue = lines.length > 1;
@@ -27,15 +63,9 @@ function CueLines({ text, hover }: { text: string; hover?: WordHover }) {
 				for (const token of tokens) {
 					if (token.start < from || token.end > to) continue;
 					if (token.start > at) parts.push(text.slice(at, token.start));
+					// Ключ — номер токена: у компонента слова он не меняется, и подсветка не устаревает.
 					parts.push(
-						<span
-							class="w"
-							data-i={token.i}
-							onPointerEnter={(e) => hover?.enter(token.i, e.currentTarget)}
-							onPointerLeave={() => hover?.leave()}
-						>
-							{token.text}
-						</span>,
+						<Word key={token.i} token={token} hover={hover} spoken={spoken} />,
 					);
 					at = token.end;
 				}
@@ -74,11 +104,14 @@ export interface CueZone {
 
 export function Overlay({
 	shown,
+	spoken,
 	translation,
 	popup,
 	zone,
 }: {
 	shown: Signal<Cue | null>;
+	/** Сколько слов показанной фразы уже сказано; `null` — подсветки нет. */
+	spoken?: ReadonlySignal<number | null>;
 	translation: ReadonlySignal<TranslationView | null>;
 	zone?: CueZone;
 	popup?: {
@@ -98,7 +131,7 @@ export function Overlay({
 		>
 			{popup && <WordPopup view={popup.view} on={popup.on} />}
 			<div class="lines">
-				<CueLines text={cue.text} hover={popup?.hover} />
+				<CueLines text={cue.text} hover={popup?.hover} spoken={spoken} />
 			</div>
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>
