@@ -3,6 +3,13 @@ import { type AsrWord, llmPhrases, phrasesOf } from "./asr";
 import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
 import type { Subtitles } from "./episode-status";
+import {
+	HOVER_IDLE,
+	type HoverStep,
+	hoverEnter,
+	hoverExternal,
+	hoverLeave,
+} from "./hover-pause";
 import { listenKeys } from "./keys";
 import {
 	type Effect,
@@ -27,6 +34,8 @@ export interface OverlayControl {
 	toggleReveal(): void;
 	/** Родные субтитры сайта: видны, пока расширение выключено. */
 	setNative(visible: boolean): void;
+	/** Мышь пришла на субтитры (`true`) или ушла с них вместе с попапом. */
+	onHover?(cb: (inside: boolean) => void): void;
 }
 
 /**
@@ -48,8 +57,12 @@ export function startSession(deps: {
 		TranslationControl,
 		"setTrack" | "translations" | "gesture"
 	>;
+	/** Пауза при наведении на субтитры в «всегда» (С2 п. 2); нет — включена. */
+	hoverPause?: ReadonlySignal<boolean>;
 }): { subtitles: ReadonlySignal<Subtitles> } {
 	const { player, source, overlay, tab, label, translation } = deps;
+	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
+	let hover = HOVER_IDLE;
 	let cues: Cue[] = [];
 	// Автосубтитры: эвристическая нарезка и поток слов — из них и нарезки LLM строятся фразы.
 	let asr: { heuristic: Cue[]; words: AsrWord[] } | null = null;
@@ -133,7 +146,27 @@ export function startSession(deps: {
 		run(onCues(state, old, next, player.currentMs()));
 	});
 
+	const hoverStep = (step: HoverStep) => {
+		hover = step.state;
+		for (const effect of step.effects)
+			if (effect.type === "pause") player.pause();
+			else player.play();
+	};
+	overlay.onHover?.((inside) =>
+		hoverStep(
+			inside
+				? hoverEnter(hover, {
+						always: state.kind === "follow",
+						playing: !player.paused(),
+						enabled: deps.hoverPause?.peek() ?? true,
+					})
+				: hoverLeave(hover, { paused: player.paused() }),
+		),
+	);
+
 	listenKeys((key) => {
+		// Правый Shift и H трогают видео сами: пауза больше не от наведения.
+		if (key === "ShiftRight" || key === "KeyH") hover = hoverExternal();
 		// E — только это видео (этап 3c). Нажатие — жест: пакет Chrome можно качать сейчас.
 		if (key === "KeyE") {
 			tab.toggleVideo();
@@ -142,7 +175,10 @@ export function startSession(deps: {
 		}
 		return run(onKey(state, key, player.currentMs(), cues, player.paused()));
 	});
-	player.onExternal(() => run(onExternal(state)));
+	player.onExternal(() => {
+		hover = hoverExternal();
+		run(onExternal(state));
+	});
 	player.onFrame((mediaMs) => {
 		const step = onFrame(state, mediaMs, cues);
 		const pausing = step.effects.some((e) => e.type === "pause");
@@ -165,7 +201,9 @@ export function startSession(deps: {
 		source.setActive(on);
 	});
 	effect(() => {
-		run(onMode(state, tab.mode.value, player.currentMs(), cues));
+		const mode = tab.mode.value;
+		hover = hoverExternal();
+		run(onMode(state, mode, player.currentMs(), cues));
 	});
 	return { subtitles };
 }

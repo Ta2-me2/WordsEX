@@ -1879,3 +1879,100 @@ test("слово без статьи: строка переводчика без
 		await expect(popup(page).locator(".ru-word")).toHaveText("ru: Tyler");
 	});
 });
+
+// Пауза при наведении (этап 14b): мышь едет к середине плашки и обратно в угол — шагами,
+// как живая: наведение считается только по настоящему движению.
+async function hoverCue(page: Page) {
+	const box = await page.getByTestId("cue").boundingBox();
+	if (!box) throw new Error("нет плашки");
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
+		steps: 5,
+	});
+}
+const leaveCue = (page: Page) => page.mouse.move(5, 5, { steps: 5 });
+
+async function alwaysAt(page: Page, ms: number, text: string) {
+	await page.keyboard.press("h");
+	await setTime(page, ms);
+	await expect(cueText(page)).toHaveText(text);
+	await expect.poll(async () => (await state(page)).paused).toBe(false);
+}
+
+test("«всегда»: наведение на субтитры ставит паузу, уход — играет дальше", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await alwaysAt(page, 4200, "Second line.");
+		await hoverCue(page);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		// Стоит, пока мышь на плашке, и фраза та же.
+		await page.waitForTimeout(700);
+		expect((await state(page)).paused).toBe(true);
+		await expect(cueText(page)).toHaveText("Second line.");
+		await leaveCue(page);
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+	});
+});
+
+test("«всегда»: пауза вручную — наведение и уход видео не запускают", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await alwaysAt(page, 4200, "Second line.");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await hoverCue(page);
+		await leaveCue(page);
+		await page.waitForTimeout(700);
+		expect((await state(page)).paused).toBe(true);
+	});
+});
+
+test("«всегда»: наша пауза, потом правый Shift и снова пауза — уход мыши её не снимает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await alwaysAt(page, 4200, "Second line.");
+		await hoverCue(page);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		// Правый Shift — играть, ещё раз — пауза: это уже пауза пользователя.
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await page.keyboard.press("ShiftRight");
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		await leaveCue(page);
+		await page.waitForTimeout(700);
+		expect((await state(page)).paused).toBe(true);
+	});
+});
+
+test("«на слух»: наведение паузу не ставит и уход видео не запускает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		// Пока фраза звучит, наведение её не останавливает.
+		await hoverCue(page);
+		await expectPausedAtEnd(page, 1);
+		await leaveCue(page);
+		await page.waitForTimeout(700);
+		expect((await state(page)).paused).toBe(true);
+	});
+});
+
+test("настройка «пауза при наведении»: по умолчанию включена; снята в панели — вкладка не ставит паузу", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await expect(panel.getByTestId("hover-pause")).toBeChecked();
+		await panel.getByTestId("hover-pause").uncheck();
+		await panel.getByTestId("save").click();
+		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await panel.close();
+
+		await page.bringToFront();
+		await alwaysAt(page, 4200, "Second line.");
+		await hoverCue(page);
+		await page.waitForTimeout(700);
+		expect((await state(page)).paused).toBe(false);
+	});
+});

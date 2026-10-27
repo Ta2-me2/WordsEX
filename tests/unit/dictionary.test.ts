@@ -69,9 +69,9 @@ describe("поиск в памяти", () => {
 	});
 
 	it("стяжение: найденные части по порядку, без ненайденных", async () => {
-		// В фикстуре нет `be` и `would`: остаётся только I.
+		// В фикстуре нет `be`: у I'm остаётся только I, у I'd — I и would.
 		expect(lemmas(await lookup(reader, "I’m"))).toEqual(["i"]);
-		expect(lemmas(await lookup(reader, "I'd"))).toEqual(["i"]);
+		expect(lemmas(await lookup(reader, "I'd"))).toEqual(["i", "would"]);
 		expect(await lookup(reader, "qwzx'll")).toEqual([]);
 	});
 
@@ -97,7 +97,7 @@ describe("словарь в IndexedDB", () => {
 			version: "v1",
 			loadedAt: 100,
 		});
-		expect(await db.dictionary.count()).toBe(7);
+		expect(await db.dictionary.count()).toBe(9);
 	});
 
 	it("новая версия перезаливает: старых лемм не остаётся", async () => {

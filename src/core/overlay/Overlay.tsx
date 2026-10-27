@@ -66,13 +66,21 @@ function CloudOff() {
 	);
 }
 
+/** Мышь на плашке субтитров или в попапе (С2 п. 2): по ней ставится пауза при наведении. */
+export interface CueZone {
+	move(event: PointerEvent): void;
+	leave(): void;
+}
+
 export function Overlay({
 	shown,
 	translation,
 	popup,
+	zone,
 }: {
 	shown: Signal<Cue | null>;
 	translation: ReadonlySignal<TranslationView | null>;
+	zone?: CueZone;
 	popup?: {
 		view: ReadonlySignal<PopupView | null>;
 		hover: WordHover;
@@ -82,7 +90,12 @@ export function Overlay({
 	const cue = shown.value;
 	const view = translation.value;
 	return cue ? (
-		<div class="cue" data-testid="cue">
+		<div
+			class="cue"
+			data-testid="cue"
+			onPointerMove={(e) => zone?.move(e)}
+			onPointerLeave={() => zone?.leave()}
+		>
 			{popup && <WordPopup view={popup.view} on={popup.on} />}
 			<div class="lines">
 				<CueLines text={cue.text} hover={popup?.hover} />

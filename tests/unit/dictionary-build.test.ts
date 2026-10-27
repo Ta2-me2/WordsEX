@@ -5,6 +5,7 @@ import {
 	MAX_RU,
 	MAX_SENSES,
 	plainRu,
+	russianWord,
 	type WiktEntry,
 } from "../../tools/build-dictionary/build";
 
@@ -24,6 +25,7 @@ describe("сборка словаря", () => {
 	it("берёт только английские статьи с русскими переводами", () => {
 		const { lemmas } = build();
 		expect(Object.keys(lemmas)).toEqual([
+			"a",
 			"free",
 			"give",
 			"give up",
@@ -31,6 +33,7 @@ describe("сборка словаря", () => {
 			"leave",
 			"left",
 			"run",
+			"would",
 		]);
 	});
 
@@ -104,5 +107,29 @@ describe("сборка словаря", () => {
 		]);
 		expect(lemmas.set?.senses).toHaveLength(MAX_SENSES);
 		expect(lemmas.set?.senses[0]?.ru).toHaveLength(MAX_RU);
+	});
+
+	it("мусор таблицы переводов отсеян: латиница, куски примеров, суффиксы", () => {
+		const { lemmas } = build();
+		// «Выключите, …, телевизор.» — пример, разрезанный по запятым: значение уходит целиком.
+		expect(lemmas.would?.senses).toEqual([
+			{ pos: "verb", gloss: "expressing a wish", ru: ["бы"] },
+		]);
+		// У to в фикстуре — только суффиксы: статьи нет вовсе.
+		expect(lemmas.to).toBeUndefined();
+		expect(russianWord("поставить в тупик")).toBe(true);
+		expect(russianWord("что скоро вернется.")).toBe(false);
+		expect(russianWord("We sat on the bench")).toBe(false);
+		expect(russianWord("-ать")).toBe(false);
+	});
+
+	it("значения-буквы и символы не попадают: у a остаётся предлог «в, по»", () => {
+		const { lemmas } = build();
+		expect(lemmas.a).toEqual({
+			pos: ["prep"],
+			senses: [
+				{ pos: "prep", gloss: "per; each (time unit)", ru: ["в", "по"] },
+			],
+		});
 	});
 });

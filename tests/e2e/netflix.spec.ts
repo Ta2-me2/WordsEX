@@ -750,3 +750,23 @@ test("Netflix: попап слова на паузе подсмотра; пос�
 		);
 	});
 });
+
+test("Netflix, «всегда»: наведение на субтитры — пауза, уход — дальше; через API плеера", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await page.keyboard.press("h");
+		await userSeek(page, 4200);
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		const box = await page.getByTestId("cue").boundingBox();
+		if (!box) throw new Error("нет плашки");
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
+			steps: 5,
+		});
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		await page.mouse.move(5, 5, { steps: 5 });
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		// Пауза и play наведения — не «внешние»: фраза видна, режим «всегда» на месте.
+		await expect(cueText(page)).toHaveText("Second line.");
+	});
+});

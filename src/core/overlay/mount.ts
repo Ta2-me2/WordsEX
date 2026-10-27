@@ -13,8 +13,9 @@ import type { PopupView } from "./WordPopup";
 
 const STYLE = `
 :host { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
+/* Плашка ловит мышь целиком (С2 п. 2): иначе в щелях между словами наведение мигает. */
 .cue {
-	position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%);
+	position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); pointer-events: auto;
 	max-width: 80%; padding: 0.2em 0.6em; border-radius: 4px;
 	background: rgba(8, 8, 8, 0.75); color: #fff; text-align: center;
 	font: 500 28px/1.3 system-ui, sans-serif; white-space: pre-wrap;
@@ -107,7 +108,11 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	root.append(style, mountPoint);
 	container.append(host);
 	const popup = options.words && createPopup(shown, options.words);
-	render(h(Overlay, { shown, translation, popup }), mountPoint);
+	const hover = createZone();
+	render(
+		h(Overlay, { shown, translation, popup, zone: hover.zone }),
+		mountPoint,
+	);
 
 	const hideNative = document.createElement("style");
 	hideNative.textContent = options.nativeCss;
@@ -129,7 +134,11 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			reveal.value = false;
 			shown.value = null;
 			host.dataset.state = "hidden";
+			// Плашка исчезла из-под мыши — `pointerleave` не придёт.
+			hover.zone.leave();
 		},
+		/** Мышь пришла на субтитры или ушла с них вместе с попапом (С2 п. 2). */
+		onHover: hover.onHover,
 		toggleReveal() {
 			if (shown.peek()) reveal.value = !reveal.peek();
 		},
@@ -138,6 +147,30 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			if (visible) hideNative.remove();
 			else if (!hideNative.isConnected) document.head.append(hideNative);
 		},
+	};
+}
+
+/**
+ * Наведение на плашку. «Пришла» — только по настоящему движению мыши: когда реплика появляется
+ * под неподвижным курсором, Chrome шлёт события без смещения, и без этой проверки видео вставало
+ * бы на каждой новой фразе.
+ */
+function createZone() {
+	const cbs: ((inside: boolean) => void)[] = [];
+	let inside = false;
+	const emit = (next: boolean) => {
+		if (inside === next) return;
+		inside = next;
+		for (const cb of cbs) cb(next);
+	};
+	return {
+		zone: {
+			move(event: PointerEvent) {
+				if (event.movementX || event.movementY) emit(true);
+			},
+			leave: () => emit(false),
+		},
+		onHover: (cb: (inside: boolean) => void) => void cbs.push(cb),
 	};
 }
 

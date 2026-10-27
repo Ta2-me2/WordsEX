@@ -84,21 +84,44 @@ function ipaOf(entry: WiktEntry): string | undefined {
 	);
 }
 
+// Значения, которые в субтитрах не встречаются: буквы, порядковые символы, ноты, пометки кроссвордов
+// (этап 13b: у `a` первым шло «Т», у `i` — «ай»).
+const NOT_A_MEANING =
+	/\bletter\b|ordering symbol|crossword|phoneme|playing card|\bmajor scale\b|musical note/i;
+
+/**
+ * Русский перевод, а не мусор таблицы переводов: без латиницы («We sat on the bench» у would),
+ * без точки или «!» в конце (кусок примера «что скоро вернётся.»), не суффикс (`-ать` у to).
+ */
+export const russianWord = (ru: string) =>
+	!/[A-Za-z]/.test(ru) &&
+	!/[.!?…]$/.test(ru) &&
+	!ru.startsWith("-") &&
+	!ru.endsWith("-");
+
 function sensesOf(entry: WiktEntry, pos: string): DictSense[] {
 	const all = [
 		...(entry.translations ?? []),
 		...(entry.senses ?? []).flatMap((s) => s.translations ?? []),
 	];
 	const byGloss = new Map<string, string[]>();
+	// Значение с мусором — пример, разрезанный по запятым («Выключите», «пожалуйста», «телевизор.»
+	// у would): выбрасываем его целиком, а не только хвост с точкой.
+	const spoiled = new Set<string>();
 	for (const t of all) {
 		if ((t.lang_code ?? t.code) !== "ru" || !t.word) continue;
 		const ru = plainRu(t.word);
-		if (!ru) continue;
 		const gloss = t.sense?.trim() ?? "";
+		if (!ru || NOT_A_MEANING.test(gloss)) continue;
+		if (!russianWord(ru)) {
+			spoiled.add(gloss);
+			continue;
+		}
 		const list = byGloss.get(gloss) ?? [];
 		if (!list.includes(ru)) list.push(ru);
 		byGloss.set(gloss, list);
 	}
+	for (const gloss of spoiled) byGloss.delete(gloss);
 	return [...byGloss].map(([gloss, ru]) => ({
 		pos,
 		gloss,

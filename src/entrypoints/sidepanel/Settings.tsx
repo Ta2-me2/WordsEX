@@ -20,7 +20,13 @@ import {
 	geminiInfo,
 	isGeminiModel,
 } from "../../adapters/translators/gemini";
-import { DEFAULT_DISPLAY, DISPLAY_KEY, isDisplay } from "../../core/display";
+import {
+	DEFAULT_DISPLAY,
+	DISPLAY_KEY,
+	HOVER_PAUSE_KEY,
+	isDisplay,
+	isHoverPause,
+} from "../../core/display";
 import type { Display } from "../../core/translation";
 
 const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
@@ -107,6 +113,7 @@ export function Settings() {
 	const [free, setFree] = useState(true);
 	const [confirm, setConfirm] = useState(true);
 	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
+	const [hoverPause, setHoverPause] = useState(true);
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
 	const [loaded, setLoaded] = useState(false);
 	const [note, setNote] = useState("");
@@ -121,8 +128,9 @@ export function Settings() {
 				GEMINI_FREE_KEY,
 				PAID_CONFIRM_KEY,
 				DISPLAY_KEY,
+				HOVER_PAUSE_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c, d]) => {
+		).then(([p, a, g, m, f, c, d, h]) => {
 			if (isProvider(p)) setProvider(p);
 			setSaved({
 				anthropic: typeof a === "string" ? a : "",
@@ -132,6 +140,7 @@ export function Settings() {
 			setFree(isGeminiFree(f));
 			setConfirm(c !== false);
 			if (isDisplay(d)) setDisplay(d);
+			setHoverPause(isHoverPause(h));
 			setLoaded(true);
 		});
 	}, []);
@@ -147,6 +156,7 @@ export function Settings() {
 		await store.set(GEMINI_MODEL_KEY, model);
 		await store.set(GEMINI_FREE_KEY, free);
 		await store.set(DISPLAY_KEY, display);
+		await store.set(HOVER_PAUSE_KEY, hoverPause);
 		if (anthropicKey.trim()) await store.set(ANTHROPIC_KEY, next.anthropic);
 		if (geminiKey.trim()) await store.set(GEMINI_KEY, next.gemini);
 		setSaved(next);
@@ -289,6 +299,21 @@ export function Settings() {
 						</span>
 					</label>
 				))}
+				<label class="option">
+					<input
+						type="checkbox"
+						data-testid="hover-pause"
+						checked={hoverPause}
+						onChange={(e) => setHoverPause(e.currentTarget.checked)}
+					/>
+					<span>
+						Пауза при наведении на субтитры
+						<small>
+							Навёл мышь на строку — видео встаёт, увёл — играет дальше. Паузу,
+							поставленную вручную, уход мыши не снимает.
+						</small>
+					</span>
+				</label>
 				<small>
 					В «на слух» перевод всегда скрыт до ↑. Кнопка Words EX в плеере: выкл
 					→ «всегда» → «на слух» → выкл, для всех видео. E — включить или

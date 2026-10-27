@@ -36,3 +36,28 @@ export function loadDisplay(
 	onChange?.(() => void read());
 	return display;
 }
+
+/** Пауза при наведении на субтитры в «всегда» (С2 п. 2): по умолчанию включена. */
+export const HOVER_PAUSE_KEY = "words-ex:hover-pause";
+
+/** Пауза при наведении включена, пока галочку не сняли явно. */
+export const isHoverPause = (v: unknown) => v !== false;
+
+/** Настройка паузы при наведении на вкладке: сразу — включена, панель поменяла — на лету. */
+export function loadHoverPause(
+	store: SettingsStore | null,
+	onChange?: (cb: () => void) => void,
+): ReadonlySignal<boolean> {
+	const enabled = signal(true);
+	if (!store) return enabled;
+	const read = () =>
+		store
+			.get(HOVER_PAUSE_KEY)
+			.catch(() => undefined)
+			.then((saved) => {
+				enabled.value = isHoverPause(saved);
+			});
+	void read();
+	onChange?.(() => void read());
+	return enabled;
+}

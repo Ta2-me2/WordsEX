@@ -14,7 +14,12 @@ import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
-import { DISPLAY_KEY, loadDisplay } from "../core/display";
+import {
+	DISPLAY_KEY,
+	HOVER_PAUSE_KEY,
+	loadDisplay,
+	loadHoverPause,
+} from "../core/display";
 import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
@@ -69,6 +74,9 @@ export default defineContentScript({
 		const display = loadDisplay(extensionSettings(), (cb) =>
 			onSettingsChange([DISPLAY_KEY], cb),
 		);
+		const hoverPause = loadHoverPause(extensionSettings(), (cb) =>
+			onSettingsChange([HOVER_PAUSE_KEY], cb),
+		);
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
@@ -88,6 +96,7 @@ export default defineContentScript({
 			source: createYoutubeSource(db),
 			label: "YouTube, дорожка от людей или автосубтитры",
 			translation,
+			hoverPause,
 		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },
