@@ -1,5 +1,6 @@
 import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
+import type { DictEntry } from "./dictionary";
 import type {
 	BatchContext,
 	BatchMark,
@@ -107,4 +108,10 @@ export interface TranslationStore {
 	): Promise<void>;
 	/** Подготовка ложится в ту же запись, переводы не трогает. */
 	putPrepared(head: TranslationHead, prep: Prep): Promise<void>;
+}
+
+/** Офлайн-словарь (F5): статьи для слов реплики одним запросом. Словарь живёт в IndexedDB фона. */
+export interface WordLookup {
+	/** Слово как в реплике → статьи; неизвестное — `[]`. */
+	lookupWords(words: string[]): Promise<Record<string, DictEntry[]>>;
 }

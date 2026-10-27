@@ -23,6 +23,7 @@ import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { startSession } from "../core/session";
 import { createTranslation } from "../core/translate-runner";
+import { translateWord } from "../core/word-card";
 import { createDbClient } from "../db/messages";
 
 const POLL_MS = 250;
@@ -61,8 +62,10 @@ export default defineContentScript({
 			videoId: watchVideoId(netflixVideoId),
 		});
 		const db = createDbClient();
+		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
+		const pack = createTranslatorPack();
 		const translation = createTranslation({
-			pack: createTranslatorPack(),
+			pack,
 			store: db,
 			choice: loadTranslatorChoice(),
 			position: () => player.currentMs(),
@@ -75,6 +78,10 @@ export default defineContentScript({
 		const overlay = mountOverlay(container, {
 			nativeCss: ".player-timedtext{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
+			words: {
+				lookup: db,
+				fallback: translateWord(pack),
+			},
 		});
 		// Над «Skip Intro» и «Следующая серия»: их верх ~165 px над низом плеера в окне и на весь экран
 		// (MacBook Air 13", скриншоты пользователя).

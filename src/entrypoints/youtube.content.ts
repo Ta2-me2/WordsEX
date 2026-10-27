@@ -21,6 +21,7 @@ import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { startSession } from "../core/session";
 import { createTranslation } from "../core/translate-runner";
+import { translateWord } from "../core/word-card";
 import { createDbClient } from "../db/messages";
 
 const POLL_MS = 250;
@@ -55,8 +56,10 @@ export default defineContentScript({
 			videoId: watchVideoId(youtubeVideoId),
 		});
 		const db = createDbClient();
+		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
+		const pack = createTranslatorPack();
 		const translation = createTranslation({
-			pack: createTranslatorPack(),
+			pack,
 			store: db,
 			choice: loadTranslatorChoice(),
 			position: () => player.currentMs(),
@@ -69,6 +72,10 @@ export default defineContentScript({
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
+			words: {
+				lookup: db,
+				fallback: translateWord(pack),
+			},
 		});
 		createYoutubeChrome(container).placeButton(
 			// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.

@@ -120,7 +120,7 @@ const SWALLOWED = [
 	"dblclick",
 ] as const;
 
-function isolate(el: HTMLElement) {
+export function isolate(el: HTMLElement) {
 	for (const type of SWALLOWED)
 		el.addEventListener(type, (event) => {
 			event.stopPropagation();

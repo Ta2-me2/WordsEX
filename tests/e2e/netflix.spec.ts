@@ -716,3 +716,37 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 		expect(api).toEqual({ prepare: 1, batch: 1 });
 	});
 });
+
+test("Netflix: попап слова на паузе подсмотра; после него ← → работают через API плеера", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		await page
+			.locator("#words-ex-overlay .w")
+			.filter({ hasText: /^line$/ })
+			.hover();
+		const popup = page.getByTestId("word-popup");
+		// Первое наведение может попасть на первую загрузку словаря в IndexedDB — секунды.
+		await expect(popup).toHaveAttribute("data-state", "words", {
+			timeout: 20_000,
+		});
+		await expect(popup).toHaveAttribute("data-word", "line");
+		await expect(popup.locator(".ru-word").first()).toHaveText("верёвка");
+		await page.mouse.move(5, 5);
+		await expect(popup).toHaveCount(0);
+		expect((await state(page)).paused).toBe(true);
+
+		const seeks = (await pageValue<number[]>(page, "__apiSeeks")).length;
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Second line.");
+		// play уходит в плеер через MAIN: сразу после → видео ещё стоит.
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await expectPausedAtEnd(page, 1);
+		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(
+			seeks + 1,
+		);
+	});
+});

@@ -2,9 +2,16 @@ import type { ReadonlySignal, Signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { type Cue, tokenize } from "../cues";
 import type { TranslationView } from "../translation";
+import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 
-// Строки реплики; слова — span с номером токена (F5): на них потом встанет попап.
-function CueLines({ text }: { text: string }) {
+/** Наведение на слова реплики (F5): по нему открывается попап. */
+export interface WordHover {
+	enter(i: number, el: HTMLElement): void;
+	leave(): void;
+}
+
+// Строки реплики; слова — span с номером токена (F5): на них встаёт попап.
+function CueLines({ text, hover }: { text: string; hover?: WordHover }) {
 	const tokens = tokenize(text);
 	const lines = text.split("\n");
 	const dialogue = lines.length > 1;
@@ -21,7 +28,12 @@ function CueLines({ text }: { text: string }) {
 					if (token.start < from || token.end > to) continue;
 					if (token.start > at) parts.push(text.slice(at, token.start));
 					parts.push(
-						<span class="w" data-i={token.i}>
+						<span
+							class="w"
+							data-i={token.i}
+							onPointerEnter={(e) => hover?.enter(token.i, e.currentTarget)}
+							onPointerLeave={() => hover?.leave()}
+						>
 							{token.text}
 						</span>,
 					);
@@ -57,16 +69,23 @@ function CloudOff() {
 export function Overlay({
 	shown,
 	translation,
+	popup,
 }: {
 	shown: Signal<Cue | null>;
 	translation: ReadonlySignal<TranslationView | null>;
+	popup?: {
+		view: ReadonlySignal<PopupView | null>;
+		hover: WordHover;
+		on: PopupHandlers;
+	};
 }) {
 	const cue = shown.value;
 	const view = translation.value;
 	return cue ? (
 		<div class="cue" data-testid="cue">
+			{popup && <WordPopup view={popup.view} on={popup.on} />}
 			<div class="lines">
-				<CueLines text={cue.text} />
+				<CueLines text={cue.text} hover={popup?.hover} />
 			</div>
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>

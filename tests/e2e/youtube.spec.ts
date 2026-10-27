@@ -49,7 +49,9 @@ async function openFakeYoutube(
 						? "e2e-asr.json3"
 						: v === "e2b"
 							? "e2e-cues-other.json3"
-							: "e2e-cues.json3",
+							: v === "e2w"
+								? "e2e-cues-words.json3"
+								: "e2e-cues.json3",
 				),
 			});
 		}
@@ -1699,5 +1701,181 @@ test("автосубтитры, Claude: фразы модели не легли 
 		await expect(cueText(page)).toHaveText("and then nobody came back");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toContainText("and then nobody came back");
+	});
+});
+
+// Попап слова (этап 14a): первая фраза двойника `e2w` — «Tyler ran away.»: форма, слово-лемма и имя.
+const WORDS_VIDEO = { id: "e2w", ready: "5 фраз для e2w" };
+const word = (page: Page, text: string) =>
+	page
+		.locator("#words-ex-overlay .w")
+		.filter({ hasText: new RegExp(`^${text}$`) });
+const popup = (page: Page) => page.getByTestId("word-popup");
+// Первое наведение может попасть на первую загрузку словаря в IndexedDB — секунды.
+const DICT_LOAD = { timeout: 20_000 };
+
+// «На слух»: ← на первую фразу, пауза в её конце.
+async function peekFirst(page: Page) {
+	await setTime(page, 2500);
+	await page.keyboard.press("ArrowLeft");
+	await expect(cueText(page)).toHaveText("Tyler ran away.");
+	await expectPausedAtEnd(page, 0);
+}
+
+test("попап в «на слух»: 1–3 перевода, без слова, транскрипции и озвучки; уход мыши видео не запускает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		await word(page, "ran").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		// Только перевод: слово видно в строке, транскрипции и озвучки нет.
+		const lines = await popup(page).locator(".ru-word").allTextContents();
+		expect(lines.length).toBeGreaterThanOrEqual(1);
+		expect(lines.length).toBeLessThanOrEqual(3);
+		expect(lines[0]).toBe("бегать");
+		await expect(popup(page)).not.toContainText("ran");
+		await expect(popup(page)).not.toContainText("/");
+		await expect(page.getByTestId("word-speak")).toHaveCount(0);
+
+		// Уход с попапа: попап закрыт, видео стоит, фраза видна.
+		await popup(page).hover();
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+		await page.waitForTimeout(1000);
+		expect((await state(page)).paused).toBe(true);
+		await expect(cueText(page)).toHaveText("Tyler ran away.");
+	});
+});
+
+test("попап в «всегда»: наведение открывает, уход закрывает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await page.keyboard.press("h");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 1500);
+		await expect(cueText(page)).toHaveText("Tyler ran away.");
+		// Перевод под строкой поднимает плашку: наводим, когда он уже на месте.
+		await expect(ruText(page)).toBeVisible();
+		await word(page, "away").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("прочь");
+		await expect(popup(page)).not.toContainText("away");
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+	});
+});
+
+test("попап открывается ≤ 100 мс: статьи реплики уже в памяти", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		// Первая загрузка словаря в IndexedDB — секунды: ждём, пока попап заработает.
+		await word(page, "Tyler").hover();
+		await expect(popup(page)).toHaveAttribute(
+			"data-state",
+			"unknown",
+			DICT_LOAD,
+		);
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+
+		const times: number[] = [];
+		for (const text of ["ran", "away", "ran"])
+			times.push(
+				await page.evaluate(async (text) => {
+					const root = document.getElementById("words-ex-overlay")?.shadowRoot;
+					const span = [
+						...(root?.querySelectorAll<HTMLElement>(".w") ?? []),
+					].find((el) => el.textContent === text);
+					if (!root || !span) throw new Error(`нет слова ${text}`);
+					const open = () =>
+						root.querySelector(
+							`[data-testid="word-popup"][data-word="${text}"]:not([data-state="loading"])`,
+						);
+					const start = performance.now();
+					span.dispatchEvent(new PointerEvent("pointerenter"));
+					await new Promise<void>((done) => {
+						if (open()) return done();
+						const watch = new MutationObserver(() => {
+							if (!open()) return;
+							watch.disconnect();
+							done();
+						});
+						watch.observe(root, {
+							subtree: true,
+							childList: true,
+							characterData: true,
+							attributes: true,
+						});
+					});
+					const ms = performance.now() - start;
+					span.dispatchEvent(new PointerEvent("pointerleave"));
+					await new Promise((r) => setTimeout(r, 300));
+					return ms;
+				}, text),
+			);
+		console.info(
+			`[e2e] попап: ${times.map((t) => t.toFixed(1)).join(", ")} мс`,
+		);
+		for (const ms of times) expect(ms).toBeLessThanOrEqual(100);
+	});
+});
+
+test("попап — над самим словом второй строки, своим цветом; артикль — пометка", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		// Вторая фраза `e2w` — диалог в две строки: «Second line.» / «Is a test.».
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expectPausedAtEnd(page, 1);
+		const target = word(page, "a");
+		await target.hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "note", DICT_LOAD);
+		await expect(popup(page)).toHaveText("артикль");
+
+		// Все рамки — в один момент, в странице: плашка растёт снизу вверх, если что-то появится.
+		const box = await page.evaluate(() => {
+			const root = document.getElementById("words-ex-overlay")?.shadowRoot;
+			const rect = (el?: Element | null) => {
+				if (!el) throw new Error("нет элемента");
+				const { top, bottom, left, width } = el.getBoundingClientRect();
+				return { top, bottom, center: left + width / 2 };
+			};
+			const words = [...(root?.querySelectorAll(".w") ?? [])];
+			return {
+				pop: rect(root?.querySelector(".pop")),
+				cue: rect(root?.querySelector(".cue")),
+				first: rect(words.find((el) => el.textContent === "Second")),
+				word: rect(words.find((el) => el.textContent === "a")),
+			};
+		});
+		// «a» — на второй строке; низ попапа — чуть выше него, ниже первой строки: над словом, а не над плашкой.
+		expect(box.word.top).toBeGreaterThan(box.first.bottom - 1);
+		expect(box.pop.bottom).toBeLessThanOrEqual(box.word.top);
+		expect(box.pop.bottom).toBeGreaterThan(box.word.top - 20);
+		expect(box.pop.bottom).toBeGreaterThan(box.cue.top);
+		expect(Math.abs(box.pop.center - box.word.center)).toBeLessThan(2);
+		expect(
+			await popup(page).evaluate((el) => getComputedStyle(el).backgroundColor),
+		).toBe("rgb(37, 99, 235)");
+
+		// Служебное слово — свой перевод, а не словарный.
+		await page.mouse.move(5, 5);
+		await word(page, "Is").hover();
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("быть");
+	});
+});
+
+test("слово без статьи: строка переводчика без ключа", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		await word(page, "Tyler").hover();
+		await expect(popup(page)).toHaveAttribute(
+			"data-state",
+			"unknown",
+			DICT_LOAD,
+		);
+		await expect(popup(page).locator(".ru-word")).toHaveText("ru: Tyler");
 	});
 });

@@ -1,11 +1,15 @@
-import { computed, type ReadonlySignal, signal } from "@preact/signals";
+import { computed, effect, type ReadonlySignal, signal } from "@preact/signals";
 import { h, render } from "preact";
-import type { Cue } from "../cues";
+import { type Cue, tokenize } from "../cues";
+import { type DictEntry, dictKey } from "../dictionary";
 import type { Mode } from "../navigation";
+import type { WordLookup } from "../ports";
 import type { TranslationControl } from "../translate-runner";
 import { type Display, translationView } from "../translation";
+import { wordCard } from "../word-card";
 import { followFullscreen } from "./fullscreen";
 import { Overlay } from "./Overlay";
+import type { PopupView } from "./WordPopup";
 
 const STYLE = `
 :host { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
@@ -32,7 +36,26 @@ const STYLE = `
 	max-width: 22em; padding: 0.4em 0.6em; border-radius: 4px; background: rgba(8, 8, 8, 0.92);
 	color: #ddd; font: 400 15px/1.35 system-ui, sans-serif; text-align: left; white-space: normal;
 }
-.src:hover .tip { display: block; }`;
+.src:hover .tip { display: block; }
+/* Слова реплики ловят мышь (F5). Попап — над самим словом, а не над плашкой: до кнопок в нём
+   (этап 17) мышь дотягивается от слова. Цвет свой, чтобы не сливался с плашкой (живая проверка 14a). */
+.w { pointer-events: auto; border-radius: 3px; }
+.w:hover { background: rgba(37, 99, 235, 0.45); }
+.pop {
+	position: absolute; transform: translate(-50%, calc(-100% - 10px));
+	width: max-content; max-width: 16em; padding: 0.35em 0.8em; border-radius: 8px;
+	background: #2563eb; color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+	pointer-events: auto; text-align: center; white-space: normal;
+	font: 500 20px/1.4 system-ui, sans-serif;
+}
+.pop .note { font-style: italic; opacity: 0.8; }
+/* Хвостик к слову. */
+.pop::before {
+	content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+	border: 7px solid transparent; border-top-color: #2563eb;
+}
+/* Мостик до слова: мышь проходит щель между словом и попапом, не уходя с него. */
+.pop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; }`;
 
 export interface OverlayOptions {
 	/** CSS, прячущий родные субтитры сайта, пока расширение включено. */
@@ -43,7 +66,15 @@ export interface OverlayOptions {
 		mode: ReadonlySignal<Mode>;
 		display: ReadonlySignal<Display>;
 	};
+	/** Попап слова (F5, слой 1): словарь фона и перевод слова без статьи. */
+	words?: {
+		lookup: WordLookup;
+		fallback?: (word: string) => Promise<string | null>;
+	};
 }
+
+// Попап закрывается не сразу: мышь успевает дойти со слова до попапа.
+const CLOSE_MS = 150;
 
 export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	let container = initial;
@@ -75,7 +106,8 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
-	render(h(Overlay, { shown, translation }), mountPoint);
+	const popup = options.words && createPopup(shown, options.words);
+	render(h(Overlay, { shown, translation, popup }), mountPoint);
 
 	const hideNative = document.createElement("style");
 	hideNative.textContent = options.nativeCss;
@@ -106,5 +138,125 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			if (visible) hideNative.remove();
 			else if (!hideNative.isConnected) document.head.append(hideNative);
 		},
+	};
+}
+
+/**
+ * Попап слова. Статьи всех слов реплики запрашиваются у фона, как только она показана: к
+ * наведению они уже в памяти, и попап рисуется сразу (≤ 100 мс, этап 14). Не успели —
+ * попап ждёт тот же ответ.
+ */
+function createPopup(
+	shown: ReadonlySignal<Cue | null>,
+	words: NonNullable<OverlayOptions["words"]>,
+) {
+	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
+	const articles = signal<Record<string, DictEntry[]> | null>(null);
+	// Строки переводчика для слов без статьи — на всю вкладку: имена повторяются.
+	const fallbacks = signal(new Map<string, string | null>());
+	let cueId: string | null = null;
+	let closing: ReturnType<typeof setTimeout> | undefined;
+
+	effect(() => {
+		const cue = shown.value;
+		if (cue?.id === cueId) return;
+		cueId = cue?.id ?? null;
+		hovered.value = null;
+		articles.value = null;
+		if (!cue) return;
+		const id = cue.id;
+		words.lookup
+			.lookupWords(tokenize(cue.text).map((token) => token.text))
+			.then(
+				(found) => {
+					if (cueId === id) articles.value = found;
+				},
+				(error: unknown) => {
+					console.warn("[Words EX] словарь не ответил", error);
+					if (cueId === id) articles.value = {};
+				},
+			);
+	});
+
+	const view = computed((): PopupView | null => {
+		const hover = hovered.value;
+		const cue = shown.value;
+		if (!hover || !cue) return null;
+		const token = tokenize(cue.text)[hover.i];
+		if (!token) return null;
+		const found = articles.value;
+		if (!found)
+			return {
+				left: hover.left,
+				top: hover.top,
+				card: { kind: "loading", word: token.text },
+			};
+		const card = wordCard(token.text, found[token.text] ?? []);
+		return {
+			left: hover.left,
+			top: hover.top,
+			card,
+			...(card.kind === "unknown" && {
+				fallback: fallbacks.value.get(dictKey(token.text)),
+			}),
+		};
+	});
+
+	// Слова нет в словаре — один запрос переводчику на слово за вкладку.
+	const asked = new Set<string>();
+	effect(() => {
+		const card = view.value?.card;
+		if (card?.kind !== "unknown" || !words.fallback) return;
+		const key = dictKey(card.word);
+		if (asked.has(key)) return;
+		asked.add(key);
+		const set = (line: string | null) => {
+			fallbacks.value = new Map(fallbacks.peek()).set(key, line);
+		};
+		words.fallback(card.word).then(set, () => set(null));
+	});
+
+	// Задержка попапа: от наведения до кадра с карточкой (критерий ≤ 100 мс).
+	let since = 0;
+	if (import.meta.env.DEV)
+		effect(() => {
+			const current = view.value;
+			if (!since || !current || current.card.kind === "loading") return;
+			const start = since;
+			since = 0;
+			requestAnimationFrame(() =>
+				console.info(
+					`[Words EX] попап +${Math.round(performance.now() - start)} мс`,
+				),
+			);
+		});
+
+	const keep = () => clearTimeout(closing);
+	const leave = () => {
+		clearTimeout(closing);
+		closing = setTimeout(() => {
+			hovered.value = null;
+		}, CLOSE_MS);
+	};
+	return {
+		view,
+		hover: {
+			enter(i: number, el: HTMLElement) {
+				keep();
+				if (hovered.peek()?.i === i) return;
+				since = performance.now();
+				// Координаты — от плашки (`.cue`): попап лежит в ней. Рамки, а не `offsetTop`: у строчного
+				// span он считается от строки, а не от верха слова.
+				const word = el.getBoundingClientRect();
+				const box = el.closest(".cue")?.getBoundingClientRect();
+				hovered.value = {
+					i,
+					left: word.left + word.width / 2 - (box?.left ?? 0),
+					top: word.top - (box?.top ?? 0),
+				};
+			},
+			leave,
+		},
+		on: { keep, leave },
 	};
 }

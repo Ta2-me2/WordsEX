@@ -1,5 +1,6 @@
 import { browser } from "#imports";
-import type { TranslationStore, VideoStore } from "../core/ports";
+import type { DictEntry } from "../core/dictionary";
+import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type {
 	BatchMark,
 	CueTranslation,
@@ -32,7 +33,8 @@ export type DbRequest =
 			head: TranslationHead;
 			prep: Prep;
 	  }
-	| { channel: "words-ex:db"; op: "usageOf"; videoKey: string };
+	| { channel: "words-ex:db"; op: "usageOf"; videoKey: string }
+	| { channel: "words-ex:db"; op: "lookupWords"; words: string[] };
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -58,8 +60,14 @@ export interface LibraryReader {
 /** В контент-скрипте и панели: хранилище через сообщения фону. */
 export function createDbClient(): VideoStore &
 	TranslationStore &
-	LibraryReader {
+	LibraryReader &
+	WordLookup {
 	return {
+		lookupWords: async (words) =>
+			(await call({ channel: CHANNEL, op: "lookupWords", words })) as Record<
+				string,
+				DictEntry[]
+			>,
 		getVideo: async (key) =>
 			(await call({
 				channel: CHANNEL,

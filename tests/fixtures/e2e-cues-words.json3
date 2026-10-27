@@ -1,0 +1,10 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{ "tStartMs": 1000, "dDurationMs": 2000, "segs": [{ "utf8": "Tyler ran away." }] },
+		{ "tStartMs": 4000, "dDurationMs": 2000, "segs": [{ "utf8": "- Second line.\n- Is a test." }] },
+		{ "tStartMs": 7000, "dDurationMs": 2000, "segs": [{ "utf8": "Third line." }] },
+		{ "tStartMs": 10000, "dDurationMs": 2000, "segs": [{ "utf8": "Fourth line." }] },
+		{ "tStartMs": 13000, "dDurationMs": 2000, "segs": [{ "utf8": "Fifth line." }] }
+	]
+}

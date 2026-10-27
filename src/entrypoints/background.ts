@@ -132,9 +132,11 @@ export default defineBackground(() => {
 		.setPanelBehavior({ openPanelOnActionClick: true })
 		.catch(console.error);
 	db = openDb();
-	serveDb(db);
-	loadDictionary(db).catch((error: unknown) =>
-		console.warn("[Words EX] словарь не загрузился", error),
+	serveDb(
+		db,
+		loadDictionary(db).catch((error: unknown) =>
+			console.warn("[Words EX] словарь не загрузился", error),
+		),
 	);
 	serveTabStatus();
 	browser.runtime.onConnect.addListener((port) => {
