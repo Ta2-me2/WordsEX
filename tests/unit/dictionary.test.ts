@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	bundleReader,
 	candidates,
+	contraction,
 	type DictBundle,
 	type DictMeta,
 	lookup,
@@ -31,6 +32,21 @@ describe("варианты написания", () => {
 		expect(candidates("John's")).toEqual(["john's", "john"]);
 		expect(candidates("boys'")).toEqual(["boys'", "boys"]);
 	});
+
+	it("разговорное → словарное", () => {
+		expect(candidates("Gonna")).toEqual(["gonna", "going"]);
+		expect(candidates("'em")).toEqual(["'em", "them"]);
+	});
+
+	it("стяжения по частям", () => {
+		expect(contraction("you're")).toEqual(["you", "be"]);
+		expect(contraction("didn't")).toEqual(["did", "not"]);
+		expect(contraction("can't")).toEqual(["can", "not"]);
+		expect(contraction("won't")).toEqual(["will", "not"]);
+		expect(contraction("i'd")).toEqual(["i", "would"]);
+		expect(contraction("run")).toBeNull();
+		expect(contraction("'re")).toBeNull();
+	});
 });
 
 describe("поиск в памяти", () => {
@@ -50,6 +66,13 @@ describe("поиск в памяти", () => {
 		expect(await lookup(reader, "qwzx")).toEqual([]);
 		expect(await lookup(reader, "constructor")).toEqual([]);
 		expect(await lookup(reader, "__proto__")).toEqual([]);
+	});
+
+	it("стяжение: найденные части по порядку, без ненайденных", async () => {
+		// В фикстуре нет `be` и `would`: остаётся только I.
+		expect(lemmas(await lookup(reader, "I’m"))).toEqual(["i"]);
+		expect(lemmas(await lookup(reader, "I'd"))).toEqual(["i"]);
+		expect(await lookup(reader, "qwzx'll")).toEqual([]);
 	});
 
 	it("runnin' → running → run", async () => {
@@ -130,6 +153,15 @@ describe("собранный словарь", () => {
 		expect(lemmas(await lookup(reader, "ran"))).toContain("run");
 		expect(lemmas(await lookup(reader, "gave"))).toContain("give");
 		expect(await lookup(reader, "qwzx")).toEqual([]);
+	});
+
+	it("стяжения и разговорное: частые промахи тестового набора (13b)", async () => {
+		expect(lemmas(await lookup(reader, "you're"))).toEqual(["you", "be"]);
+		expect(lemmas(await lookup(reader, "I'm"))).toEqual(["i", "be"]);
+		expect(lemmas(await lookup(reader, "didn't"))).toEqual(["do", "not"]);
+		expect(lemmas(await lookup(reader, "can't"))).toEqual(["can", "not"]);
+		expect(lemmas(await lookup(reader, "gonna"))).toContain("go");
+		expect(lemmas(await lookup(reader, "okay"))).toEqual(["ok"]);
 	});
 
 	it("у run есть IPA и русское значение", async () => {

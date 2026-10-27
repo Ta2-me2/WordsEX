@@ -8,6 +8,8 @@ import { MANIFEST_KEY } from "./tools/extension-id";
 const devProfile = resolve(".chrome-profile");
 mkdirSync(devProfile, { recursive: true });
 
+const DEV_PAGES = ["compare", "dictionary-coverage"];
+
 export default defineConfig({
 	srcDir: "src",
 	// Всё импортируем явно из `#imports`: так видно, откуда что берётся.
@@ -22,11 +24,12 @@ export default defineConfig({
 		permissions: ["sidePanel", "storage", "unlimitedStorage"],
 	},
 	hooks: {
-		// Dev-страница слепого сравнения (этап 12): только в `npm run dev` и сборке E2E.
+		// Dev-страницы слепого сравнения (этап 12) и покрытия словаря (13b): только в `npm run dev`
+		// и сборке E2E.
 		"entrypoints:resolved": (wxt, entrypoints) => {
 			if (wxt.config.mode === "development" || process.env.WXT_E2E) return;
 			for (const entry of entrypoints)
-				if (entry.name === "compare") entry.skipped = true;
+				if (DEV_PAGES.includes(entry.name)) entry.skipped = true;
 		},
 	},
 	webExt: {

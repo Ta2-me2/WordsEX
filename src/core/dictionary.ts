@@ -41,31 +41,92 @@ export interface DictReader {
 export const dictKey = (word: string) =>
 	word.toLowerCase().replace(/’/g, "'").trim();
 
-/** Варианты написания токена по порядку: сам токен, затем без `'s` и с `-ing` вместо `-in'`. */
+// Разговорные написания без русских переводов в Викисловаре → слово, у которого они есть
+// (этап 13b: частые промахи на тестовом наборе).
+const SPOKEN = new Map([
+	["gonna", "going"],
+	["wanna", "want"],
+	["gotta", "got"],
+	["outta", "out"],
+	["'cause", "because"],
+	["'em", "them"],
+	["okay", "ok"],
+	["mom", "mum"],
+	["mr", "mister"],
+	["im", "i'm"],
+]);
+
+/** Варианты написания токена по порядку: сам токен, словарное вместо разговорного, без `'s`, `-ing` вместо `-in'`. */
 export function candidates(token: string): string[] {
 	const word = dictKey(token);
 	const out = [word];
+	const spoken = SPOKEN.get(word);
+	if (spoken) out.push(spoken);
 	if (word.endsWith("in'")) out.push(`${word.slice(0, -1)}g`);
 	if (word.endsWith("'s")) out.push(word.slice(0, -2));
 	else if (word.endsWith("s'")) out.push(word.slice(0, -1));
 	return out;
 }
 
+const NOT_HEAD = new Map([
+	["can't", "can"],
+	["won't", "will"],
+	["ain't", "be"],
+	["shan't", "shall"],
+]);
+const CLITICS = [
+	["n't", "not"],
+	["'re", "be"],
+	["'m", "be"],
+	["'ve", "have"],
+	["'ll", "will"],
+	["'d", "would"],
+] as const;
+
+/** Стяжение по частям: `you're` → you, be; `can't` → can, not. Не стяжение — `null`. */
+export function contraction(word: string): [string, string] | null {
+	const head = NOT_HEAD.get(word);
+	if (head) return [head, "not"];
+	for (const [end, aux] of CLITICS)
+		if (word.endsWith(end) && word.length > end.length)
+			return [word.slice(0, -end.length), aux];
+	return null;
+}
+
+async function entriesOf(
+	reader: DictReader,
+	word: string,
+): Promise<DictEntry[]> {
+	const lemmas = [...new Set([word, ...(await reader.lemmasOfForm(word))])];
+	return (await reader.entries(lemmas)).filter((entry): entry is DictEntry =>
+		Boolean(entry),
+	);
+}
+
 /**
  * Статьи для токена: сначала слово как лемма, затем леммы его форм (`left` → left, leave).
- * Первый вариант написания, у которого что-то нашлось, побеждает. Неизвестное слово — `[]`.
+ * Первый вариант написания, у которого что-то нашлось, побеждает. Не нашлось — стяжение по
+ * частям (`didn't` → do, not). Неизвестное слово — `[]`.
  */
 export async function lookup(
 	reader: DictReader,
 	token: string,
 ): Promise<DictEntry[]> {
-	for (const word of candidates(token)) {
-		if (!word) continue;
-		const lemmas = [...new Set([word, ...(await reader.lemmasOfForm(word))])];
-		const found = (await reader.entries(lemmas)).filter(
-			(entry): entry is DictEntry => Boolean(entry),
-		);
+	const words = candidates(token).filter(Boolean);
+	for (const word of words) {
+		const found = await entriesOf(reader, word);
 		if (found.length) return found;
+	}
+	for (const word of words) {
+		const parts = contraction(word);
+		if (!parts) continue;
+		const found = (
+			await Promise.all(parts.map((part) => entriesOf(reader, part)))
+		).flat();
+		if (found.length)
+			return found.filter(
+				(entry, i) => found.findIndex((e) => e.lemma === entry.lemma) === i,
+			);
 	}
 	return [];
 }

@@ -1367,11 +1367,12 @@ test("сравнение: слепая оценка по кэшам Claude и Ge
 		);
 		await page.getByTestId("compare-start").click();
 
-		// Имени провайдера нет в DOM до раскрытия. Переводы подделок подписаны «claude:» и
-		// «gemini:» — их текст из проверки убираем, атрибуты остаются.
+		// Имени провайдера нет в DOM страницы до раскрытия. Переводы подделок подписаны «claude:» и
+		// «gemini:» — их текст из проверки убираем, атрибуты остаются. `<head>` не смотрим: там имена
+		// файлов сборки (`gemini-….js`), их Vite выбирает сам.
 		const blind = () =>
 			page.evaluate(() => {
-				const doc = document.documentElement.cloneNode(true) as HTMLElement;
+				const doc = document.body.cloneNode(true) as HTMLElement;
 				for (const el of doc.querySelectorAll(
 					"[data-testid=compare-left], [data-testid=compare-right]",
 				))
@@ -1424,6 +1425,30 @@ test("сравнение: слепая оценка по кэшам Claude и Ge
 		// Раскрытие переживает перезагрузку.
 		await page.reload();
 		await expect(page.getByTestId("compare-report")).toBeVisible();
+	});
+});
+
+// Этап 13b: dev-страница покрытия словаря по кэшированным дорожкам.
+test("покрытие словаря: дорожка двойника из кэша, слова найдены в словаре фона", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openFakeYoutube(context);
+		await expect
+			.poll(() => readDb(context, "meta", "dictionary"), { timeout: 30_000 })
+			.toBeTruthy();
+		await expect
+			.poll(() => readDb(context, "tracks", "youtube:e2e:en.human"))
+			.toBeTruthy();
+
+		const page = await context.newPage();
+		await page.goto(`chrome-extension://${id}/dictionary-coverage.html`);
+		// «First line.» … «Fifth line.»: 10 слов, 6 разных, все в словаре.
+		await expect(page.getByTestId("coverage-track")).toHaveCount(1);
+		await expect(page.getByTestId("coverage-track")).toContainText(
+			"слов 10, найдено 100.0%; разных 6, найдено 100.0%",
+		);
+		await expect(page.getByTestId("coverage-summary")).toHaveValue(
+			/\| \*\*Итого\*\* \| 10 \| 100\.0% \| 6 \| 100\.0% \|/,
+		);
 	});
 });
 
