@@ -71,7 +71,7 @@ export type LlmAsk = (
 
 // Слой 2 попапа отвечает коротко: потолок с запасом на мышление, а не под пачку.
 const LOOKUP_MAX_TOKENS = 1024;
-const EXPLAIN_MAX_TOKENS = 2048;
+const EXPLAIN_MAX_TOKENS = 1024;
 
 export function createLlmTranslator(
 	info: TranslatorInfo,

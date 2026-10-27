@@ -233,13 +233,16 @@ describe("объяснение", () => {
 });
 
 describe("ключи кэша", () => {
-	it("стабильны, слово не важно, лемма и реплика — важны", async () => {
+	it("стабильны; значение — по лемме и реплике, объяснение — ещё по слову клика", async () => {
 		expect(await lookupKey("run", ran)).toBe(
 			await lookupKey("run", { ...ran, id: "9" }),
 		);
 		expect(await lookupKey("run", ran)).not.toBe(await lookupKey("show", ran));
 		expect(await lookupKey("run", ran)).toMatch(/^[0-9a-f]{64}$/);
-		expect(await explainKey(req("ran"))).toBe(await explainKey(req("show")));
+		expect(await explainKey(req("ran"))).toBe(await explainKey(req("Ran")));
+		expect(await explainKey(req("ran"))).not.toBe(
+			await explainKey(req("show")),
+		);
 		expect(await explainKey(req("ran"))).not.toBe(
 			await explainKey({ ...req("ran"), before: [] }),
 		);

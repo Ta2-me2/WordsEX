@@ -210,6 +210,8 @@ export interface FakeCloudOptions {
 	misalign?: boolean;
 	/** id фраз каждой пачки, дошедшей до API. */
 	onBatch?: (ids: string[]) => void;
+	/** Слой 2 попапа (этап 15): задержка ответа на значение в сцене и объяснение, мс. */
+	sceneDelayMs?: number;
 }
 
 /** Протокол облачного API: что достать из запроса и как ответить. */
@@ -223,6 +225,8 @@ interface Wire {
 	reply(text: string, refusal: boolean): unknown;
 	/** Тело ошибки HTTP; у 429 — пауза 0. */
 	error(status: number): { headers: Record<string, string>; body: unknown };
+	/** Ответ потоком (объяснение, этап 15): события SSE по кускам текста. */
+	stream(pieces: string[]): string;
 	/** Как живой Claude: иногда id с «#» из разметки. */
 	hashIds?: boolean;
 }
@@ -251,6 +255,51 @@ const CLAUDE_WIRE: Wire = {
 		stop_sequence: null,
 		usage: { input_tokens: 100, output_tokens: 50 },
 	}),
+	stream: (pieces) =>
+		sse([
+			[
+				"message_start",
+				{
+					type: "message_start",
+					message: {
+						id: "msg_e2e",
+						type: "message",
+						role: "assistant",
+						model: "claude-haiku-5-5",
+						content: [],
+						stop_reason: null,
+						stop_sequence: null,
+						usage: { input_tokens: 100, output_tokens: 1 },
+					},
+				},
+			],
+			[
+				"content_block_start",
+				{
+					type: "content_block_start",
+					index: 0,
+					content_block: { type: "text", text: "" },
+				},
+			],
+			...pieces.map((text): [string, unknown] => [
+				"content_block_delta",
+				{
+					type: "content_block_delta",
+					index: 0,
+					delta: { type: "text_delta", text },
+				},
+			]),
+			["content_block_stop", { type: "content_block_stop", index: 0 }],
+			[
+				"message_delta",
+				{
+					type: "message_delta",
+					delta: { stop_reason: "end_turn", stop_sequence: null },
+					usage: { output_tokens: 50 },
+				},
+			],
+			["message_stop", { type: "message_stop" }],
+		]),
 	error: (status): { headers: Record<string, string>; body: unknown } =>
 		status === 429
 			? {
@@ -274,6 +323,14 @@ const CLAUDE_WIRE: Wire = {
 					},
 				},
 };
+
+const sse = (events: [string | null, unknown][]) =>
+	events
+		.map(
+			([event, data]) =>
+				`${event ? `event: ${event}\n` : ""}data: ${JSON.stringify(data)}\n\n`,
+		)
+		.join("");
 
 const GEMINI_WIRE: Wire = {
 	url: "https://generativelanguage.googleapis.com/**",
@@ -301,6 +358,27 @@ const GEMINI_WIRE: Wire = {
 			thoughtsTokenCount: 10,
 		},
 	}),
+	stream: (pieces) =>
+		sse(
+			pieces.map((text, i) => [
+				null,
+				{
+					candidates: [
+						{
+							content: { role: "model", parts: [{ text }] },
+							...(i === pieces.length - 1 && { finishReason: "STOP" }),
+						},
+					],
+					...(i === pieces.length - 1 && {
+						usageMetadata: {
+							promptTokenCount: 100,
+							candidatesTokenCount: 40,
+							thoughtsTokenCount: 10,
+						},
+					}),
+				},
+			]),
+		),
 	error: (status) => ({
 		headers: {},
 		body: {
@@ -333,7 +411,7 @@ async function fakeCloudApi(
 ) {
 	let limited = 0;
 	let answered = 0;
-	const seen = { prepare: 0, batch: 0 };
+	const seen = { prepare: 0, batch: 0, lookup: 0, explain: 0 };
 	const fail = (status: number) => {
 		const { headers, body } = wire.error(status);
 		return {
@@ -348,11 +426,43 @@ async function fakeCloudApi(
 		contentType: "application/json",
 		body: JSON.stringify(wire.reply(text, refusal)),
 	});
-	await context.route(wire.url, (route) => {
+	await context.route(wire.url, async (route) => {
 		const request = route.request();
 		if (request.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: CORS });
 		const { system, text: all } = wire.read(request.postDataJSON());
+		// Слой 2 попапа (этап 15): значение — `в сцене: <слово>`, объяснение — `(<слово клика>)`
+		// и реплика, потоком в три куска.
+		const lookup = system.includes('Return "meaning"');
+		// Объяснение — реплика под «Line:» без слова; у пачек — «Translate:».
+		if (lookup || all.includes("Line:\n")) {
+			seen[lookup ? "lookup" : "explain"]++;
+			if (options.sceneDelayMs)
+				await new Promise((r) => setTimeout(r, options.sceneDelayMs));
+			if (options.status)
+				return route.fulfill(fail(options.status)).catch(() => {});
+			const line = all.split("Line:\n")[1]?.split("\n\n")[0] ?? "";
+			const answer = lookup
+				? route.fulfill(
+						ok(
+							JSON.stringify({
+								meaning: `в сцене: ${all.split("Word: ")[1] ?? ""}`,
+							}),
+						),
+					)
+				: route.fulfill({
+						headers: CORS,
+						contentType: "text/event-stream",
+						// Реплика — жирным, как модель выделяет английское: попап рисует <b>.
+						body: wire.stream([
+							`Объяснение (${all.split("Clicked word: ")[1] ?? ""}): **`,
+							line.slice(0, 4),
+							`${line.slice(4)}**`,
+						]),
+					});
+			// Попап отменил запрос, пока подделка ждала: отвечать некому.
+			return answer.catch(() => {});
+		}
 		const prepare = system.startsWith("You prepare");
 		seen[prepare ? "prepare" : "batch"]++;
 		// Фразы для перевода — после «Translate:», до контекста после.

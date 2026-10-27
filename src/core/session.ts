@@ -46,6 +46,14 @@ export interface OverlayControl {
 	setNative(visible: boolean): void;
 	/** Мышь пришла на субтитры (`true`) или ушла с них вместе с попапом. */
 	onHover?(cb: (inside: boolean) => void): void;
+	/** Фразы дорожки и чья она: соседи и `usage` для слоя 2 попапа (этап 15). */
+	setContext?(context: SceneContext | null): void;
+}
+
+/** Дорожка на вкладке для слоя 2 попапа: фразы после очистки и перенарезки. */
+export interface SceneContext {
+	cues: readonly Cue[];
+	videoKey?: string;
 }
 
 /**
@@ -110,8 +118,15 @@ export function startSession(deps: {
 		return apply(step.effects);
 	};
 
+	let videoKey: string | undefined;
+	const setCues = (next: Cue[]) => {
+		cues = next;
+		overlay.setContext?.(next.length ? { cues: next, videoKey } : null);
+	};
+
 	source.onReset(() => {
-		cues = [];
+		videoKey = undefined;
+		setCues([]);
 		asr = null;
 		subtitles.value = { kind: "waiting" };
 		translation?.setTrack(null);
@@ -119,7 +134,8 @@ export function startSession(deps: {
 	});
 	source.onTrack((track, videoId) => {
 		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
-		cues = track ? cleanCues(track.cues) : [];
+		videoKey = track?.videoKey;
+		setCues(track ? cleanCues(track.cues) : []);
 		asr = track?.words ? { heuristic: cues, words: track.words } : null;
 		subtitles.value =
 			track && cues.length
@@ -160,7 +176,7 @@ export function startSession(deps: {
 		)
 			return;
 		const old = cues;
-		cues = next;
+		setCues(next);
 		const current = subtitles.peek();
 		if (current.kind === "track")
 			subtitles.value = { ...current, cues: cues.length };

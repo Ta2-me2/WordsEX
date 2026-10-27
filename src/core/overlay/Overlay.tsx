@@ -7,7 +7,24 @@ import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 /** Наведение на слова реплики (F5): по нему открывается попап. */
 export interface WordHover {
 	enter(i: number, el: HTMLElement): void;
+	/** Клик по слову: объяснение реплики (F13). */
+	click?(i: number, el: HTMLElement): void;
 	leave(): void;
+}
+
+// Клик по субтитрам — объяснение реплики, а не пауза сайта: до плеера он не доходит. Без
+// `preventDefault`: выделение мышью нужно этапу 16.
+const SWALLOWED = [
+	"pointerdown",
+	"pointerup",
+	"mousedown",
+	"mouseup",
+	"click",
+	"dblclick",
+] as const;
+const stop = (event: Event) => event.stopPropagation();
+function swallow(el: HTMLElement | null) {
+	for (const type of SWALLOWED) el?.addEventListener(type, stop);
 }
 
 // Слово реплики. Ещё не сказанное (автосубтитры, этап 11c) приглушено: на смене подсветки
@@ -31,6 +48,7 @@ function Word({
 			data-i={token.i}
 			data-ahead={ahead.value || undefined}
 			onPointerEnter={(e) => hover?.enter(token.i, e.currentTarget)}
+			onPointerUp={(e) => hover?.click?.(token.i, e.currentTarget)}
 			onPointerLeave={() => hover?.leave()}
 		>
 			{token.text}
@@ -128,6 +146,7 @@ export function Overlay({
 			data-testid="cue"
 			onPointerMove={(e) => zone?.move(e)}
 			onPointerLeave={() => zone?.leave()}
+			ref={swallow}
 		>
 			{popup && <WordPopup view={popup.view} on={popup.on} />}
 			<div class="lines">

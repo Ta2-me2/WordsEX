@@ -1,7 +1,14 @@
 import type { ReadonlySignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { WordCard } from "../word-card";
+import { parseInline } from "./markdown";
 import { isolate } from "./power";
+
+/** Объяснение реплики (F13): текст растёт потоком, пока `streaming`. */
+export interface ExplainView {
+	state: "streaming" | "ready" | "needs-key" | "error";
+	text: string;
+}
 
 /** Что показывает попап: карточка слова под мышью и где оно в плашке. */
 export interface PopupView {
@@ -12,6 +19,8 @@ export interface PopupView {
 	card: WordCard | { kind: "loading"; word: string };
 	/** Перевод слова без статьи: `undefined` — ещё переводится, `null` — нечем. */
 	fallback?: string | null;
+	/** Объяснение реплики: нет — по слову не кликали. */
+	explain?: ExplainView;
 }
 
 export interface PopupHandlers {
@@ -20,6 +29,9 @@ export interface PopupHandlers {
 	/** Мышь ушла с попапа. */
 	leave(): void;
 }
+
+const NEEDS_KEY = "нужен ключ";
+const FAILED = "не получилось";
 
 // Только перевод, по слову в строке (живая проверка 14a): само слово и так видно под попапом.
 function lines(view: PopupView): string[] {
@@ -31,7 +43,31 @@ function lines(view: PopupView): string[] {
 	return [view.fallback ?? "нет в словаре"];
 }
 
-/** Попап слова (F5, слой 1): над плашкой, по середине слова. Клики до плеера не доходят. */
+function explainText({ state, text }: ExplainView): string {
+	if (state === "needs-key") return NEEDS_KEY;
+	if (state === "error") return text ? `${text} (${FAILED})` : FAILED;
+	return text || "…";
+}
+
+// Объяснение с выделениями модели: `**power**` — жирным, а не звёздочками.
+function Rich({ text }: { text: string }) {
+	return (
+		<>
+			{parseInline(text).map((part, i) => {
+				const key = `${i}:${part.kind}`;
+				if (part.kind === "bold") return <b key={key}>{part.text}</b>;
+				if (part.kind === "italic") return <i key={key}>{part.text}</i>;
+				if (part.kind === "code") return <code key={key}>{part.text}</code>;
+				return part.text;
+			})}
+		</>
+	);
+}
+
+/**
+ * Попап слова (F5): над словом, словарные переводы; после клика по слову под ними — объяснение
+ * реплики (F13). Клики до плеера не доходят.
+ */
 export function WordPopup({
 	view,
 	on,
@@ -46,6 +82,7 @@ export function WordPopup({
 		if (ref.current) isolate(ref.current);
 	}, [shown]);
 	if (!current) return null;
+	const { explain } = current;
 	return (
 		<div
 			ref={ref}
@@ -53,6 +90,7 @@ export function WordPopup({
 			data-testid="word-popup"
 			data-state={current.card.kind}
 			data-word={current.card.word}
+			data-wide={explain ? "" : undefined}
 			style={{ left: `${current.left}px`, top: `${current.top}px` }}
 			onPointerEnter={on.keep}
 			onPointerLeave={on.leave}
@@ -65,6 +103,15 @@ export function WordPopup({
 					{line}
 				</div>
 			))}
+			{explain && (
+				<div
+					class="explanation"
+					data-testid="explanation"
+					data-state={explain.state}
+				>
+					<Rich text={explainText(explain)} />
+				</div>
+			)}
 		</div>
 	);
 }

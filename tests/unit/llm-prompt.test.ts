@@ -139,6 +139,17 @@ describe("lookupText и explainText", () => {
 		);
 	});
 
+	it("объяснение по клику: слово — последним блоком", () => {
+		expect(explainText({ ...around("4", 1), term: "Line" })).toBe(
+			[
+				"Context before:\nLine 3",
+				"Line:\nLine 4",
+				"Context after:\nLine 5",
+				"Clicked word: Line",
+			].join("\n\n"),
+		);
+	});
+
 	it("на краю дорожки соседей меньше, пустой раздел не пишется", () => {
 		expect(explainText(around("0", 3))).toBe(
 			["Line:\nLine 0", "Context after:\nLine 1\nLine 2\nLine 3"].join("\n\n"),

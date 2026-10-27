@@ -9,7 +9,7 @@ import {
 	powerStore,
 } from "../adapters/settings";
 import { sendTabStatus } from "../adapters/tab-status";
-import { loadTranslatorChoice } from "../adapters/translators/choice";
+import { cloudOf, loadTranslatorChoice } from "../adapters/translators/choice";
 import {
 	batchSizeOverride,
 	createTranslatorPack,
@@ -24,6 +24,7 @@ import { watchEpisode } from "../core/episode-status";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
+import { createScene } from "../core/scene";
 import { startSession } from "../core/session";
 import { createTranslation } from "../core/translate-runner";
 import { translateWord } from "../core/word-card";
@@ -63,10 +64,11 @@ export default defineContentScript({
 		const db = createDbClient();
 		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
 		const pack = createTranslatorPack();
+		const choice = loadTranslatorChoice();
 		const translation = createTranslation({
 			pack,
 			store: db,
-			choice: loadTranslatorChoice(),
+			choice,
 			position: () => player.currentMs(),
 			retry: { online: () => navigator.onLine },
 			batchSize: batchSizeOverride(),
@@ -83,9 +85,11 @@ export default defineContentScript({
 			words: {
 				lookup: db,
 				fallback: translateWord(pack),
+				scene: createScene({ translator: () => cloudOf(choice), store: db }),
 			},
 		});
-		createYoutubeChrome(container).placeButton(
+		const chrome = createYoutubeChrome(container);
+		chrome.placeButton(
 			// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
 			mountPowerButton(container, tab, translation, "80px", true).button,
 		);

@@ -7,7 +7,7 @@ import type { SceneRequest } from "./translation";
 // Попадание в кэш — 0 запросов и 0 строк `usage`.
 
 /** Растёт с любой правкой `LOOKUP_SYSTEM`, `EXPLAIN_SYSTEM` и их текста запроса: старый кэш — другим промптом. */
-export const SCENE_PROMPT_VERSION = 1;
+export const SCENE_PROMPT_VERSION = 4;
 
 /** Значение в сцене (SPEC §5, `lookups`). */
 export interface LookupRow {
@@ -20,7 +20,7 @@ export interface LookupRow {
 
 /** Объяснение реплики (SPEC §5, `explanations`). */
 export interface ExplanationRow {
-	/** `hash(cueText + context)` */
+	/** `hash(cueText + context + clicked word)` */
 	key: string;
 	text: string;
 	model: string;
@@ -53,7 +53,7 @@ export const lemmaOf = (word: string, entries: readonly DictEntry[]) =>
 export const lookupKey = (lemma: string, cue: Cue) =>
 	sha256(JSON.stringify([SCENE_PROMPT_VERSION, lemma, cue.text]));
 
-/** Ключ `explanations`: текст реплики и соседей (SPEC §5). */
+/** Ключ `explanations`: текст реплики, соседей и слово клика (SPEC §5) — у каждого слова своё объяснение. */
 export const explainKey = (req: SceneRequest) =>
 	sha256(
 		JSON.stringify([
@@ -61,6 +61,7 @@ export const explainKey = (req: SceneRequest) =>
 			req.before.map((cue) => cue.text),
 			req.cue.text,
 			req.after.map((cue) => cue.text),
+			req.term ? dictKey(req.term) : null,
 		]),
 	);
 
@@ -148,3 +149,6 @@ export function createScene({
 		},
 	};
 }
+
+/** Слой 2 для попапа: `createScene` по настройкам вкладки. */
+export type Scene = ReturnType<typeof createScene>;

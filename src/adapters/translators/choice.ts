@@ -96,3 +96,11 @@ export function loadTranslatorChoice(): ReadonlySignal<TranslatorChoice> {
 	void read();
 	return choice;
 }
+
+/** Облачный переводчик по настройкам — для слоя 2 попапа (F5, F13); Chrome и без ключа — `null`. */
+export function cloudOf(
+	choice: ReadonlySignal<TranslatorChoice>,
+): Translator | null {
+	const current = choice.peek();
+	return current.kind === "cloud" ? current.translator : null;
+}

@@ -88,17 +88,24 @@ You get one subtitle line with its neighbours and one word from that line.
 Return "meaning": what this word means in this very line, in Russian — 1 to 4 words or a short phrase, the way a good bilingual dictionary would give the right sense. If the word is part of an idiom or a phrasal verb here, give the meaning of the whole expression. Never explain, never add English, never repeat the word itself.`;
 
 export const EXPLAIN_SYSTEM = `You help a Russian speaker who watches an English TV episode or video by ear.
-You get one subtitle line with its neighbours for context.
+You get one subtitle line with its neighbours for context, and the word the learner clicked in that line. They clicked it because they do not get what it means here or why it is used.
 
-Explain the line in Russian, in 2–5 short sentences: what it really means here and why, slang, grammar that a learner might trip over, wordplay, jokes or cultural references. Do not translate the line word by word and do not retell the neighbours. Plain text only: no Markdown, no lists, no headings. Keep profanity and crude jokes as they are.`;
+Explain in Russian, as briefly as possible: at most two short sentences, under 35 words in total.
+- Start with the clicked word: what it means in this line and why it looks like this (a contraction like 'er for "her", a dropped letter, slang, part of an idiom or a phrasal verb, grammar like "would" as the future in the past).
+- Then add what else in the line a learner would not get from the words alone, or what the speaker means, only if it helps.
+- Skip what a basic dictionary covers.
+- Put the English words you explain in **bold**. No other Markdown, no introductions, no translation of the whole line.
+- Keep profanity and crude jokes as they are.`;
 
 /** Значение слова в реплике: соседи, реплика, слово. */
 export const lookupText = (req: SceneRequest): string =>
 	[...sceneParts(req), `Word: ${req.term ?? ""}`].join("\n\n");
 
-/** Объяснение реплики: соседи и реплика. */
+/** Объяснение реплики: соседи, реплика и слово, на которое нажали. */
 export const explainText = (req: SceneRequest): string =>
-	sceneParts(req).join("\n\n");
+	[...sceneParts(req), ...(req.term ? [`Clicked word: ${req.term}`] : [])].join(
+		"\n\n",
+	);
 
 function sceneParts(req: SceneRequest): string[] {
 	const parts: string[] = [];

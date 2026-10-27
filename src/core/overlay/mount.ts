@@ -11,12 +11,20 @@ import { type DictEntry, dictKey } from "../dictionary";
 import { spokenCount } from "../highlight";
 import type { Mode } from "../navigation";
 import type { WordLookup } from "../ports";
+import type { Scene } from "../scene";
+import type { SceneContext } from "../session";
 import type { TranslationControl } from "../translate-runner";
-import { type Display, translationView } from "../translation";
+import {
+	type Display,
+	EXPLAIN_CONTEXT,
+	neighborsOf,
+	type SceneRequest,
+	translationView,
+} from "../translation";
 import { wordCard } from "../word-card";
 import { followFullscreen } from "./fullscreen";
 import { Overlay } from "./Overlay";
-import type { PopupView } from "./WordPopup";
+import type { ExplainView, PopupView } from "./WordPopup";
 
 const STYLE = `
 :host { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
@@ -59,6 +67,12 @@ const STYLE = `
 	font: 500 20px/1.4 system-ui, sans-serif;
 }
 .pop .note { font-style: italic; opacity: 0.8; }
+/* Объяснение реплики (этап 15): по клику по слову попап шире, текст слева. */
+.pop[data-wide] { max-width: 22em; }
+.pop .explanation {
+	margin-top: 0.35em; padding-top: 0.3em; border-top: 1px solid rgba(255, 255, 255, 0.35);
+	text-align: left; font: 400 16px/1.4 system-ui, sans-serif;
+}
 /* Хвостик к слову. */
 .pop::before {
 	content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
@@ -76,10 +90,12 @@ export interface OverlayOptions {
 		mode: ReadonlySignal<Mode>;
 		display: ReadonlySignal<Display>;
 	};
-	/** Попап слова (F5, слой 1): словарь фона и перевод слова без статьи. */
+	/** Попап слова (F5): словарь фона, перевод слова без статьи и объяснение реплики. */
 	words?: {
 		lookup: WordLookup;
 		fallback?: (word: string) => Promise<string | null>;
+		/** Объяснение реплики по клику по слову (F13); нет — только словарь. */
+		scene?: Scene;
 	};
 }
 
@@ -123,7 +139,9 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
-	const popup = options.words && createPopup(shown, options.words);
+	// Дорожка показанных реплик: из неё — соседи для слоя 2 и чья это серия.
+	const context = signal<SceneContext | null>(null);
+	const popup = options.words && createPopup(shown, context, options.words);
 	const hover = createZone();
 	render(
 		h(Overlay, { shown, spoken, translation, popup, zone: hover.zone }),
@@ -151,6 +169,9 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 		},
 		tick(ms: number) {
 			now.value = ms;
+		},
+		setContext(next: SceneContext | null) {
+			context.value = next;
 		},
 		hide() {
 			reveal.value = false;
@@ -200,15 +221,22 @@ function createZone() {
  * Попап слова. Статьи всех слов реплики запрашиваются у фона, как только она показана: к
  * наведению они уже в памяти, и попап рисуется сразу (≤ 100 мс, этап 14). Не успели —
  * попап ждёт тот же ответ.
+ *
+ * Наведение — только словарь. Клик по слову — объяснение реплики (F13), потоком под переводами.
+ * Его не отменяем, даже если попап закрыли: оплачено — пусть ляжет в кэш.
  */
 function createPopup(
 	shown: ReadonlySignal<Cue | null>,
+	context: ReadonlySignal<SceneContext | null>,
 	words: NonNullable<OverlayOptions["words"]>,
 ) {
 	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
 	const articles = signal<Record<string, DictEntry[]> | null>(null);
 	// Строки переводчика для слов без статьи — на всю вкладку: имена повторяются.
 	const fallbacks = signal(new Map<string, string | null>());
+	// Объяснения по реплике и слову клика; раскрыто — пока попап открыт на том же слове.
+	const explanations = signal(new Map<string, ExplainView>());
+	const expanded = signal(false);
 	let cueId: string | null = null;
 	let closing: ReturnType<typeof setTimeout> | undefined;
 
@@ -218,6 +246,7 @@ function createPopup(
 		cueId = cue?.id ?? null;
 		hovered.value = null;
 		articles.value = null;
+		expanded.value = false;
 		if (!cue) return;
 		const id = cue.id;
 		words.lookup
@@ -240,11 +269,15 @@ function createPopup(
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
 		const found = articles.value;
+		const explain = expanded.value
+			? { explain: explanations.value.get(explainId(cue, token.text)) ?? EMPTY }
+			: {};
 		if (!found)
 			return {
 				left: hover.left,
 				top: hover.top,
 				card: { kind: "loading", word: token.text },
+				...explain,
 			};
 		const card = wordCard(token.text, found[token.text] ?? []);
 		return {
@@ -254,6 +287,7 @@ function createPopup(
 			...(card.kind === "unknown" && {
 				fallback: fallbacks.value.get(dictKey(token.text)),
 			}),
+			...explain,
 		};
 	});
 
@@ -270,6 +304,56 @@ function createPopup(
 		};
 		words.fallback(card.word).then(set, () => set(null));
 	});
+
+	/**
+	 * Объяснение реплики с упором на слово клика: уже есть на вкладке — сразу, иначе запрос
+	 * с соседями ±3.
+	 */
+	const explain = (i: number) => {
+		const scene = words.scene;
+		const cue = shown.peek();
+		const term = cue && tokenize(cue.text)[i]?.text;
+		if (!scene || !cue || !term) return;
+		expanded.value = true;
+		const id = explainId(cue, term);
+		const old = explanations.peek().get(id);
+		if (old && old.state !== "error") return;
+		const set = (next: ExplainView) => {
+			explanations.value = new Map(explanations.peek()).set(id, next);
+		};
+		const ctx = context.peek();
+		const req: SceneRequest = {
+			cue,
+			term,
+			...neighborsOf(ctx?.cues ?? [cue], [cue], EXPLAIN_CONTEXT),
+			...(ctx?.videoKey && { videoKey: ctx.videoKey }),
+		};
+		let text = "";
+		set({ state: "streaming", text });
+		const started = performance.now();
+		scene
+			.explain(req, undefined, (delta) => {
+				text += delta;
+				set({ state: "streaming", text });
+			})
+			.then(
+				(answer) => {
+					set(
+						answer.kind === "text"
+							? { state: "ready", text: answer.text }
+							: { state: "needs-key", text: "" },
+					);
+					if (import.meta.env.DEV && answer.kind === "text")
+						console.info(
+							`[Words EX] объяснение +${Math.round(performance.now() - started)} мс${answer.cached ? " (кэш)" : ""}`,
+						);
+				},
+				(error: unknown) => {
+					console.warn("[Words EX] объяснение не пришло", error);
+					set({ state: "error", text });
+				},
+			);
+	};
 
 	// Задержка попапа: от наведения до кадра с карточкой (критерий ≤ 100 мс).
 	let since = 0;
@@ -291,27 +375,40 @@ function createPopup(
 		clearTimeout(closing);
 		closing = setTimeout(() => {
 			hovered.value = null;
+			expanded.value = false;
 		}, CLOSE_MS);
+	};
+	const enter = (i: number, el: HTMLElement) => {
+		keep();
+		if (hovered.peek()?.i === i) return;
+		expanded.value = false;
+		since = performance.now();
+		// Координаты — от плашки (`.cue`): попап лежит в ней. Рамки, а не `offsetTop`: у строчного
+		// span он считается от строки, а не от верха слова.
+		const word = el.getBoundingClientRect();
+		const box = el.closest(".cue")?.getBoundingClientRect();
+		hovered.value = {
+			i,
+			left: word.left + word.width / 2 - (box?.left ?? 0),
+			top: word.top - (box?.top ?? 0),
+		};
 	};
 	return {
 		view,
 		hover: {
-			enter(i: number, el: HTMLElement) {
-				keep();
-				if (hovered.peek()?.i === i) return;
-				since = performance.now();
-				// Координаты — от плашки (`.cue`): попап лежит в ней. Рамки, а не `offsetTop`: у строчного
-				// span он считается от строки, а не от верха слова.
-				const word = el.getBoundingClientRect();
-				const box = el.closest(".cue")?.getBoundingClientRect();
-				hovered.value = {
-					i,
-					left: word.left + word.width / 2 - (box?.left ?? 0),
-					top: word.top - (box?.top ?? 0),
-				};
+			enter,
+			click(i: number, el: HTMLElement) {
+				enter(i, el);
+				explain(i);
 			},
 			leave,
 		},
 		on: { keep, leave },
 	};
 }
+
+// Одно слово в разных формах регистра — одно объяснение, как и в кэше.
+const explainId = (cue: Cue, word: string) => `${cue.id}|${dictKey(word)}`;
+
+// Объяснение запрошено, кусков ещё нет.
+const EMPTY: ExplainView = { state: "streaming", text: "" };

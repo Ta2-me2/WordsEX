@@ -583,7 +583,7 @@ test("Netflix: Claude переводит серию, ↑ показывает е
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод netflix:1001:en.human: из кэша 0, переведено 5");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		await userSeek(page, 5500);
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("Second line.");
@@ -602,7 +602,7 @@ test("Netflix: Gemini переводит серию, ↑ показывает е
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод netflix:1001:en.human: из кэша 0, переведено 5");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		await userSeek(page, 5500);
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("Second line.");
@@ -680,7 +680,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 			),
 		).toBeGreaterThanOrEqual(190);
 		await page.waitForTimeout(500);
-		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
 
 		await ask.getByTestId("confirm-yes").click();
@@ -688,7 +688,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод netflix:1001:en.human: из кэша 0, переведено 5");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		// Клик по плашке до плеера не дошёл.
 		expect((await state(page)).paused).toBe(false);
 
@@ -705,7 +705,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 		await expect(ruText(page)).toHaveText(
 			"ответьте на вопрос Words EX о переводе",
 		);
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
 
 		await ask.getByTestId("confirm-no").click();
@@ -713,7 +713,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 			.poll(() => logs.join("\n"))
 			.toContain("перевод netflix:1002:en.human: из кэша 0, переведено 2");
 		expect(await translatedLines(page)).toBe(2);
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 	});
 });
 
@@ -748,6 +748,31 @@ test("Netflix: попап слова на паузе подсмотра; пос�
 		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(
 			seeks + 1,
 		);
+	});
+});
+
+test("Netflix: клик по слову — объяснение реплики; плеер не тронут", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", "sk-ant-e2e-0000");
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		const seeks = (await pageValue<number[]>(page, "__apiSeeks")).length;
+		await page
+			.locator("#words-ex-overlay .w")
+			.filter({ hasText: /^line$/ })
+			.click();
+		await expect(page.getByTestId("explanation")).toHaveText(
+			"Объяснение (line): First line.",
+			{ timeout: 20_000 },
+		);
+		expect(api).toMatchObject({ lookup: 0, explain: 1 });
+		expect((await state(page)).paused).toBe(true);
+		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(seeks);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
 });
 

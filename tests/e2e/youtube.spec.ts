@@ -843,7 +843,7 @@ test("Claude: подготовка и перевод с идиомами лож�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		const row = await readDb(context, "translations", CLAUDE_TRANSLATION);
 		expect(row?.synopsis).toBe("Тестовое видео.");
 		const cues = row?.byCue as Record<
@@ -869,7 +869,7 @@ test("Claude: подготовка и перевод с идиомами лож�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 	});
 });
 
@@ -900,7 +900,7 @@ test("Claude без ключа: ↑ — «нужен ключ», запросо�
 		expect(await translatorStatus(page)).toBe(
 			"Перевод: нужен ключ Anthropic в настройках",
 		);
-		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
 	});
 });
@@ -955,13 +955,13 @@ test("Claude, «спрашивать»: вопрос плашкой и в под
 		expect(await translatorStatus(page)).toBe(
 			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов, < $0,01",
 		);
-		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
 		await ask.getByTestId("confirm-yes").click();
 		await expect(ask).toHaveCount(0);
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
 
 		logs.length = 0;
@@ -970,7 +970,7 @@ test("Claude, «спрашивать»: вопрос плашкой и в под
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
 		await expect(ask).toHaveCount(0);
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 	});
 });
 
@@ -1083,7 +1083,7 @@ test("крестик на вопросе о платном переводе вы
 		// Выключено — сайт работает как обычно: родные субтитры на месте.
 		await expect(page.locator(".ytp-caption-window-container")).toBeVisible();
 		await page.waitForTimeout(500);
-		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
 		await expect(page.locator("#words-ex-button")).toHaveAttribute(
 			"data-temporary",
@@ -1281,7 +1281,7 @@ test("Gemini: подготовка и перевод с идиомами лож�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		const row = await readDb(context, "translations", GEMINI_TRANSLATION);
 		expect(row?.synopsis).toBe("Тестовое видео.");
 		expect((row?.byCue as Record<string, unknown> | undefined)?.["1"]).toEqual({
@@ -1301,7 +1301,7 @@ test("Gemini: подготовка и перевод с идиомами лож�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 	});
 });
 
@@ -1314,14 +1314,14 @@ test("кэш у каждого провайдера свой: Claude → Gemini 
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("из кэша 0, переведено 5");
-		expect(claude).toEqual({ prepare: 1, batch: 1 });
+		expect(claude).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 
 		logs.length = 0;
 		await chooseProvider(context, id, "gemini", GEMINI_KEY);
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("из кэша 0, переведено 5");
-		expect(gemini).toEqual({ prepare: 1, batch: 1 });
+		expect(gemini).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		expect(
 			await readDb(context, "translations", CLAUDE_TRANSLATION),
 		).not.toBeNull();
@@ -1338,8 +1338,8 @@ test("кэш у каждого провайдера свой: Claude → Gemini 
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("из кэша 5, переведено 0");
-		expect(claude).toEqual({ prepare: 1, batch: 1 });
-		expect(gemini).toEqual({ prepare: 1, batch: 1 });
+		expect(claude).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
+		expect(gemini).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
 		await page.keyboard.press("ArrowUp");
@@ -1475,7 +1475,7 @@ test("Gemini без ключа — «нужен ключ Gemini», запрос�
 		expect(await translatorStatus(page)).toBe(
 			"Перевод: нужен ключ Gemini в настройках",
 		);
-		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
 	});
 });
@@ -1505,7 +1505,7 @@ test("Gemini платный, «спрашивать», модель 2.5: воп�
 			"Перевести серию через Gemini 2.5 Flash-Lite? ≈ 1 тыс. токенов, < $0,01",
 		);
 		await page.waitForTimeout(500);
-		expect(api).toEqual({ prepare: 0, batch: 0 });
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
 		await page.locator("#words-ex-controls").getByTestId("confirm-yes").click();
 		await expect
 			.poll(() => logs.join("\n"))
@@ -1735,7 +1735,7 @@ test("автосубтитры, Claude: фразы LLM с пунктуацией
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2asr:en.asr: из кэша 0, переведено 2");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		const row = await readDb(context, "translations", ASR_TRANSLATION);
 		expect(Object.keys(row?.byCue as object).sort()).toEqual(["0-9", "10-19"]);
 
@@ -1768,7 +1768,7 @@ test("автосубтитры, Claude: фразы LLM с пунктуацией
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2asr:en.asr: из кэша 2, переведено 0");
-		expect(api).toEqual({ prepare: 1, batch: 1 });
+		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
 		await page.mouse.click(5, 715);
 		await setTime(page, 5500);
@@ -1924,7 +1924,7 @@ test("попап — над самим словом второй строки, �
 		const target = word(page, "a");
 		await target.hover();
 		await expect(popup(page)).toHaveAttribute("data-state", "note", DICT_LOAD);
-		await expect(popup(page)).toHaveText("артикль");
+		await expect(popup(page).locator(".ru-word")).toHaveText("артикль");
 
 		// Все рамки — в один момент, в странице: плашка растёт снизу вверх, если что-то появится.
 		const box = await page.evaluate(() => {
@@ -1970,6 +1970,151 @@ test("слово без статьи: строка переводчика без
 			DICT_LOAD,
 		);
 		await expect(popup(page).locator(".ru-word")).toHaveText("ru: Tyler");
+	});
+});
+
+// Объяснение реплики (этап 15): клик по слову, поддельное облако отвечает потоком.
+const explanation = (page: Page) => page.getByTestId("explanation");
+const usageKinds = async (context: BrowserContext) =>
+	(await readUsage(context, "youtube:e2w")).map((row) => row.kind);
+const explained = (clicked: string) =>
+	`Объяснение (${clicked}): Tyler ran away.`;
+
+// Перезагрузка на той же вкладке: дорожка заново, видео играет без звука, фокус — странице.
+async function reloadWords(page: Page, logs: string[]) {
+	logs.length = 0;
+	await page.reload();
+	await expect.poll(() => logs.join("\n")).toContain(WORDS_VIDEO.ready);
+	await page.locator("video").evaluate((v: HTMLVideoElement) => {
+		v.muted = true;
+		return v.play();
+	});
+	await page.mouse.click(5, 715);
+	await peekFirst(page);
+}
+
+async function openWordsWithClaude(
+	context: BrowserContext,
+	id: string,
+	options: Parameters<typeof fakeClaudeApi>[1] = {},
+) {
+	const api = await fakeClaudeApi(context, options);
+	await chooseProvider(context, id, "anthropic", TEST_KEY);
+	const { page, logs } = await openFakeYoutube(context, true, WORDS_VIDEO);
+	await peekFirst(page);
+	// Словарь в IndexedDB при первом запуске — секунды: ждём попап до проверок.
+	await word(page, "away").hover();
+	await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+	await page.mouse.move(5, 5);
+	await expect(popup(page)).toHaveCount(0);
+	return { api, page, logs };
+}
+
+test("наведение — только словарь: провести по строке и задержаться на слове — ни одного запроса", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page } = await openWordsWithClaude(context, id);
+		for (const text of ["Tyler", "ran", "away", "ran", "Tyler"]) {
+			const box = await word(page, text).boundingBox();
+			if (!box) throw new Error(`нет слова ${text}`);
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
+				steps: 3,
+			});
+			await page.waitForTimeout(150);
+		}
+		await word(page, "ran").hover();
+		await page.waitForTimeout(1000);
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("бегать");
+		await expect(explanation(page)).toHaveCount(0);
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+		expect(api).toMatchObject({ lookup: 0, explain: 0 });
+	});
+});
+
+test("клик по слову — объяснение потоком с упором на это слово; повторный клик и перезагрузка — из кэша; видео стоит", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page, logs } = await openWordsWithClaude(context, id, {
+			sceneDelayMs: 800,
+		});
+		await word(page, "away").click();
+		await expect(explanation(page)).toHaveAttribute("data-state", "streaming");
+		await expect(explanation(page)).toHaveAttribute("data-state", "ready", {
+			timeout: 4000,
+		});
+		await expect(explanation(page)).toHaveText(explained("away"));
+		// Markdown модели: английское — жирным, звёздочек не видно.
+		await expect(explanation(page).locator("b")).toHaveText("Tyler ran away.");
+		// Под словарными переводами, а не вместо них.
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("прочь");
+		expect(api).toMatchObject({ lookup: 0, explain: 1 });
+		// Клик по субтитрам до плеера не дошёл.
+		expect((await state(page)).paused).toBe(true);
+
+		// Другое слово той же реплики: наведение — без объяснения, клик — своё объяснение.
+		await word(page, "Tyler").hover();
+		await expect(explanation(page)).toHaveCount(0);
+		await word(page, "Tyler").click();
+		await expect(explanation(page)).toHaveText(explained("Tyler"), {
+			timeout: 4000,
+		});
+		expect(api.explain).toBe(2);
+		// Первое слово снова — из памяти вкладки.
+		await word(page, "away").hover();
+		await word(page, "away").click();
+		await expect(explanation(page)).toHaveText(explained("away"), {
+			timeout: 300,
+		});
+
+		await reloadWords(page, logs);
+		await word(page, "away").click();
+		await expect(explanation(page)).toHaveText(explained("away"), DICT_LOAD);
+		expect(api.explain).toBe(2);
+		expect(
+			(await usageKinds(context)).filter((k) => k === "explain"),
+		).toHaveLength(2);
+	});
+});
+
+test("объяснение не отменяется уходом мыши: оплачено — ложится в кэш", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page } = await openWordsWithClaude(context, id, {
+			sceneDelayMs: 1000,
+		});
+		await word(page, "ran").click();
+		await expect.poll(() => api.explain).toBe(1);
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+		await expect.poll(() => usageKinds(context)).toContain("explain");
+		await word(page, "ran").click();
+		await expect(explanation(page)).toHaveText(explained("ran"), {
+			timeout: 300,
+		});
+		expect(api.explain).toBe(1);
+	});
+});
+
+test("без ключа (Chrome): клик — «нужен ключ», 0 запросов", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const api = await fakeClaudeApi(context);
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		await word(page, "ran").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await word(page, "ran").click();
+		await expect(explanation(page)).toHaveText("нужен ключ");
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
+	});
+});
+
+test("Gemini: клик по слову — объяснение потоком", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		await word(page, "ran").click();
+		await expect(explanation(page)).toHaveText(explained("ran"), DICT_LOAD);
+		expect(api).toMatchObject({ lookup: 0, explain: 1 });
 	});
 });
 
