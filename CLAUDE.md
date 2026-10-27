@@ -30,6 +30,7 @@ npm run lint       # Biome; npm run format — с автоисправление
 npm run build      # сборка в .output/chrome-mv3
 npm run zip        # zip для друзей
 npm run e2e        # wxt build + Playwright
+npm run dictionary # словарь с нуля: дамп kaikki в ~/.words-ex/cache → public/dictionary.json.gz
 ```
 
 - Один модульный тест: `npx vitest run tests/unit/<файл>.test.ts` или `npx vitest run -t "часть названия"`.

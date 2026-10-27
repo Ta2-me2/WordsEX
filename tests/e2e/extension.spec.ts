@@ -1,11 +1,15 @@
+import { readFileSync } from "node:fs";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { type BrowserContext, expect, test } from "@playwright/test";
 import { EXTENSION_ID } from "../../tools/extension-id";
-import { chooseProvider, withExtension } from "./helpers";
+import { chooseProvider, readDb, withExtension } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
+const DICT_META = JSON.parse(
+	readFileSync(resolve("public/dictionary.meta.json"), "utf8"),
+) as { version: string; lemmas: number; forms: number };
 
 // `chrome` есть в service worker расширения; типов Chrome в тестах нет.
 type LocalArea = { get(keys: string[]): Promise<Record<string, unknown>> };
@@ -168,4 +172,52 @@ test("Настройки: Gemini — модель, ключ и тариф сох
 			"Сохранено, но без ключа Anthropic переводить не будет.",
 		);
 	});
+});
+
+test("словарь загружается в IndexedDB один раз: повторный запуск браузера его не перезаливает", async () => {
+	// Настоящий словарь — мегабайты: два запуска браузера и загрузка не влезают в 30 с по умолчанию.
+	test.setTimeout(90_000);
+	const profile = await mkdtemp(join(tmpdir(), "words-ex-profile-"));
+	type Loaded = { version: string; loadedAt: number; rows: number };
+	const loaded = (context: BrowserContext) =>
+		readDb(context, "meta", "dictionary") as Promise<Loaded | null>;
+	let first: Loaded | null = null;
+	let loadMs = 0;
+	try {
+		await withExtension(
+			BUILD_DIR,
+			async (context) => {
+				const started = Date.now();
+				await expect
+					.poll(() => loaded(context), { timeout: 30_000 })
+					.toMatchObject({
+						version: DICT_META.version,
+						rows: DICT_META.lemmas + DICT_META.forms,
+					});
+				loadMs = Date.now() - started;
+				first = await loaded(context);
+				expect(await readDb(context, "forms", "ran")).toMatchObject({
+					lemmas: expect.arrayContaining(["run"]),
+				});
+			},
+			profile,
+		);
+		await withExtension(
+			BUILD_DIR,
+			async (context) => {
+				// Ждём столько, сколько заняла первая загрузка, и ещё секунду: перезаливка успела бы
+				// записать новую версию.
+				await context
+					.serviceWorkers()[0]
+					?.evaluate(
+						(ms) => new Promise((done) => setTimeout(done, ms)),
+						loadMs + 1000,
+					);
+				expect(await loaded(context)).toEqual(first);
+			},
+			profile,
+		);
+	} finally {
+		await rm(profile, { recursive: true, force: true });
+	}
 });

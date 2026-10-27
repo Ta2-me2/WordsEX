@@ -243,11 +243,11 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(3);
+		expect(v2.verno).toBe(4);
 		await v2.delete();
 	});
 
-	it("БД версии 2 открывается как версия 3: переводы на месте, usage пустая", async () => {
+	it("БД версии 2 открывается как текущая: переводы на месте, usage пустая", async () => {
 		const name = `upgrade-${n++}`;
 		const v2 = new Dexie(name);
 		v2.version(1).stores({
@@ -261,8 +261,28 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(3);
+		expect(v3.verno).toBe(4);
 		await v3.delete();
+	});
+
+	it("БД версии 3 открывается как версия 4: usage на месте, словаря ещё нет", async () => {
+		const name = `upgrade-${n++}`;
+		const v3 = new Dexie(name);
+		v3.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v3.version(2).stores({ translations: "key, trackKey" });
+		v3.version(3).stores({ usage: "++id, videoKey, at" });
+		await v3.table("usage").add({ videoKey: "v", at: 1 });
+		v3.close();
+
+		const v4 = openDb(name);
+		expect(await v4.usage.count()).toBe(1);
+		expect(await v4.dictionary.count()).toBe(0);
+		expect(await v4.meta.get("dictionary")).toBeUndefined();
+		expect(v4.verno).toBe(4);
+		await v4.delete();
 	});
 });
 

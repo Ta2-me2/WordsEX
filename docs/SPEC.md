@@ -387,11 +387,14 @@ README.txt   что это за файл
 | `audio` | `uuid` | `blob`, `mime`, `seconds` |
 | `usage` | автоинкремент | `videoKey`, `kind` (`prepare` \| `batch` \| `lookup` \| `explain`), `provider`, `model`, `tokensIn` (весь вход: обычный, чтение и запись кэша промпта), `tokensOut`, `costUsd`, `at` — одна строка на каждый реальный запрос, включая повторы и половинки пачки; попадание в кэш не пишется (с этапа 8b, схема v3) |
 | `known` | `lemma` | `term`, `source: "words"`, `importedAt` |
+| `dictionary` | `lemma` | `ipa?`, `pos[]`, `senses: {pos, gloss, ru[]}[]` — статьи словаря (с этапа 13, схема v4) |
+| `forms` | `form` | `lemmas[]` — словоформа и её леммы: `left → [leave]` |
+| `meta` | `key` | `dictionary`: `version`, `loadedAt`, `rows` — какая версия словаря загружена |
 
 ### Словарь
 - Источник: kaikki.org (wiktextract, английский Wiktionary). Берём только статьи с русскими переводами.
-- Скрипт `tools/build-dictionary` собирает компактный файл: `forms → lemma`, `lemma → { ipa, pos[], senses[{gloss, ru[]}] }`.
-- Цель — ≤ 10 МБ в сжатом виде. Загружается в IndexedDB при первом запуске.
+- Скрипт `tools/build-dictionary` (`npm run dictionary`) собирает компактный файл `public/dictionary.json.gz`: `forms → lemma[]` (форма может вести к нескольким леммам: `left → leave`, при этом `left` — и лемма сама), `lemma → { ipa, pos[], senses[{pos, gloss, ru[]}] }`. Дамп kaikki качается в `~/.words-ex/cache`, в репозиторий не попадает; собранный файл — в репозитории (DECISIONS п. 117–120).
+- Цель — ≤ 10 МБ в сжатом виде. Загружается в IndexedDB при первом запуске и после обновления словаря — по версии из `dictionary.meta.json`.
 - Лицензия CC BY-SA / GFDL. Указываем авторство в разделе «О расширении».
 - Словоформы Wiktionary (ran → run) заменяют отдельный лемматизатор.
 - Если слова нет в словаре, первая строка попапа берётся из Translator API.

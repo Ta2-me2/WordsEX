@@ -1,15 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
+import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { ANTHROPIC_KEY, GEMINI_KEY } from "../adapters/settings";
 import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
 import { createClaudeTranslator } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
 import { createGeminiTranslator } from "../adapters/translators/gemini";
+import type { DictBundle, DictMeta } from "../core/dictionary";
 import type { UsageMeta } from "../core/llm/translator";
 import type { Translator } from "../core/ports";
 import type { TranslatorInfo } from "../core/translation";
 import { costOf, type Tokens } from "../core/usage";
+import { ensureDictionary } from "../db/dictionary";
 import { addUsage } from "../db/library";
 import { openDb, type WordsDb } from "../db/schema";
 import { serveDb } from "../db/serve";
@@ -100,6 +103,29 @@ async function translatorFor(info: TranslatorInfo): Promise<Translator | null> {
 	return translator;
 }
 
+// Словарь лежит в расширении сжатым (этап 13): разжимаем родным `DecompressionStream`.
+async function fetchJson<T>(path: PublicPath, gzip = false): Promise<T> {
+	const res = await fetch(browser.runtime.getURL(path));
+	if (!res.ok || !res.body) throw new Error(`${path}: ${res.status}`);
+	if (!gzip) return res.json();
+	return new Response(
+		res.body.pipeThrough(new DecompressionStream("gzip")),
+	).json();
+}
+
+/** Словарь в IndexedDB — при первом запуске и после обновления словаря. Без него всё остальное работает. */
+async function loadDictionary(db: WordsDb) {
+	const started = Date.now();
+	const meta = await fetchJson<DictMeta>("/dictionary.meta.json");
+	const loaded = await ensureDictionary(db, meta.version, () =>
+		fetchJson<DictBundle>("/dictionary.json.gz", true),
+	);
+	if (loaded)
+		console.info(
+			`[Words EX] словарь ${meta.version} загружен за ${Date.now() - started} мс: лемм ${meta.lemmas}, форм ${meta.forms}`,
+		);
+}
+
 export default defineBackground(() => {
 	console.info("[Words EX] background");
 	browser.sidePanel
@@ -107,6 +133,9 @@ export default defineBackground(() => {
 		.catch(console.error);
 	db = openDb();
 	serveDb(db);
+	loadDictionary(db).catch((error: unknown) =>
+		console.warn("[Words EX] словарь не загрузился", error),
+	);
 	serveTabStatus();
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === LLM_PORT) serveLlmPort(port, translatorFor);

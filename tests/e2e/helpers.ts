@@ -29,11 +29,13 @@ export function serveVideo(route: Route) {
 }
 
 // Встроенный Chromium: Chrome stable с версии 137 не загружает расширения флагом.
+// `profile` — папка профиля, чтобы перезапустить браузер с теми же хранилищами; по умолчанию — временная.
 export async function withExtension(
 	dir: string,
 	run: (context: BrowserContext, id: string) => Promise<void>,
+	profile = "",
 ) {
-	const context = await chromium.launchPersistentContext("", {
+	const context = await chromium.launchPersistentContext(profile, {
 		channel: "chromium",
 		args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
 	});
@@ -108,7 +110,7 @@ export const isOn = (page: Page) =>
 /** Запись из IndexedDB расширения (этап 5): читаем в service worker, где живёт БД. */
 export async function readDb(
 	context: BrowserContext,
-	table: "videos" | "tracks" | "translations",
+	table: "videos" | "tracks" | "translations" | "meta" | "forms",
 	key: string,
 ): Promise<Record<string, unknown> | null> {
 	const worker =

@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import type { DictEntry } from "../core/dictionary";
 import type { TranslationRecord } from "../core/translation";
 import type { UsageRow } from "../core/usage";
 import type { TrackRecord, VideoMeta } from "../core/video";
@@ -14,7 +15,24 @@ export type WordsDb = Dexie & {
 	tracks: EntityTable<TrackRecord, "key">;
 	translations: EntityTable<TranslationRecord, "key">;
 	usage: EntityTable<UsageRow, "id">;
+	dictionary: EntityTable<DictEntry, "lemma">;
+	forms: EntityTable<FormRow, "form">;
+	meta: EntityTable<MetaRow, "key">;
 };
+
+/** Словоформа и её леммы: `left → [leave]`. */
+export interface FormRow {
+	form: string;
+	lemmas: string[];
+}
+
+/** Служебные записи БД. `dictionary` — какая версия словаря загружена и когда. */
+export interface MetaRow {
+	key: string;
+	version: string;
+	loadedAt: number;
+	rows: number;
+}
 
 /**
  * IndexedDB расширения (SPEC §5). Живёт в фоне: контент-скрипт видит IndexedDB сайта.
@@ -30,5 +48,7 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(2).stores({ translations: "key, trackKey" });
 	// Этап 8: токены и цена каждого запроса к LLM (F4).
 	db.version(3).stores({ usage: "++id, videoKey, at" });
+	// Этап 13: офлайн-словарь EN→RU (F5) и версия загруженного словаря.
+	db.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
 	return db;
 }
