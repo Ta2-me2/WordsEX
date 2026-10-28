@@ -1,0 +1,10 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{ "tStartMs": 1000, "dDurationMs": 2000, "segs": [{ "utf8": "We can pull it off." }] },
+		{ "tStartMs": 4000, "dDurationMs": 2000, "segs": [{ "utf8": "She gave up on him." }] },
+		{ "tStartMs": 7000, "dDurationMs": 2000, "segs": [{ "utf8": "He figured out the truth." }] },
+		{ "tStartMs": 10000, "dDurationMs": 2000, "segs": [{ "utf8": "Fourth line." }] },
+		{ "tStartMs": 13000, "dDurationMs": 2000, "segs": [{ "utf8": "Fifth line." }] }
+	]
+}

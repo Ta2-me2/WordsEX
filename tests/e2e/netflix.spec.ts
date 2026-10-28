@@ -852,3 +852,33 @@ test("Netflix: субтитры над панелью, пока она на эк
 			.toBeGreaterThan(0);
 	});
 });
+
+test("Netflix: идиома подчёркнута, наведение на её слово — всё выражение; плеер не тронут", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", "sk-ant-e2e-0000");
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		const seeks = (await pageValue<number[]>(page, "__apiSeeks")).length;
+		// Перевод серии приходит позже кадра: идиома появляется, когда он готов.
+		await expect(page.locator("#words-ex-overlay .w[data-idiom]")).toHaveText(
+			["First", "line"],
+			{ timeout: 20_000 },
+		);
+		await expect(page.locator("#words-ex-overlay .idiom")).toHaveCount(1);
+		await page
+			.locator("#words-ex-overlay .w")
+			.filter({ hasText: /^line$/ })
+			.hover();
+		const idiom = page.getByTestId("idiom");
+		await expect(idiom.locator(".idiom-expr")).toHaveText("First line", {
+			timeout: 20_000,
+		});
+		await expect(idiom.locator(".idiom-meaning")).toHaveText("идиома");
+		expect((await state(page)).paused).toBe(true);
+		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(seeks);
+	});
+});

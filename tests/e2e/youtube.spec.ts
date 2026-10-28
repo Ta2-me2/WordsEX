@@ -51,7 +51,9 @@ async function openFakeYoutube(
 							? "e2e-cues-other.json3"
 							: v === "e2w"
 								? "e2e-cues-words.json3"
-								: "e2e-cues.json3",
+								: v === "e2i"
+									? "e2e-cues-idioms.json3"
+									: "e2e-cues.json3",
 				),
 			});
 		}
@@ -2243,5 +2245,105 @@ test("субтитры над панелью плеера, пока она ви�
 			document.getElementById("movie_player")?.classList.remove("ytp-autohide"),
 		);
 		await expect.poll(() => cueAboveControls(page)).toBeGreaterThan(0);
+	});
+});
+
+// Идиомы (этап 16): фразы `e2i` — «We can pull it off.», «She gave up on him.».
+const IDIOMS_VIDEO = { id: "e2i", ready: "5 фраз для e2i" };
+const IDIOM_TABLE = (line: string) =>
+	line.startsWith("We can")
+		? [{ expr: "pull off", meaning: "суметь" }]
+		: line.startsWith("She gave")
+			? [{ expr: "gave up", meaning: "бросила" }]
+			: [];
+const idiomWords = (page: Page) =>
+	page.locator("#words-ex-overlay .w[data-idiom]");
+const litWords = (page: Page) => page.locator("#words-ex-overlay .w[data-lit]");
+
+async function openIdiomsWithClaude(
+	context: BrowserContext,
+	id: string,
+	options: Parameters<typeof fakeClaudeApi>[1] = {},
+) {
+	const api = await fakeClaudeApi(context, { idioms: IDIOM_TABLE, ...options });
+	await chooseProvider(context, id, "anthropic", TEST_KEY);
+	const { page, logs } = await openFakeYoutube(context, true, IDIOMS_VIDEO);
+	await expect
+		.poll(() => logs.join("\n"))
+		.toContain("перевод youtube:e2i:en.human: из кэша 0, переведено 5");
+	return { api, page, logs };
+}
+
+// «На слух»: ← на фразу `index` (середина её), пауза в конце.
+async function peekIdiomCue(page: Page, index: number) {
+	const [start, end] = CUES[index] ?? [0, 0];
+	await setTime(page, (start + end) / 2 + 400);
+	await page.keyboard.press("ArrowLeft");
+	await expectPausedAtEnd(page, index);
+}
+
+test("идиомы подчёркнуты пунктиром: сплошная и разорванная; перезагрузка — из кэша, 0 запросов", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page, logs } = await openIdiomsWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await expect(idiomWords(page)).toHaveText(["pull", "off"]);
+		await expect(word(page, "it")).not.toHaveAttribute("data-idiom", /.*/);
+		expect(
+			await word(page, "pull").evaluate(
+				(el) => getComputedStyle(el).textDecorationStyle,
+			),
+		).toBe("dashed");
+		await peekIdiomCue(page, 1);
+		await expect(idiomWords(page)).toHaveText(["gave", "up"]);
+		await expect(page.locator("#words-ex-overlay .idiom")).toHaveCount(1);
+
+		const batches = api.batch;
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2i:en.human: из кэша 5, переведено 0");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => {
+			v.muted = true;
+			return v.play();
+		});
+		await page.mouse.click(5, 715);
+		await peekIdiomCue(page, 0);
+		await expect(idiomWords(page)).toHaveText(["pull", "off"]);
+		expect(api.batch).toBe(batches);
+	});
+});
+
+test("наведение на «it» в «pull it off» показывает всё выражение и подсвечивает его слова", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page } = await openIdiomsWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await word(page, "it").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(page.getByTestId("idiom").locator(".idiom-expr")).toHaveText(
+			"pull it off",
+		);
+		await expect(
+			page.getByTestId("idiom").locator(".idiom-meaning"),
+		).toHaveText("суметь");
+		expect(await popup(page).locator(".ru-word").count()).toBeGreaterThan(0);
+		await expect(litWords(page)).toHaveText(["pull", "it", "off"]);
+
+		await word(page, "can").hover();
+		await expect(popup(page)).toHaveAttribute("data-word", "can");
+		await expect(page.getByTestId("idiom")).toHaveCount(0);
+		await expect(litWords(page)).toHaveCount(0);
+		expect(api).toMatchObject({ lookup: 0, explain: 0 });
+	});
+});
+
+test("без ключа (Chrome): идиом нет", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, IDIOMS_VIDEO);
+		await peekIdiomCue(page, 0);
+		await expect(idiomWords(page)).toHaveCount(0);
+		await word(page, "it").hover();
+		await expect(popup(page)).toHaveAttribute("data-word", "it");
+		await expect(page.getByTestId("idiom")).toHaveCount(0);
 	});
 });

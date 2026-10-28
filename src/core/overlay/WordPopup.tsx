@@ -21,6 +21,8 @@ export interface PopupView {
 	fallback?: string | null;
 	/** Объяснение реплики: нет — по слову не кликали. */
 	explain?: ExplainView;
+	/** Слово входит в идиому (F5): всё выражение как в реплике и его значение. */
+	idiom?: { text: string; meaning: string };
 }
 
 export interface PopupHandlers {
@@ -91,10 +93,17 @@ export function WordPopup({
 			data-state={current.card.kind}
 			data-word={current.card.word}
 			data-wide={explain ? "" : undefined}
+			data-idiom={current.idiom ? "" : undefined}
 			style={{ left: `${current.left}px`, top: `${current.top}px` }}
 			onPointerEnter={on.keep}
 			onPointerLeave={on.leave}
 		>
+			{current.idiom && (
+				<div class="idiom-card" data-testid="idiom">
+					<div class="idiom-expr">{current.idiom.text}</div>
+					<div class="idiom-meaning">{current.idiom.meaning}</div>
+				</div>
+			)}
 			{lines(current).map((line) => (
 				<div
 					class={current.card.kind === "note" ? "ru-word note" : "ru-word"}

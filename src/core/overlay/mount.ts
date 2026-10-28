@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
 import { spokenCount } from "../highlight";
+import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import type { Mode } from "../navigation";
 import type { WordLookup } from "../ports";
 import type { Scene } from "../scene";
@@ -17,6 +18,7 @@ import type { TranslationControl } from "../translate-runner";
 import {
 	type Display,
 	EXPLAIN_CONTEXT,
+	type Idiom,
 	neighborsOf,
 	type SceneRequest,
 	translationView,
@@ -62,6 +64,13 @@ const STYLE = `
 .w:hover { background: rgba(37, 99, 235, 0.45); }
 /* Автосубтитры (этап 11c): ещё не сказанное слово приглушено. */
 .w[data-ahead] { color: rgba(255, 255, 255, 0.45); }
+/* Идиомы от LLM (F2): пунктир под словами выражения и пробелами между ними. */
+.w[data-idiom], .idiom {
+	text-decoration: underline dashed rgba(255, 233, 168, 0.85);
+	text-decoration-thickness: 2px; text-underline-offset: 0.2em;
+}
+/* Слова выражения под мышью (F5): подсвечены вместе, как слово под мышью. */
+.w[data-lit] { background: rgba(37, 99, 235, 0.45); }
 .pop {
 	position: absolute; transform: translate(-50%, calc(-100% - 10px));
 	width: max-content; max-width: 16em; padding: 0.35em 0.8em; border-radius: 8px;
@@ -70,6 +79,11 @@ const STYLE = `
 	font: 500 20px/1.4 system-ui, sans-serif;
 }
 .pop .note { font-style: italic; opacity: 0.8; }
+/* Идиома (этап 16): выражение и значение над переводами слова, под чертой — само слово. */
+.pop .idiom-card { padding-bottom: 0.3em; margin-bottom: 0.3em; border-bottom: 1px solid rgba(255, 255, 255, 0.35); }
+.pop .idiom-expr { font-weight: 700; }
+.pop .idiom-meaning { font: 400 17px/1.35 system-ui, sans-serif; }
+.pop[data-idiom] { max-width: 22em; }
 /* Объяснение реплики (этап 15): по клику по слову попап шире, текст слева. */
 .pop[data-wide] { max-width: 22em; }
 .pop .explanation {
@@ -142,12 +156,20 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
+	// Идиомы показанной реплики (F2): видны при любом способе показа перевода — это разметка оригинала.
+	const idioms = computed((): readonly Idiom[] => {
+		const cue = shown.value;
+		return (
+			(cue && t?.control.translations.value.get(cue.id)?.idioms) || NO_IDIOMS
+		);
+	});
 	// Дорожка показанных реплик: из неё — соседи для слоя 2 и чья это серия.
 	const context = signal<SceneContext | null>(null);
-	const popup = options.words && createPopup(shown, context, options.words);
+	const popup =
+		options.words && createPopup(shown, context, options.words, idioms);
 	const hover = createZone();
 	render(
-		h(Overlay, { shown, spoken, translation, popup, zone: hover.zone }),
+		h(Overlay, { shown, spoken, translation, idioms, popup, zone: hover.zone }),
 		mountPoint,
 	);
 
@@ -236,6 +258,7 @@ function createPopup(
 	shown: ReadonlySignal<Cue | null>,
 	context: ReadonlySignal<SceneContext | null>,
 	words: NonNullable<OverlayOptions["words"]>,
+	idioms: ReadonlySignal<readonly Idiom[]>,
 ) {
 	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
 	const articles = signal<Record<string, DictEntry[]> | null>(null);
@@ -275,6 +298,11 @@ function createPopup(
 		if (!hover || !cue) return null;
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
+		const hit = idiomAt(idioms.value, hover.i);
+		const idiom = hit && {
+			text: idiomText(cue.text, hit.idiom),
+			meaning: hit.idiom.meaning,
+		};
 		const found = articles.value;
 		const explain = expanded.value
 			? { explain: explanations.value.get(explainId(cue, token.text)) ?? EMPTY }
@@ -284,6 +312,7 @@ function createPopup(
 				left: hover.left,
 				top: hover.top,
 				card: { kind: "loading", word: token.text },
+				...(idiom && { idiom }),
 				...explain,
 			};
 		const card = wordCard(token.text, found[token.text] ?? []);
@@ -294,8 +323,16 @@ function createPopup(
 			...(card.kind === "unknown" && {
 				fallback: fallbacks.value.get(dictKey(token.text)),
 			}),
+			...(idiom && { idiom }),
 			...explain,
 		};
+	});
+
+	// Слова выражения под мышью подсвечены вместе (этап 16).
+	const lit = computed((): ReadonlySet<number> => {
+		const hover = hovered.value;
+		const hit = hover && idiomAt(idioms.value, hover.i);
+		return hit ? new Set(idiomSpan(hit.idiom)) : NO_TOKENS;
 	});
 
 	// Слова нет в словаре — один запрос переводчику на слово за вкладку.
@@ -402,6 +439,7 @@ function createPopup(
 	};
 	return {
 		view,
+		lit,
 		hover: {
 			enter,
 			click(i: number, el: HTMLElement) {
@@ -419,3 +457,6 @@ const explainId = (cue: Cue, word: string) => `${cue.id}|${dictKey(word)}`;
 
 // Объяснение запрошено, кусков ещё нет.
 const EMPTY: ExplainView = { state: "streaming", text: "" };
+
+const NO_IDIOMS: readonly Idiom[] = [];
+const NO_TOKENS: ReadonlySet<number> = new Set();

@@ -1,7 +1,8 @@
 import { type ReadonlySignal, type Signal, useComputed } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { type Cue, type Token, tokenize } from "../cues";
-import type { TranslationView } from "../translation";
+import { idiomSegments } from "../idioms";
+import type { Idiom, TranslationView } from "../translation";
 import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 
 /** Наведение на слова реплики (F5): по нему открывается попап. */
@@ -33,20 +34,29 @@ function Word({
 	token,
 	hover,
 	spoken,
+	idiom,
+	lit,
 }: {
 	token: Token;
 	hover?: WordHover;
 	spoken?: ReadonlySignal<number | null>;
+	/** Слово входит в идиому: подчёркнуто пунктиром (этап 16). */
+	idiom?: boolean;
+	/** Слова выражения под мышью, подсвеченные вместе. */
+	lit?: ReadonlySignal<ReadonlySet<number>>;
 }) {
 	const ahead = useComputed(() => {
 		const n = spoken?.value;
 		return n !== null && n !== undefined && token.i >= n;
 	});
+	const on = useComputed(() => lit?.value.has(token.i) ?? false);
 	return (
 		<span
 			class="w"
 			data-i={token.i}
 			data-ahead={ahead.value || undefined}
+			data-idiom={idiom || undefined}
+			data-lit={on.value || undefined}
 			onPointerEnter={(e) => hover?.enter(token.i, e.currentTarget)}
 			onPointerUp={(e) => hover?.click?.(token.i, e.currentTarget)}
 			onPointerLeave={() => hover?.leave()}
@@ -61,12 +71,19 @@ function CueLines({
 	text,
 	hover,
 	spoken,
+	idioms,
+	lit,
 }: {
 	text: string;
 	hover?: WordHover;
 	spoken?: ReadonlySignal<number | null>;
+	idioms: readonly Idiom[];
+	lit?: ReadonlySignal<ReadonlySet<number>>;
 }) {
 	const tokens = tokenize(text);
+	const segs = idiomSegments(text, idioms);
+	const inSeg = (s: number, e: number) =>
+		segs.some((g) => g.start <= s && e <= g.end);
 	const lines = text.split("\n");
 	const dialogue = lines.length > 1;
 	let offset = 0;
@@ -80,10 +97,22 @@ function CueLines({
 				let at = from;
 				for (const token of tokens) {
 					if (token.start < from || token.end > to) continue;
-					if (token.start > at) parts.push(text.slice(at, token.start));
+					if (token.start > at) {
+						const gap = text.slice(at, token.start);
+						parts.push(
+							inSeg(at, token.start) ? <span class="idiom">{gap}</span> : gap,
+						);
+					}
 					// Ключ — номер токена: у компонента слова он не меняется, и подсветка не устаревает.
 					parts.push(
-						<Word key={token.i} token={token} hover={hover} spoken={spoken} />,
+						<Word
+							key={token.i}
+							token={token}
+							hover={hover}
+							spoken={spoken}
+							idiom={inSeg(token.start, token.end)}
+							lit={lit}
+						/>,
 					);
 					at = token.end;
 				}
@@ -124,6 +153,7 @@ export function Overlay({
 	shown,
 	spoken,
 	translation,
+	idioms,
 	popup,
 	zone,
 }: {
@@ -131,11 +161,15 @@ export function Overlay({
 	/** Сколько слов показанной фразы уже сказано; `null` — подсветки нет. */
 	spoken?: ReadonlySignal<number | null>;
 	translation: ReadonlySignal<TranslationView | null>;
+	/** Идиомы показанной реплики (F2): подчёркнуты при любом способе показа перевода. */
+	idioms: ReadonlySignal<readonly Idiom[]>;
 	zone?: CueZone;
 	popup?: {
 		view: ReadonlySignal<PopupView | null>;
 		hover: WordHover;
 		on: PopupHandlers;
+		/** Номера слов выражения под мышью. */
+		lit: ReadonlySignal<ReadonlySet<number>>;
 	};
 }) {
 	const cue = shown.value;
@@ -150,7 +184,13 @@ export function Overlay({
 		>
 			{popup && <WordPopup view={popup.view} on={popup.on} />}
 			<div class="lines">
-				<CueLines text={cue.text} hover={popup?.hover} spoken={spoken} />
+				<CueLines
+					text={cue.text}
+					hover={popup?.hover}
+					spoken={spoken}
+					idioms={idioms.value}
+					lit={popup?.lit}
+				/>
 			</div>
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>

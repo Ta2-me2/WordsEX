@@ -212,6 +212,8 @@ export interface FakeCloudOptions {
 	onBatch?: (ids: string[]) => void;
 	/** Слой 2 попапа (этап 15): задержка ответа на значение в сцене и объяснение, мс. */
 	sceneDelayMs?: number;
+	/** Идиомы пачки по тексту реплики (этап 16); нет — идиома из первых двух слов, как раньше. */
+	idioms?: (line: string) => { expr: string; meaning: string }[];
 }
 
 /** Протокол облачного API: что достать из запроса и как ответить. */
@@ -516,12 +518,14 @@ async function fakeCloudApi(
 					id: wire.hashIds && Number(id) % 2 ? `#${id}` : id,
 					ru: `${wire.prefix}: ${line}`,
 					// Идиома — первые два слова реплики: номера слов найдёт расширение.
-					idioms: [
-						{
-							expr: line.split(" ").slice(0, 2).join(" "),
-							meaning: "идиома",
-						},
-					],
+					idioms: options.idioms
+						? options.idioms(line)
+						: [
+								{
+									expr: line.split(" ").slice(0, 2).join(" "),
+									meaning: "идиома",
+								},
+							],
 				};
 			});
 			text = JSON.stringify({ items });
