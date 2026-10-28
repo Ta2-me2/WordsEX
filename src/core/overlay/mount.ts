@@ -83,7 +83,8 @@ const STYLE = `
 .pop .idiom-card { padding-bottom: 0.3em; margin-bottom: 0.3em; border-bottom: 1px solid rgba(255, 255, 255, 0.35); }
 .pop .idiom-expr { font-weight: 700; }
 .pop .idiom-meaning { font: 400 17px/1.35 system-ui, sans-serif; }
-.pop[data-idiom] { max-width: 22em; }
+.pop[data-idiom], .pop[data-phrase] { max-width: 22em; }
+.lines { user-select: none; -webkit-user-select: none; }
 /* Объяснение реплики (этап 15): по клику по слову попап шире, текст слева. */
 .pop[data-wide] { max-width: 22em; }
 .pop .explanation {
@@ -267,6 +268,16 @@ function createPopup(
 	// Объяснения по реплике и слову клика; раскрыто — пока попап открыт на том же слове.
 	const explanations = signal(new Map<string, ExplainView>());
 	const expanded = signal(false);
+	// Протяжка (этап 16): от слова нажатия до слова под мышью; выделение — после отпускания.
+	const dragging = signal<{ from: number; to: number } | null>(null);
+	const selected = signal<{
+		from: number;
+		to: number;
+		left: number;
+		top: number;
+	} | null>(null);
+	// Статьи словосочетаний — по фразе на вкладку; `null` — ещё ищется.
+	const phrases = signal(new Map<string, DictEntry[] | null>());
 	let cueId: string | null = null;
 	let closing: ReturnType<typeof setTimeout> | undefined;
 
@@ -275,6 +286,8 @@ function createPopup(
 		if (cue?.id === cueId) return;
 		cueId = cue?.id ?? null;
 		hovered.value = null;
+		dragging.value = null;
+		selected.value = null;
 		articles.value = null;
 		expanded.value = false;
 		if (!cue) return;
@@ -295,6 +308,29 @@ function createPopup(
 	const view = computed((): PopupView | null => {
 		const hover = hovered.value;
 		const cue = shown.value;
+		const sel = selected.value;
+		if (sel && cue) {
+			// Выделенное мышью словосочетание (F5): словарь, нет статьи — Chrome. Идиом тут нет.
+			const phrase = phraseOf(cue, sel.from, sel.to);
+			const found = phrases.value.get(dictKey(phrase));
+			const explain = expanded.value
+				? {
+						explain: explanations.value.get(explainId(cue, phrase)) ?? EMPTY,
+					}
+				: {};
+			const at = { left: sel.left, top: sel.top, phrase: true };
+			if (!found)
+				return { ...at, card: { kind: "loading", word: phrase }, ...explain };
+			const card = wordCard(phrase, found);
+			return {
+				...at,
+				card,
+				...(card.kind === "unknown" && {
+					fallback: fallbacks.value.get(dictKey(phrase)),
+				}),
+				...explain,
+			};
+		}
 		if (!hover || !cue) return null;
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
@@ -330,6 +366,11 @@ function createPopup(
 
 	// Слова выражения под мышью подсвечены вместе (этап 16).
 	const lit = computed((): ReadonlySet<number> => {
+		const range = dragging.value ?? selected.value;
+		if (range) {
+			const { from, to } = span(range);
+			return new Set(Array.from({ length: to - from + 1 }, (_, k) => from + k));
+		}
 		const hover = hovered.value;
 		const hit = hover && idiomAt(idioms.value, hover.i);
 		return hit ? new Set(idiomSpan(hit.idiom)) : NO_TOKENS;
@@ -354,9 +395,12 @@ function createPopup(
 	 * с соседями ±3.
 	 */
 	const explain = (i: number) => {
+		const cue = shown.peek();
+		explainTerm(cue ? tokenize(cue.text)[i]?.text : undefined);
+	};
+	const explainTerm = (term: string | undefined) => {
 		const scene = words.scene;
 		const cue = shown.peek();
-		const term = cue && tokenize(cue.text)[i]?.text;
 		if (!scene || !cue || !term) return;
 		expanded.value = true;
 		const id = explainId(cue, term);
@@ -419,11 +463,29 @@ function createPopup(
 		clearTimeout(closing);
 		closing = setTimeout(() => {
 			hovered.value = null;
+			selected.value = null;
 			expanded.value = false;
 		}, CLOSE_MS);
 	};
-	const enter = (i: number, el: HTMLElement) => {
+	const enter = (i: number, el: HTMLElement, pressed = false) => {
 		keep();
+		const drag = dragging.peek();
+		if (drag && pressed) {
+			batch(() => {
+				selected.value = null;
+				expanded.value = false;
+				dragging.value = { ...drag, to: i };
+			});
+			return;
+		}
+		if (drag) dragging.value = null; // кнопку отпустили за плашкой
+		const sel = selected.peek();
+		// Мышь внутри выделения — попап словосочетания остаётся.
+		if (sel && i >= sel.from && i <= sel.to) return;
+		if (sel) {
+			selected.value = null;
+			expanded.value = false;
+		}
 		if (hovered.peek()?.i === i) return;
 		expanded.value = false;
 		since = performance.now();
@@ -437,20 +499,97 @@ function createPopup(
 			top: word.top - (box?.top ?? 0),
 		};
 	};
+	/** Отпустили кнопку после протяжки: слова `from..to` стали выделением, ищем перевод фразы. */
+	const select = (from: number, to: number, cueEl: HTMLElement) => {
+		const cue = shown.peek();
+		const first = cueEl.querySelector(`.w[data-i="${from}"]`);
+		const last = cueEl.querySelector(`.w[data-i="${to}"]`);
+		if (!cue || !first || !last) return;
+		keep();
+		const a = first.getBoundingClientRect();
+		const b = last.getBoundingClientRect();
+		const box = cueEl.getBoundingClientRect();
+		const sameLine = Math.abs(a.top - b.top) < 1;
+		const center = sameLine ? (a.left + b.right) / 2 : a.left + a.width / 2;
+		batch(() => {
+			hovered.value = null;
+			expanded.value = false;
+			selected.value = {
+				from,
+				to,
+				left: center - box.left,
+				top: Math.min(a.top, b.top) - box.top,
+			};
+		});
+		const phrase = phraseOf(cue, from, to);
+		const key = dictKey(phrase);
+		if (phrases.peek().has(key)) return;
+		const set = (found: DictEntry[] | null) => {
+			phrases.value = new Map(phrases.peek()).set(key, found);
+		};
+		set(null);
+		words.lookup.lookupWords([phrase]).then(
+			(found) => set(found[phrase] ?? []),
+			(error: unknown) => {
+				console.warn("[Words EX] словарь не ответил", error);
+				set([]);
+			},
+		);
+	};
 	return {
 		view,
 		lit,
 		hover: {
 			enter,
+			down(i: number) {
+				// Прежнее выделение остаётся: клик внутри него — объяснение, протяжка уберёт его в `enter`.
+				dragging.value = { from: i, to: i };
+			},
 			click(i: number, el: HTMLElement) {
+				const drag = dragging.peek();
+				dragging.value = null;
+				if (drag && drag.from !== i) {
+					const { from, to } = span({ from: drag.from, to: i });
+					const cueEl = el.closest(".cue");
+					if (cueEl instanceof HTMLElement) select(from, to, cueEl);
+					return;
+				}
+				const sel = selected.peek();
+				const cue = shown.peek();
+				if (sel && cue && i >= sel.from && i <= sel.to) {
+					expanded.value = true;
+					explainTerm(phraseOf(cue, sel.from, sel.to));
+					return;
+				}
+				selected.value = null;
 				enter(i, el);
 				explain(i);
+			},
+			up(cueEl: HTMLElement) {
+				const drag = dragging.peek();
+				dragging.value = null;
+				if (drag && drag.from !== drag.to) {
+					const { from, to } = span(drag);
+					select(from, to, cueEl);
+				}
 			},
 			leave,
 		},
 		on: { keep, leave },
 	};
 }
+
+const span = (s: { from: number; to: number }) => ({
+	from: Math.min(s.from, s.to),
+	to: Math.max(s.from, s.to),
+});
+
+/** Слова реплики `from..to` через пробел: выделенное словосочетание. */
+const phraseOf = (cue: Cue, from: number, to: number) =>
+	tokenize(cue.text)
+		.slice(from, to + 1)
+		.map((token) => token.text)
+		.join(" ");
 
 // Одно слово в разных формах регистра — одно объяснение, как и в кэше.
 const explainId = (cue: Cue, word: string) => `${cue.id}|${dictKey(word)}`;

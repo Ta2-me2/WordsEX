@@ -103,6 +103,56 @@ async function entriesOf(
 	);
 }
 
+// Дополнение внутри фразового глагола: «pull it off» → pull off (F5, этап 16).
+const OBJECTS = new Set([
+	"it",
+	"him",
+	"her",
+	"them",
+	"me",
+	"you",
+	"us",
+	"this",
+	"that",
+	"something",
+	"someone",
+	"somebody",
+]);
+
+/**
+ * Варианты словосочетания для словаря по порядку: как есть, потом без дополнений внутри
+ * («pull it off» → pull off). Одно слово — `[]`: его ищет обычный путь.
+ */
+export function phraseVariants(phrase: string): string[] {
+	const words = dictKey(phrase).split(/\s+/).filter(Boolean);
+	if (words.length < 2) return [];
+	const inner = words.filter(
+		(w, i) => i === 0 || i === words.length - 1 || !OBJECTS.has(w),
+	);
+	return [...new Set([words.join(" "), inner.join(" ")])].filter((v) =>
+		v.includes(" "),
+	);
+}
+
+async function lookupPhrase(
+	reader: DictReader,
+	variants: string[],
+): Promise<DictEntry[]> {
+	for (const variant of variants) {
+		const found = await entriesOf(reader, variant);
+		if (found.length) return found;
+	}
+	// Формы фразы в таблице нет — форма первого слова: «pulled it off» → pull off.
+	for (const variant of variants) {
+		const [head = "", ...rest] = variant.split(" ");
+		for (const lemma of await reader.lemmasOfForm(head)) {
+			const found = await entriesOf(reader, [lemma, ...rest].join(" "));
+			if (found.length) return found;
+		}
+	}
+	return [];
+}
+
 /**
  * Статьи для токена: сначала слово как лемма, затем леммы его форм (`left` → left, leave).
  * Первый вариант написания, у которого что-то нашлось, побеждает. Не нашлось — стяжение по
@@ -112,6 +162,8 @@ export async function lookup(
 	reader: DictReader,
 	token: string,
 ): Promise<DictEntry[]> {
+	const variants = phraseVariants(token);
+	if (variants.length) return lookupPhrase(reader, variants);
 	const words = candidates(token).filter(Boolean);
 	for (const word of words) {
 		const found = await entriesOf(reader, word);

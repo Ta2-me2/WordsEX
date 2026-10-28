@@ -2347,3 +2347,86 @@ test("без ключа (Chrome): идиом нет", async () => {
 		await expect(page.getByTestId("idiom")).toHaveCount(0);
 	});
 });
+
+// Выделение мышью (этап 16b): протяжка от первого слова до второго.
+async function dragWords(page: Page, from: string, to: string) {
+	const a = await word(page, from).boundingBox();
+	const b = await word(page, to).boundingBox();
+	if (!a || !b) throw new Error("нет слова");
+	await page.mouse.move(a.x + 2, a.y + a.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(b.x + b.width - 2, b.y + b.height / 2, { steps: 6 });
+	await page.mouse.up();
+}
+
+test("выделение двух слов — перевод словосочетания из словаря; уход мыши закрывает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, IDIOMS_VIDEO);
+		await peekIdiomCue(page, 2);
+		await dragWords(page, "figured", "out");
+		await expect(popup(page)).toHaveAttribute("data-phrase", "");
+		await expect(popup(page)).toHaveAttribute("data-word", "figured out");
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		const lines = await popup(page).locator(".ru-word").allTextContents();
+		expect(lines.length).toBeGreaterThanOrEqual(1);
+		expect(lines.length).toBeLessThanOrEqual(3);
+		expect(lines[0]).not.toBe("");
+		await expect(litWords(page)).toHaveText(["figured", "out"]);
+		expect((await state(page)).paused).toBe(true);
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+		await expect(litWords(page)).toHaveCount(0);
+	});
+});
+
+test("выделение без статьи в словаре — перевод Chrome", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, IDIOMS_VIDEO);
+		// Пакет Chrome скачивается по клику на кнопку: слово без статьи переводится, когда он готов.
+		await expect.poll(() => translatedLines(page)).toBeGreaterThan(0);
+		await peekIdiomCue(page, 2);
+		await dragWords(page, "the", "truth");
+		await expect(popup(page)).toHaveAttribute(
+			"data-state",
+			"unknown",
+			DICT_LOAD,
+		);
+		await expect(popup(page).locator(".ru-word")).toHaveText("ru: the truth");
+	});
+});
+
+test("выделение «pull it off» с разрывом — статья pull off", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, IDIOMS_VIDEO);
+		await peekIdiomCue(page, 0);
+		await dragWords(page, "pull", "off");
+		await expect(popup(page)).toHaveAttribute("data-word", "pull it off");
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(litWords(page)).toHaveText(["pull", "it", "off"]);
+	});
+});
+
+test("протяжка — 0 запросов; клик внутри выделения — объяснение с упором на словосочетание; слово вне него — обычный попап", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page } = await openIdiomsWithClaude(context, id);
+		await peekIdiomCue(page, 2);
+		await dragWords(page, "figured", "out");
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await page.waitForTimeout(500);
+		expect(api).toMatchObject({ lookup: 0, explain: 0 });
+
+		await word(page, "figured").click();
+		await expect(explanation(page)).toHaveText(
+			"Объяснение (figured out): He figured out the truth.",
+			{ timeout: 4000 },
+		);
+		expect(api.explain).toBe(1);
+		await expect(popup(page)).toHaveAttribute("data-phrase", "");
+
+		await word(page, "He").hover();
+		await expect(popup(page)).toHaveAttribute("data-word", "He");
+		await expect(popup(page)).not.toHaveAttribute("data-phrase", "");
+		await expect(explanation(page)).toHaveCount(0);
+		expect((await state(page)).paused).toBe(true);
+	});
+});

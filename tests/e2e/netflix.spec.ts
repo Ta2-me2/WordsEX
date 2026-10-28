@@ -882,3 +882,31 @@ test("Netflix: идиома подчёркнута, наведение на её
 		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(seeks);
 	});
 });
+
+test("Netflix: выделение двух слов — попап словосочетания; плеер не тронут", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		const seeks = (await pageValue<number[]>(page, "__apiSeeks")).length;
+		const words = page.locator("#words-ex-overlay .w");
+		const a = await words.filter({ hasText: /^First$/ }).boundingBox();
+		const b = await words.filter({ hasText: /^line$/ }).boundingBox();
+		if (!a || !b) throw new Error("нет слов");
+		await page.mouse.move(a.x + 2, a.y + a.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(b.x + b.width - 2, b.y + b.height / 2, { steps: 6 });
+		await page.mouse.up();
+		const popup = page.getByTestId("word-popup");
+		await expect(popup).toHaveAttribute("data-phrase", "");
+		await expect(popup).toHaveAttribute("data-word", "First line");
+		await expect(popup).not.toHaveAttribute("data-state", "loading", {
+			timeout: 20_000,
+		});
+		expect((await state(page)).paused).toBe(true);
+		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(seeks);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});

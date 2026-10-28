@@ -27,6 +27,17 @@ const reader = bundleReader(sample());
 const cardOf = async (token: string) =>
 	wordCard(token, await lookup(reader, token));
 
+describe("словосочетание → карточка", () => {
+	it("gave up → переводы статьи give up", async () => {
+		const card = await cardOf("gave up");
+		expect(card.kind).toBe("words");
+		if (card.kind === "words") {
+			expect(card.words.length).toBeGreaterThanOrEqual(1);
+			expect(card.words.length).toBeLessThanOrEqual(MAX_WORDS);
+		}
+	});
+});
+
 describe("токен → лемма → статья → карточка", () => {
 	it("ran → run: 1–3 перевода, первый перевод каждого значения", async () => {
 		expect(await cardOf("ran")).toEqual({

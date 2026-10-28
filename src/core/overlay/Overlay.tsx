@@ -7,14 +7,19 @@ import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 
 /** Наведение на слова реплики (F5): по нему открывается попап. */
 export interface WordHover {
-	enter(i: number, el: HTMLElement): void;
-	/** Клик по слову: объяснение реплики (F13). */
+	/** `pressed` — левая кнопка зажата: идёт протяжка, а не наведение. */
+	enter(i: number, el: HTMLElement, pressed?: boolean): void;
+	/** Нажатие на слове: может начаться выделение (этап 16). */
+	down?(i: number): void;
+	/** Отпустили на плашке мимо слов: конец выделения. */
+	up?(cue: HTMLElement): void;
+	/** Отпустили на слове: клик по нему (объяснение реплики, F13) или конец выделения. */
 	click?(i: number, el: HTMLElement): void;
 	leave(): void;
 }
 
-// Клик по субтитрам — объяснение реплики, а не пауза сайта: до плеера он не доходит. Без
-// `preventDefault`: выделение мышью нужно этапу 16.
+// Клик по субтитрам — объяснение реплики, а не пауза сайта: до плеера он не доходит.
+// Выделение мышью — своё, по pointer-событиям слов (этап 16): родное в Shadow DOM ненадёжно.
 const SWALLOWED = [
 	"pointerdown",
 	"pointerup",
@@ -57,7 +62,10 @@ function Word({
 			data-ahead={ahead.value || undefined}
 			data-idiom={idiom || undefined}
 			data-lit={on.value || undefined}
-			onPointerEnter={(e) => hover?.enter(token.i, e.currentTarget)}
+			onPointerDown={(e) => e.button === 0 && hover?.down?.(token.i)}
+			onPointerEnter={(e) =>
+				hover?.enter(token.i, e.currentTarget, (e.buttons & 1) === 1)
+			}
 			onPointerUp={(e) => hover?.click?.(token.i, e.currentTarget)}
 			onPointerLeave={() => hover?.leave()}
 		>
@@ -179,6 +187,7 @@ export function Overlay({
 			class="cue"
 			data-testid="cue"
 			onPointerMove={(e) => zone?.move(e)}
+			onPointerUp={(e) => popup?.hover.up?.(e.currentTarget)}
 			onPointerLeave={() => zone?.leave()}
 			ref={swallow}
 		>

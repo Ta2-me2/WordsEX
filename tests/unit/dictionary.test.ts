@@ -9,6 +9,7 @@ import {
 	type DictBundle,
 	type DictMeta,
 	lookup,
+	phraseVariants,
 } from "../../src/core/dictionary";
 import { ensureDictionary, lookupWord } from "../../src/db/dictionary";
 import { openDb, type WordsDb } from "../../src/db/schema";
@@ -36,6 +37,13 @@ describe("варианты написания", () => {
 	it("разговорное → словарное", () => {
 		expect(candidates("Gonna")).toEqual(["gonna", "going"]);
 		expect(candidates("'em")).toEqual(["'em", "them"]);
+	});
+
+	it("словосочетание: как есть, потом без дополнений внутри", () => {
+		expect(phraseVariants("Pull it off")).toEqual(["pull it off", "pull off"]);
+		expect(phraseVariants("gave up")).toEqual(["gave up"]);
+		expect(phraseVariants("ran")).toEqual([]);
+		expect(phraseVariants("it off")).toEqual(["it off"]);
 	});
 
 	it("стяжения по частям", () => {
@@ -73,6 +81,12 @@ describe("поиск в памяти", () => {
 		expect(lemmas(await lookup(reader, "I’m"))).toEqual(["i"]);
 		expect(lemmas(await lookup(reader, "I'd"))).toEqual(["i", "would"]);
 		expect(await lookup(reader, "qwzx'll")).toEqual([]);
+	});
+
+	it("словосочетание: форма из таблицы, дополнение внутри, неизвестное", async () => {
+		expect(lemmas(await lookup(reader, "gave up"))).toEqual(["give up"]);
+		expect(lemmas(await lookup(reader, "Gave it up"))).toEqual(["give up"]);
+		expect(await lookup(reader, "qwzx blorp")).toEqual([]);
 	});
 
 	it("runnin' → running → run", async () => {
@@ -162,6 +176,15 @@ describe("собранный словарь", () => {
 		expect(lemmas(await lookup(reader, "can't"))).toEqual(["can", "not"]);
 		expect(lemmas(await lookup(reader, "gonna"))).toContain("go");
 		expect(lemmas(await lookup(reader, "okay"))).toEqual(["ok"]);
+	});
+
+	it("словосочетания: формы фразовых глаголов (этап 16b)", async () => {
+		expect(lemmas(await lookup(reader, "pulled it off"))).toEqual(["pull off"]);
+		expect(lemmas(await lookup(reader, "figured out"))).toEqual(["figure out"]);
+		expect(lemmas(await lookup(reader, "got away with"))).toEqual([
+			"get away with",
+		]);
+		expect(await lookup(reader, "the qwzx")).toEqual([]);
 	});
 
 	it("у run есть IPA и русское значение", async () => {

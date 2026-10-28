@@ -23,6 +23,8 @@ export interface PopupView {
 	explain?: ExplainView;
 	/** Слово входит в идиому (F5): всё выражение как в реплике и его значение. */
 	idiom?: { text: string; meaning: string };
+	/** Выделенное мышью словосочетание (этап 16). */
+	phrase?: boolean;
 }
 
 export interface PopupHandlers {
@@ -94,6 +96,7 @@ export function WordPopup({
 			data-word={current.card.word}
 			data-wide={explain ? "" : undefined}
 			data-idiom={current.idiom ? "" : undefined}
+			data-phrase={current.phrase ? "" : undefined}
 			style={{ left: `${current.left}px`, top: `${current.top}px` }}
 			onPointerEnter={on.keep}
 			onPointerLeave={on.leave}
