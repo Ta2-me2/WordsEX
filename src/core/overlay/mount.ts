@@ -64,11 +64,8 @@ const STYLE = `
 .w:hover { background: rgba(37, 99, 235, 0.45); }
 /* Автосубтитры (этап 11c): ещё не сказанное слово приглушено. */
 .w[data-ahead] { color: rgba(255, 255, 255, 0.45); }
-/* Идиомы от LLM (F2): пунктир под словами выражения и пробелами между ними. */
-.w[data-idiom], .idiom {
-	text-decoration: underline dashed rgba(255, 233, 168, 0.85);
-	text-decoration-thickness: 2px; text-underline-offset: 0.2em;
-}
+/* Идиомы от LLM (F2): тёплая подложка цвета перевода под всем отрезком, как подсветка под мышью. */
+.idiom { background: rgba(255, 233, 168, 0.2); border-radius: 4px; }
 /* Слова выражения под мышью (F5): подсвечены вместе, как слово под мышью. */
 .w[data-lit] { background: rgba(37, 99, 235, 0.45); }
 .pop {

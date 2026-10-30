@@ -90,8 +90,9 @@ function CueLines({
 }) {
 	const tokens = tokenize(text);
 	const segs = idiomSegments(text, idioms);
-	const inSeg = (s: number, e: number) =>
-		segs.some((g) => g.start <= s && e <= g.end);
+	// Отрезок идиомы, в который целиком попадает `[s, e)`; нет — -1.
+	const segOf = (s: number, e: number) =>
+		segs.findIndex((g) => g.start <= s && e <= g.end);
 	const lines = text.split("\n");
 	const dialogue = lines.length > 1;
 	let offset = 0;
@@ -102,28 +103,45 @@ function CueLines({
 				const to = from + line.length;
 				offset = to + 1;
 				const parts: ComponentChildren[] = dialogue ? ["– "] : [];
+				// Слова отрезка идиомы и пробелы между ними — в одной подложке (этап 16): без зазоров
+				// и скруглений на стыках слов.
+				let group: { seg: number; items: ComponentChildren[] } | null = null;
+				const flush = () => {
+					if (group)
+						parts.push(
+							<span class="idiom" key={`idiom-${group.seg}`}>
+								{group.items}
+							</span>,
+						);
+					group = null;
+				};
+				const push = (item: ComponentChildren, seg: number) => {
+					if (group && group.seg !== seg) flush();
+					if (seg < 0) return void parts.push(item);
+					group ??= { seg, items: [] };
+					group.items.push(item);
+				};
 				let at = from;
 				for (const token of tokens) {
 					if (token.start < from || token.end > to) continue;
-					if (token.start > at) {
-						const gap = text.slice(at, token.start);
-						parts.push(
-							inSeg(at, token.start) ? <span class="idiom">{gap}</span> : gap,
-						);
-					}
+					const seg = segOf(token.start, token.end);
+					if (token.start > at)
+						push(text.slice(at, token.start), segOf(at, token.start));
 					// Ключ — номер токена: у компонента слова он не меняется, и подсветка не устаревает.
-					parts.push(
+					push(
 						<Word
 							key={token.i}
 							token={token}
 							hover={hover}
 							spoken={spoken}
-							idiom={inSeg(token.start, token.end)}
+							idiom={seg >= 0}
 							lit={lit}
 						/>,
+						seg,
 					);
 					at = token.end;
 				}
+				flush();
 				if (at < to) parts.push(text.slice(at, to));
 				return <div class="line">{parts}</div>;
 			})}

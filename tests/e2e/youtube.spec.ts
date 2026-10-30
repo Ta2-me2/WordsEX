@@ -2282,20 +2282,22 @@ async function peekIdiomCue(page: Page, index: number) {
 	await expectPausedAtEnd(page, index);
 }
 
-test("идиомы подчёркнуты пунктиром: сплошная и разорванная; перезагрузка — из кэша, 0 запросов", async () => {
+test("идиомы на тёплой подложке: сплошная — одним отрезком, разорванная — без слова в разрыве; перезагрузка — из кэша, 0 запросов", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { api, page, logs } = await openIdiomsWithClaude(context, id);
 		await peekIdiomCue(page, 0);
 		await expect(idiomWords(page)).toHaveText(["pull", "off"]);
 		await expect(word(page, "it")).not.toHaveAttribute("data-idiom", /.*/);
+		const pieces = page.locator("#words-ex-overlay .idiom");
+		await expect(pieces).toHaveText(["pull", "off"]);
 		expect(
-			await word(page, "pull").evaluate(
-				(el) => getComputedStyle(el).textDecorationStyle,
-			),
-		).toBe("dashed");
+			await pieces
+				.first()
+				.evaluate((el) => getComputedStyle(el).backgroundColor),
+		).toBe("rgba(255, 233, 168, 0.2)");
 		await peekIdiomCue(page, 1);
 		await expect(idiomWords(page)).toHaveText(["gave", "up"]);
-		await expect(page.locator("#words-ex-overlay .idiom")).toHaveCount(1);
+		await expect(pieces).toHaveText(["gave up"]);
 
 		const batches = api.batch;
 		logs.length = 0;

@@ -34,7 +34,7 @@ npm run dictionary # словарь с нуля: дамп kaikki в ~/.words-ex/
 ```
 
 - Один модульный тест: `npx vitest run tests/unit/<файл>.test.ts` или `npx vitest run -t "часть названия"`.
-- Один e2e: `npx wxt build && npx playwright test -g "часть названия"`.
+- Один e2e: `WXT_E2E=1 npx wxt build && npx playwright test -g "часть названия"`. Без `WXT_E2E=1` в сборке настоящий Chrome Translator, а не подделка.
 - Пропали типы `#imports` — `npx wxt prepare`.
 
 ## Стек
