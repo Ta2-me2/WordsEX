@@ -548,25 +548,26 @@ export const fakeGeminiApi = (
 	options: FakeCloudOptions = {},
 ) => fakeCloudApi(context, GEMINI_WIRE, options);
 
-/** Строки таблицы `words` (этап 17): читаем в service worker, где живёт БД. Таблицы ещё нет — `[]`. */
-export async function readWords(
+/** Все строки таблицы: читаем в service worker, где живёт БД. Таблицы ещё нет — `[]`. */
+async function readAll(
 	context: BrowserContext,
+	table: string,
 ): Promise<Record<string, unknown>[]> {
 	const worker =
 		context.serviceWorkers()[0] ??
 		(await context.waitForEvent("serviceworker"));
 	return worker.evaluate(
-		() =>
+		(store) =>
 			new Promise<Record<string, unknown>[]>((done, fail) => {
 				const open = indexedDB.open("words-ex");
 				open.onerror = () => fail(open.error);
 				open.onsuccess = () => {
 					const db = open.result;
-					if (!db.objectStoreNames.contains("words")) {
+					if (!db.objectStoreNames.contains(store)) {
 						db.close();
 						return done([]);
 					}
-					const all = db.transaction("words").objectStore("words").getAll();
+					const all = db.transaction(store).objectStore(store).getAll();
 					all.onerror = () => fail(all.error);
 					all.onsuccess = () => {
 						db.close();
@@ -574,8 +575,21 @@ export async function readWords(
 					};
 				};
 			}),
+		table,
 	);
 }
+
+/** Строки таблицы `words` (этап 17). */
+export const readWords = (context: BrowserContext) => readAll(context, "words");
+
+/** Строки таблицы `peeks` (этап 18). */
+export const readPeeks = (context: BrowserContext) => readAll(context, "peeks");
+
+/** Счётчики дневника по тексту реплики. */
+export const peekCounts = async (context: BrowserContext) =>
+	Object.fromEntries(
+		(await readPeeks(context)).map((row) => [row.text, row.count]),
+	);
 
 /** Строки `usage` серии (этап 8): читаем в service worker, где живёт БД. */
 export async function readUsage(

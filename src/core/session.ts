@@ -2,6 +2,7 @@ import { effect, type ReadonlySignal, signal } from "@preact/signals";
 import { type AsrWord, llmPhrases, phrasesOf } from "./asr";
 import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
+import { createHeard, type DiaryStore, diaryCue } from "./diary";
 import type { Subtitles } from "./episode-status";
 import {
 	CLOCK_START,
@@ -77,6 +78,8 @@ export function startSession(deps: {
 	>;
 	/** Пауза при наведении на субтитры в «всегда» (С2 п. 2); нет — включена. */
 	hoverPause?: ReadonlySignal<boolean>;
+	/** Дневник «не расслышал» (F7); нет — ничего не пишем. */
+	diary?: DiaryStore;
 }): { subtitles: ReadonlySignal<Subtitles> } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
@@ -88,6 +91,8 @@ export function startSession(deps: {
 	let state: NavState = OFF;
 	// Часы подсветки слов: своя перемотка ставит их на цель сразу (этап 11c).
 	let clock: Clock = CLOCK_START;
+	// Что уже звучало в этом просмотре: → не пишет в дневник новую фразу (F7).
+	const heard = createHeard();
 	const tick = (next: Clock) => {
 		clock = next;
 		overlay.tick?.(clock.ms);
@@ -124,7 +129,26 @@ export function startSession(deps: {
 		overlay.setContext?.(next.length ? { cues: next, videoKey } : null);
 	};
 
+	// Запись в дневник не держит навигацию: сбой виден только в консоли.
+	const note = (cue: Cue | null) => {
+		const current = subtitles.peek();
+		if (!cue || current.kind !== "track") return;
+		deps.diary
+			?.notePeek({
+				videoKey: current.videoKey,
+				trackKey: current.trackKey,
+				cueId: cue.id,
+				text: cue.text,
+				startMs: cue.startMs,
+				endMs: cue.endMs,
+			})
+			.catch((error: unknown) =>
+				console.warn("[Words EX] дневник не записался", error),
+			);
+	};
+
 	source.onReset(() => {
+		heard.reset();
 		videoKey = undefined;
 		setCues([]);
 		asr = null;
@@ -210,13 +234,16 @@ export function startSession(deps: {
 			translation?.gesture();
 			return true;
 		}
-		return run(onKey(state, key, player.currentMs(), cues, player.paused()));
+		const step = onKey(state, key, player.currentMs(), cues, player.paused());
+		note(diaryCue(key, step, cues, heard));
+		return run(step);
 	});
 	player.onExternal(() => {
 		hover = hoverExternal();
 		run(onExternal(state));
 	});
 	player.onFrame((mediaMs) => {
+		heard.frame(mediaMs);
 		tick(clockFrame(clock, mediaMs, performance.now()));
 		const step = onFrame(state, mediaMs, cues);
 		const pausing = step.effects.some((e) => e.type === "pause");

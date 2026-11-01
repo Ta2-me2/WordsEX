@@ -108,6 +108,7 @@ export default defineContentScript({
 			label: "YouTube, дорожка от людей или автосубтитры",
 			translation,
 			hoverPause,
+			diary: db,
 		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },

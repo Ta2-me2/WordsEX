@@ -5,6 +5,7 @@ import type {
 	WordRow,
 	WordStore,
 } from "../core/collection";
+import type { DiaryStore, NewPeek, PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
@@ -58,7 +59,15 @@ export type DbRequest =
 			patch: WordRefine;
 	  }
 	| { channel: "words-ex:db"; op: "deleteWord"; id: string }
-	| { channel: "words-ex:db"; op: "recentVideos"; limit: number };
+	| { channel: "words-ex:db"; op: "recentVideos"; limit: number }
+	| { channel: "words-ex:db"; op: "notePeek"; peek: NewPeek }
+	| { channel: "words-ex:db"; op: "peeksOf"; videoKey: string }
+	| {
+			channel: "words-ex:db";
+			op: "setPeekSelected";
+			key: string;
+			selected: boolean;
+	  };
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -83,6 +92,8 @@ export interface LibraryReader {
 	updateWord(id: string, meaning: string): Promise<void>;
 	deleteWord(id: string): Promise<void>;
 	recentVideos(limit: number): Promise<VideoRow[]>;
+	peeksOf(videoKey: string): Promise<PeekRow[]>;
+	setPeekSelected(key: string, selected: boolean): Promise<void>;
 }
 
 /** В контент-скрипте и панели: хранилище через сообщения фону. */
@@ -91,8 +102,17 @@ export function createDbClient(): VideoStore &
 	LibraryReader &
 	WordLookup &
 	WordStore &
-	SceneStore {
+	SceneStore &
+	DiaryStore {
 	return {
+		notePeek: async (peek) => {
+			await call({ channel: CHANNEL, op: "notePeek", peek });
+		},
+		peeksOf: async (videoKey) =>
+			(await call({ channel: CHANNEL, op: "peeksOf", videoKey })) as PeekRow[],
+		setPeekSelected: async (key, selected) => {
+			await call({ channel: CHANNEL, op: "setPeekSelected", key, selected });
+		},
 		addWord: async (row) => {
 			await call({ channel: CHANNEL, op: "addWord", row });
 		},

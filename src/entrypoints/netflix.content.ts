@@ -139,6 +139,7 @@ export default defineContentScript({
 			label: "Netflix, английская дорожка",
 			translation,
 			hoverPause,
+			diary: db,
 		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },

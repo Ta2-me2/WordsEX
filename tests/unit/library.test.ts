@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WordRow } from "../../src/core/collection";
+import type { NewPeek } from "../../src/core/diary";
 import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import {
@@ -13,7 +14,9 @@ import {
 	getTrack,
 	getTranslation,
 	getVideo,
+	notePeek,
 	openVideo,
+	peeksOf,
 	putExplanation,
 	putLookup,
 	putPrepared,
@@ -22,6 +25,7 @@ import {
 	recentVideos,
 	refineWord,
 	savedWords,
+	setPeekSelected,
 	tracksOf,
 	translationsOf,
 	updateWordMeaning,
@@ -254,7 +258,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(6);
+		expect(v2.verno).toBe(7);
 		await v2.delete();
 	});
 
@@ -272,7 +276,7 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(6);
+		expect(v3.verno).toBe(7);
 		await v3.delete();
 	});
 
@@ -292,7 +296,7 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(6);
+		expect(v4.verno).toBe(7);
 		await v4.delete();
 	});
 });
@@ -315,7 +319,7 @@ describe("схема 4 → 5", () => {
 		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v5.lookups.count()).toBe(0);
 		expect(await v5.explanations.count()).toBe(0);
-		expect(v5.verno).toBe(6);
+		expect(v5.verno).toBe(7);
 		await v5.delete();
 	});
 });
@@ -471,8 +475,92 @@ describe("схема 5 → 6", () => {
 		const v6 = openDb(name);
 		expect(await v6.explanations.get("e")).toMatchObject({ text: "Т." });
 		expect(await v6.words.count()).toBe(0);
-		expect(v6.verno).toBe(6);
+		expect(v6.verno).toBe(7);
 		await v6.delete();
+	});
+});
+
+describe("схема 6 → 7", () => {
+	it("БД версии 6 открывается как версия 7: слова на месте, дневник пуст", async () => {
+		const name = `upgrade-${n++}`;
+		const v6 = new Dexie(name);
+		v6.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v6.version(2).stores({ translations: "key, trackKey" });
+		v6.version(3).stores({ usage: "++id, videoKey, at" });
+		v6.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
+		v6.version(5).stores({ lookups: "key, createdAt", explanations: "key" });
+		v6.version(6).stores({ words: "id, videoKey, createdAt" });
+		await v6.table("words").put({ id: "w", videoKey: "v", createdAt: 1 });
+		v6.close();
+
+		const v7 = openDb(name);
+		expect(await v7.words.get("w")).toMatchObject({ videoKey: "v" });
+		expect(await v7.peeks.count()).toBe(0);
+		expect(v7.verno).toBe(7);
+		await v7.delete();
+	});
+});
+
+describe("дневник (F7)", () => {
+	const VIDEO = "netflix:81946364";
+	const peek = (patch: Partial<NewPeek> = {}): NewPeek => ({
+		videoKey: VIDEO,
+		cueId: "7",
+		trackKey: `${VIDEO}:en.human`,
+		text: "Tyler ran away.",
+		startMs: 1000,
+		endMs: 3000,
+		...patch,
+	});
+
+	it("первое нажатие создаёт отмеченную строку со счётчиком 1", async () => {
+		await notePeek(db, peek(), 100);
+		expect(await db.peeks.get(`${VIDEO}:7`)).toEqual({
+			...peek(),
+			key: `${VIDEO}:7`,
+			count: 1,
+			firstAt: 100,
+			lastAt: 100,
+			selected: true,
+		});
+	});
+
+	it("следующее нажатие: +1, новое `lastAt`, прежнее `firstAt`", async () => {
+		await notePeek(db, peek(), 100);
+		await notePeek(db, peek(), 200);
+		expect(await db.peeks.get(`${VIDEO}:7`)).toMatchObject({
+			count: 2,
+			firstAt: 100,
+			lastAt: 200,
+		});
+	});
+
+	it("снятая галочка переживает новое нажатие", async () => {
+		await notePeek(db, peek());
+		await setPeekSelected(db, `${VIDEO}:7`, false);
+		await notePeek(db, peek());
+		expect(await db.peeks.get(`${VIDEO}:7`)).toMatchObject({
+			count: 2,
+			selected: false,
+		});
+	});
+
+	it("фразы серии идут по времени, чужая серия не видна", async () => {
+		await notePeek(db, peek({ cueId: "9", startMs: 9000 }));
+		await notePeek(db, peek({ cueId: "1", startMs: 1000 }));
+		await notePeek(db, peek({ videoKey: "youtube:other" }));
+		expect((await peeksOf(db, VIDEO)).map((row) => row.cueId)).toEqual([
+			"1",
+			"9",
+		]);
+	});
+
+	it("параллельные нажатия не теряются", async () => {
+		await Promise.all(Array.from({ length: 10 }, () => notePeek(db, peek())));
+		expect(await db.peeks.get(`${VIDEO}:7`)).toMatchObject({ count: 10 });
 	});
 });
 

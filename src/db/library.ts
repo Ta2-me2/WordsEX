@@ -1,4 +1,5 @@
 import type { SavedWord, WordRefine, WordRow } from "../core/collection";
+import type { NewPeek, PeekRow } from "../core/diary";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
@@ -209,4 +210,33 @@ export async function deleteWord(db: WordsDb, id: string) {
 export async function savedWords(db: WordsDb): Promise<SavedWord[]> {
 	const rows = await db.words.orderBy("createdAt").reverse().toArray();
 	return rows.map(({ id, lemmas }) => ({ id, lemmas }));
+}
+
+/** +1 фразе дневника (F7). Снятая галочка остаётся снятой, `firstAt` — первое нажатие. */
+export function notePeek(
+	db: WordsDb,
+	peek: NewPeek,
+	now = Date.now(),
+): Promise<void> {
+	const key = `${peek.videoKey}:${peek.cueId}`;
+	return db.transaction("rw", db.peeks, async () => {
+		const old = await db.peeks.get(key);
+		await db.peeks.put(
+			old
+				? { ...old, ...peek, count: old.count + 1, lastAt: now }
+				: { ...peek, key, count: 1, firstAt: now, lastAt: now, selected: true },
+		);
+	});
+}
+
+/** Дневник серии по ходу серии (F12). */
+export const peeksOf = (db: WordsDb, videoKey: string): Promise<PeekRow[]> =>
+	db.peeks.where("videoKey").equals(videoKey).sortBy("startMs");
+
+export async function setPeekSelected(
+	db: WordsDb,
+	key: string,
+	selected: boolean,
+) {
+	await db.peeks.update(key, { selected });
 }

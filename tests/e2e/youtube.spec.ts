@@ -12,8 +12,10 @@ import {
 	fixture,
 	isOn,
 	openEpisodePanel,
+	peekCounts,
 	powerMode,
 	readDb,
+	readPeeks,
 	readUsage,
 	readWords,
 	serveVideo,
@@ -2843,4 +2845,82 @@ test("перезапуск браузера: слово с правкой на �
 	} finally {
 		await rm(profile, { recursive: true, force: true });
 	}
+});
+
+test("дневник: цикл С1 — ← ← ↓ → → ↓ дают верные счётчики", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		await page.keyboard.press("ArrowDown");
+		await expect
+			.poll(() => peekCounts(context))
+			.toMatchObject({ "First line.": 2 });
+		await expectPausedAtEnd(page, 0);
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Third line.");
+		await expectPausedAtEnd(page, 2);
+		await page.keyboard.press("ArrowDown");
+		await expect
+			.poll(() => peekCounts(context))
+			.toEqual({
+				"First line.": 2,
+				"Second line.": 2,
+				"Third line.": 1,
+			});
+		const rows = await readPeeks(context);
+		const second = rows.find((row) => row.text === "Second line.");
+		expect(second).toMatchObject({
+			videoKey: "youtube:e2e",
+			startMs: 4000,
+			endMs: 6000,
+			selected: true,
+		});
+		expect(second?.trackKey).toContain("youtube:e2e");
+	});
+});
+
+test("дневник: → не записывает фразу, которая ещё не звучала", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 2500);
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await page.waitForTimeout(300);
+		expect(await readPeeks(context)).toEqual([]);
+
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect
+			.poll(() => peekCounts(context))
+			.toEqual({
+				"First line.": 1,
+				"Second line.": 1,
+			});
+	});
+});
+
+test("дневник: в «всегда» клавиши не пишут", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setPower(page, true, "always");
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("ArrowDown");
+		await page.waitForTimeout(300);
+		expect(await readPeeks(context)).toEqual([]);
+	});
 });

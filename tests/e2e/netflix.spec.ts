@@ -9,6 +9,7 @@ import {
 	isOn,
 	openEpisodePanel,
 	readDb,
+	readPeeks,
 	readWords,
 	serveVideo,
 	setPower,
@@ -984,5 +985,24 @@ test("Netflix: после автоперехода прошлая серия в�
 		await expect(panel.getByTestId("word-meaning")).toHaveText("реплика");
 		await panel.getByTestId("episode-picker").selectOption("");
 		await expect(panel.getByTestId("words-empty")).toBeVisible();
+	});
+});
+
+test("Netflix: дневник считает ← и ↓", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await page.keyboard.press("ArrowDown");
+		await expect.poll(async () => (await readPeeks(context))[0]?.count).toBe(2);
+		await expectPausedAtEnd(page, 1);
+		const rows = await readPeeks(context);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			text: "Second line.",
+			videoKey: "netflix:1001",
+		});
 	});
 });

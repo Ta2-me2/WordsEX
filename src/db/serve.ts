@@ -1,5 +1,5 @@
 import { browser } from "#imports";
-import { WORDS_AT_KEY } from "../adapters/settings";
+import { PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
 import { lookupWord } from "./dictionary";
 import {
 	addWord,
@@ -9,7 +9,9 @@ import {
 	getTrack,
 	getTranslation,
 	getVideo,
+	notePeek,
 	openVideo,
+	peeksOf,
 	putExplanation,
 	putLookup,
 	putPrepared,
@@ -18,6 +20,7 @@ import {
 	recentVideos,
 	refineWord,
 	savedWords,
+	setPeekSelected,
 	updateWordMeaning,
 	usageOf,
 	wordsOf,
@@ -35,6 +38,10 @@ export async function lookupWords(db: WordsDb, words: string[]) {
 // Слова изменились: вкладки и панель видят ключ в `storage.local` и перечитывают их.
 const wordsChanged = () =>
 	browser.storage.local.set({ [WORDS_AT_KEY]: Date.now() });
+
+// Дневник изменился: панель видит ключ в `storage.local` и перечитывает его.
+const peeksChanged = () =>
+	browser.storage.local.set({ [PEEKS_AT_KEY]: Date.now() });
 
 async function handle(
 	db: WordsDb,
@@ -77,6 +84,15 @@ async function handle(
 	if (req.op === "deleteWord") {
 		await deleteWord(db, req.id);
 		return wordsChanged();
+	}
+	if (req.op === "peeksOf") return peeksOf(db, req.videoKey);
+	if (req.op === "notePeek") {
+		await notePeek(db, req.peek);
+		return peeksChanged();
+	}
+	if (req.op === "setPeekSelected") {
+		await setPeekSelected(db, req.key, req.selected);
+		return peeksChanged();
 	}
 	// Контент-скрипт новее фона (Chrome держит старый service worker): говорим прямо, а не пишем мусор.
 	throw new Error(

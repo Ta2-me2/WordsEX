@@ -54,6 +54,9 @@ export const extensionSettings = (): SettingsStore => ({
 /** Фон записал изменение в `words`: вкладки и панель перечитывают слова. */
 export const WORDS_AT_KEY = "words-ex:words-at";
 
+/** Фон записал изменение в `peeks`: панель перечитывает дневник. */
+export const PEEKS_AT_KEY = "words-ex:peeks-at";
+
 /** Изменения настроек с этими ключами: вкладка подхватывает их на лету. Возвращает отписку. */
 export function onSettingsChange(keys: string[], cb: () => void) {
 	const listener = (changes: Record<string, unknown>) => {
