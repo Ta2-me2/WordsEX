@@ -11,6 +11,7 @@ import {
 	phrasesOf,
 	relocate,
 	segmentWords,
+	splitLong,
 	WORD_MS,
 	wordCount,
 	wordRange,
@@ -248,5 +249,40 @@ describe("нарезка LLM поверх эвристики (этап 11b)", ()
 		};
 		expect(relocate(whole, recut)).toBe("5-7");
 		expect(relocate({ startMs: 99_000, endMs: 99_500 }, recut)).toBeNull();
+	});
+});
+
+describe("splitLong: потолок фразы LLM", () => {
+	const words = (n: number) =>
+		Array.from({ length: n }, (_, k) => `w${k}`).join(" ");
+
+	it("25 слов — как есть", () => {
+		const phrase = { from: 5, to: 29, text: words(25) };
+		expect(splitLong(phrase)).toEqual([phrase]);
+	});
+
+	it("без запятых — пополам, каждая часть не длиннее потолка, слова подряд", () => {
+		const parts = splitLong({ from: 0, to: 79, text: words(80) });
+		expect(
+			parts.map((p) => tokenize(p.text).length).every((n) => n <= 25),
+		).toBe(true);
+		expect(parts[0]?.from).toBe(0);
+		expect(parts.at(-1)?.to).toBe(79);
+		parts.slice(1).forEach((part, i) => {
+			expect(part.from).toBe((parts[i]?.to ?? 0) + 1);
+		});
+	});
+
+	it("запятая ближе к середине важнее самой середины", () => {
+		const list = words(30).split(" ");
+		list[9] = "w9,";
+		list[25] = "w25,";
+		const [first] = splitLong({ from: 0, to: 29, text: list.join(" ") });
+		expect(first?.to).toBe(9);
+	});
+
+	it("текст не лёг на слова — фразу не трогаем", () => {
+		const phrase = { from: 0, to: 3, text: words(30) };
+		expect(splitLong(phrase)).toEqual([phrase]);
 	});
 });

@@ -433,9 +433,9 @@ async function fakeCloudApi(
 		if (request.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: CORS });
 		const { system, text: all } = wire.read(request.postDataJSON());
-		// Слой 2 попапа (этап 15): значение — `в сцене: <слово>`, объяснение — `(<слово клика>)`
+		// Слой 2 попапа (этап 15): форма `base-<слово>`, значение `в сцене: <слово>`, объяснение — `(<слово клика>)`
 		// и реплика, потоком в три куска.
-		const lookup = system.includes('Return "meaning"');
+		const lookup = system.includes('Return "lemma"');
 		// Объяснение — реплика под «Line:» без слова; у пачек — «Translate:».
 		if (lookup || all.includes("Line:\n")) {
 			seen[lookup ? "lookup" : "explain"]++;
@@ -448,6 +448,7 @@ async function fakeCloudApi(
 				? route.fulfill(
 						ok(
 							JSON.stringify({
+								lemma: `base-${all.split("Word: ")[1] ?? ""}`,
 								meaning: `в сцене: ${all.split("Word: ")[1] ?? ""}`,
 							}),
 						),
@@ -546,6 +547,35 @@ export const fakeGeminiApi = (
 	context: BrowserContext,
 	options: FakeCloudOptions = {},
 ) => fakeCloudApi(context, GEMINI_WIRE, options);
+
+/** Строки таблицы `words` (этап 17): читаем в service worker, где живёт БД. Таблицы ещё нет — `[]`. */
+export async function readWords(
+	context: BrowserContext,
+): Promise<Record<string, unknown>[]> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(
+		() =>
+			new Promise<Record<string, unknown>[]>((done, fail) => {
+				const open = indexedDB.open("words-ex");
+				open.onerror = () => fail(open.error);
+				open.onsuccess = () => {
+					const db = open.result;
+					if (!db.objectStoreNames.contains("words")) {
+						db.close();
+						return done([]);
+					}
+					const all = db.transaction("words").objectStore("words").getAll();
+					all.onerror = () => fail(all.error);
+					all.onsuccess = () => {
+						db.close();
+						done(all.result as Record<string, unknown>[]);
+					};
+				};
+			}),
+	);
+}
 
 /** Строки `usage` серии (этап 8): читаем в service worker, где живёт БД. */
 export async function readUsage(

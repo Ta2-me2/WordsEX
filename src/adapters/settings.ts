@@ -51,11 +51,16 @@ export const extensionSettings = (): SettingsStore => ({
 	set: (key, value) => browser.storage.local.set({ [key]: value }),
 });
 
-/** Изменения настроек с этими ключами: вкладка подхватывает их на лету. */
+/** Фон записал изменение в `words`: вкладки и панель перечитывают слова. */
+export const WORDS_AT_KEY = "words-ex:words-at";
+
+/** Изменения настроек с этими ключами: вкладка подхватывает их на лету. Возвращает отписку. */
 export function onSettingsChange(keys: string[], cb: () => void) {
-	browser.storage.local.onChanged.addListener((changes) => {
+	const listener = (changes: Record<string, unknown>) => {
 		if (keys.some((key) => key in changes)) cb();
-	});
+	};
+	browser.storage.local.onChanged.addListener(listener);
+	return () => browser.storage.local.onChanged.removeListener(listener);
 }
 
 /** Вкл/выкл и последний режим (F2, этап 3c): общие для всех вкладок, навсегда. */

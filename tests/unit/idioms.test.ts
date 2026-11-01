@@ -26,12 +26,14 @@ describe("idiomSegments: индексы токенов → отрезки стр
 		expect(text.slice(4, 11)).toBe("gave up");
 	});
 
-	it("разорванная идиома — два отрезка", () => {
+	it("разорванная идиома — один отрезок вместе с разрывающим словом", () => {
 		const text = "We can pull it off.";
-		expect(slices(text, [2, 4])).toEqual(["pull", "off"]);
-		expect(idiomSegments(text, [idiom([2, 4])]).map((s) => s.idiom)).toEqual([
-			0, 0,
-		]);
+		expect(slices(text, [2, 4])).toEqual(["pull it off"]);
+	});
+
+	it("разрывающее слово чужой идиомы рвёт отрезок", () => {
+		const text = "We can pull it off.";
+		expect(slices(text, [3], [[2, 4]])).toEqual(["pull", "it", "off"]);
 	});
 
 	it("перенос строки рвёт отрезок", () => {
@@ -60,7 +62,7 @@ describe("idiomSegments: индексы токенов → отрезки стр
 			"up",
 			"man",
 		]);
-		expect(slices(text, [1, 3])).toEqual(["give", "up"]);
+		expect(slices(text, [1, 3])).toEqual(["give it up"]);
 	});
 
 	it("пустой список — пусто", () => {

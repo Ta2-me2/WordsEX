@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
 	chooseDisplay,
@@ -13,6 +15,7 @@ import {
 	powerMode,
 	readDb,
 	readUsage,
+	readWords,
 	serveVideo,
 	setPower,
 	storePower,
@@ -53,7 +56,9 @@ async function openFakeYoutube(
 								? "e2e-cues-words.json3"
 								: v === "e2i"
 									? "e2e-cues-idioms.json3"
-									: "e2e-cues.json3",
+									: v === "e2s"
+										? "e2e-cues-saved.json3"
+										: "e2e-cues.json3",
 				),
 			});
 		}
@@ -2286,15 +2291,14 @@ test("идиомы на тёплой подложке: сплошная — од
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { api, page, logs } = await openIdiomsWithClaude(context, id);
 		await peekIdiomCue(page, 0);
-		await expect(idiomWords(page)).toHaveText(["pull", "off"]);
-		await expect(word(page, "it")).not.toHaveAttribute("data-idiom", /.*/);
+		await expect(idiomWords(page)).toHaveText(["pull", "it", "off"]);
 		const pieces = page.locator("#words-ex-overlay .idiom");
-		await expect(pieces).toHaveText(["pull", "off"]);
+		await expect(pieces).toHaveText(["pull it off"]);
 		expect(
 			await pieces
 				.first()
 				.evaluate((el) => getComputedStyle(el).backgroundColor),
-		).toBe("rgba(255, 233, 168, 0.2)");
+		).toBe("rgba(255, 233, 168, 0.42)");
 		await peekIdiomCue(page, 1);
 		await expect(idiomWords(page)).toHaveText(["gave", "up"]);
 		await expect(pieces).toHaveText(["gave up"]);
@@ -2311,7 +2315,7 @@ test("идиомы на тёплой подложке: сплошная — од
 		});
 		await page.mouse.click(5, 715);
 		await peekIdiomCue(page, 0);
-		await expect(idiomWords(page)).toHaveText(["pull", "off"]);
+		await expect(idiomWords(page)).toHaveText(["pull", "it", "off"]);
 		expect(api.batch).toBe(batches);
 	});
 });
@@ -2431,4 +2435,412 @@ test("протяжка — 0 запросов; клик внутри выдел�
 		await expect(explanation(page)).toHaveCount(0);
 		expect((await state(page)).paused).toBe(true);
 	});
+});
+
+// Коллекция слов (этап 17): кнопка «+», подсветка, ✓ и список в панели. Фразы `e2s`:
+// «Tyler ran away.», «They run every day.», «She runs and gave up.».
+const SAVED_VIDEO = { id: "e2s", ready: "5 фраз для e2s" };
+const add = (page: Page) => page.getByTestId("word-add");
+const added = (page: Page) => page.getByTestId("word-added");
+const savedWords = (page: Page) =>
+	page.locator("#words-ex-overlay .w[data-saved]");
+
+// Идиом нет: иначе «Tyler ran» стала бы выражением и попап был бы другим.
+async function openSavedWithClaude(
+	context: BrowserContext,
+	id: string,
+	options: Parameters<typeof fakeClaudeApi>[1] = {},
+) {
+	const api = await fakeClaudeApi(context, { idioms: () => [], ...options });
+	await chooseProvider(context, id, "anthropic", TEST_KEY);
+	const { page, logs } = await openFakeYoutube(context, true, SAVED_VIDEO);
+	await expect
+		.poll(() => logs.join("\n"))
+		.toContain("перевод youtube:e2s:en.human: из кэша 0, переведено 5");
+	return { api, page, logs };
+}
+
+// Наводим на слово, ждём карточку (первая загрузка словаря — секунды) и жмём «+».
+async function saveWord(page: Page, text: string) {
+	await word(page, text).hover();
+	await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+	await add(page).click();
+	await expect(added(page)).toBeVisible();
+}
+
+const meaningOf = async (context: BrowserContext) =>
+	(await readWords(context))[0]?.meaning;
+
+test("«+»: сразу ✓ со вспышкой, формы нет; слово со всеми полями, значение в сцене заменяет словарное", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page } = await openSavedWithClaude(context, id, {
+			sceneDelayMs: 500,
+		});
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect(added(page)).toHaveAttribute("data-fresh", "");
+		await expect(add(page)).toHaveCount(0);
+		await expect(popup(page)).toBeVisible();
+		await expect(popup(page).locator("input")).toHaveCount(0);
+		await expect(word(page, "ran")).toHaveAttribute("data-fresh", "true");
+		expect((await state(page)).paused).toBe(true);
+		// До ответа LLM — переводы словаря, потом значение в сцене.
+		expect(await meaningOf(context)).toMatch(/^бегать/);
+		// Сначала начальная форма из словаря, потом от LLM; попап остаётся прежним.
+		expect((await readWords(context))[0]?.term).toBe("run");
+		await expect.poll(() => meaningOf(context)).toBe("в сцене: ran");
+		await expect(word(page, "ran")).toBeVisible();
+		await expect(popup(page)).toContainText("бегать");
+		const rows = await readWords(context);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			videoKey: "youtube:e2s",
+			cueId: "0",
+			startMs: 1000,
+			endMs: 3000,
+			term: "base-ran",
+			lemmas: ["run", "base-ran"],
+			example: "Tyler ran away.",
+			exampleTranslation: "claude: Tyler ran away.",
+		});
+		expect(rows[0]?.generalMeanings).toEqual(
+			expect.arrayContaining([expect.any(String)]),
+		);
+		expect(api.lookup).toBe(1);
+		await expect
+			.poll(async () =>
+				(await readUsage(context, "youtube:e2s")).map((row) => row.kind),
+			)
+			.toContain("lookup");
+	});
+});
+
+test("двойной клик — одно слово; попап на сохранённом слове — ✓ без вспышки", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 0);
+		await word(page, "ran").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await add(page).dblclick();
+		await expect(added(page)).toBeVisible();
+		expect(await readWords(context)).toHaveLength(1);
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+		await word(page, "ran").hover();
+		await expect(added(page)).toBeVisible();
+		await expect(added(page)).not.toHaveAttribute("data-fresh", /.*/);
+	});
+});
+
+test("нажатие на ✓ убирает слово: снова «+», подсветки нет, запись удалена; «+» сохраняет заново", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await added(page).click();
+		await expect(add(page)).toBeVisible();
+		await expect(word(page, "ran")).not.toHaveAttribute("data-saved", /.*/);
+		await expect(popup(page)).toBeVisible();
+		await expect.poll(async () => (await readWords(context)).length).toBe(0);
+		await add(page).click();
+		await expect(added(page)).toHaveAttribute("data-fresh", "");
+		expect(await readWords(context)).toHaveLength(1);
+	});
+});
+
+test("без ключа (Chrome): значение из словаря, запросов нет", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const api = await fakeClaudeApi(context);
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		expect(await meaningOf(context)).toMatch(/^бегать/);
+		expect(api).toEqual({ prepare: 0, batch: 0, lookup: 0, explain: 0 });
+	});
+});
+
+test("сохранённое слово зелёное во всех формах (ran / run / runs) и после перезагрузки", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openSavedWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect(word(page, "ran")).toHaveAttribute("data-saved", "true");
+		// После вспышки слово остаётся зелёным.
+		await expect(word(page, "ran")).toHaveCSS("color", "rgb(57, 255, 138)");
+		await page.mouse.move(5, 5);
+		// ← на паузе подсмотра идёт на фразу раньше: сначала продолжаем просмотр.
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 1);
+		await expect(savedWords(page)).toHaveText(["run"]);
+		await expect(word(page, "They")).not.toHaveAttribute("data-saved", /.*/);
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 2);
+		await expect(savedWords(page)).toHaveText(["runs"]);
+
+		logs.length = 0;
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain(SAVED_VIDEO.ready);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => {
+			v.muted = true;
+			return v.play();
+		});
+		await page.mouse.click(5, 715);
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 1);
+		await expect(savedWords(page)).toHaveText(["run"]);
+	});
+});
+
+test("слово сохранено в другой реплике: сразу ✓, надписей нет; ✓ убирает его и там", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSavedWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await page.mouse.move(5, 5);
+
+		// ← на паузе подсмотра идёт на фразу раньше: сначала продолжаем просмотр.
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 1);
+		await word(page, "run").hover();
+		await expect(added(page)).toBeVisible(DICT_LOAD);
+		await expect(added(page)).not.toHaveAttribute("data-fresh", /.*/);
+		await expect(add(page)).toHaveCount(0);
+		await expect(popup(page)).not.toContainText("уже есть");
+		await added(page).click();
+		await expect(add(page)).toBeVisible();
+		await expect.poll(async () => (await readWords(context)).length).toBe(0);
+	});
+});
+
+test("автосубтитры: «+» даёт ✓ и вспышку, ✓ убирает; знаки препинания загораются со своим словом", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context, true, ASR);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2asr:en.asr: из кэша 0, переведено 2");
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText(
+			"So we went down there and then nobody came back.",
+		);
+		// В самом начале фразы слова ещё впереди — точка приглушена вместе с «back».
+		const dot = page.locator("#words-ex-overlay .mark").last();
+		await expect(dot).toHaveText(".");
+		await expect(word(page, "back")).toHaveAttribute("data-ahead", "true");
+		await expect(dot).toHaveAttribute("data-ahead", "true");
+		await expect
+			.poll(async () => (await state(page)).paused, { timeout: 10_000 })
+			.toBe(true);
+		await expect(word(page, "back")).not.toHaveAttribute("data-ahead", /.*/);
+		await expect(dot).not.toHaveAttribute("data-ahead", /.*/);
+
+		await saveWord(page, "went");
+		await expect(added(page)).toHaveAttribute("data-fresh", "");
+		await expect(word(page, "went")).toHaveAttribute("data-fresh", "true");
+		expect(await readWords(context)).toHaveLength(1);
+		await added(page).click();
+		await expect(add(page)).toBeVisible();
+		await expect(word(page, "went")).not.toHaveAttribute("data-saved", /.*/);
+		await expect.poll(async () => (await readWords(context)).length).toBe(0);
+		expect(api.prepare).toBe(1);
+	});
+});
+
+test("словосочетание: «gave up» сохраняется целиком, оба слова зелёные", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		// Без ключа: начальная форма из словаря, LLM её не заменит.
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 2);
+		await dragWords(page, "gave", "up");
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		expect((await readWords(context))[0]).toMatchObject({
+			term: "give up",
+			lemmas: ["give up"],
+		});
+		await expect(savedWords(page)).toHaveText(["gave", "up"]);
+	});
+});
+
+test("идиома: на «it» сохраняется всё выражение со значением от LLM, без запроса значения", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { api, page } = await openIdiomsWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await word(page, "it").hover();
+		await expect(page.getByTestId("idiom")).toBeVisible(DICT_LOAD);
+		await expect(add(page)).toBeVisible(DICT_LOAD);
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		expect((await readWords(context))[0]).toMatchObject({
+			term: "pull off",
+			meaning: "суметь",
+		});
+		await page.waitForTimeout(300);
+		expect(api.lookup).toBe(0);
+		await expect(savedWords(page)).toHaveText(["pull", "it", "off"]);
+	});
+});
+
+test("артикль: кнопки «+» нет", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		// Вторая фраза `e2w` — «Second line.» / «Is a test.».
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expectPausedAtEnd(page, 1);
+		await word(page, "a").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "note", DICT_LOAD);
+		await expect(add(page)).toHaveCount(0);
+	});
+});
+
+test("панель: слово появляется без перезагрузки, со временем и статусом", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await expect(panel.getByTestId("words-empty")).toBeVisible();
+		await page.bringToFront();
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect(panel.getByTestId("word-row")).toHaveCount(1);
+		await expect(panel.getByTestId("words-empty")).toHaveCount(0);
+		await expect(panel.getByTestId("word-term")).toHaveText("run");
+		await expect(panel.getByTestId("word-meaning")).toHaveText(/^бегать/);
+		await expect(panel.getByTestId("word-time")).toHaveText("0:01");
+		await expect(panel.getByTestId("word-status")).toHaveText("сохранено");
+	});
+});
+
+test("панель: правка значения; Esc и пустой текст ничего не меняют", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await page.bringToFront();
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		const before = await meaningOf(context);
+
+		await panel.getByTestId("word-edit").click();
+		const input = panel.getByTestId("word-meaning-input");
+		await input.fill("сбежал");
+		await input.press("Escape");
+		await expect(panel.getByTestId("word-meaning")).toHaveText(String(before));
+
+		await panel.getByTestId("word-edit").click();
+		await input.fill("   ");
+		await input.press("Enter");
+		await expect(input).toBeVisible();
+		expect(await meaningOf(context)).toBe(before);
+
+		await input.fill("сбежал");
+		await input.press("Enter");
+		await expect(panel.getByTestId("word-meaning")).toHaveText("сбежал");
+		expect((await readWords(context))[0]).toMatchObject({
+			term: "run",
+			lemmas: ["run"],
+			meaning: "сбежал",
+		});
+	});
+});
+
+test("панель: правка важнее значения в сцене, пришедшего позже", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSavedWithClaude(context, id, {
+			sceneDelayMs: 2000,
+		});
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await page.bringToFront();
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await panel.getByTestId("word-edit").click();
+		await panel.getByTestId("word-meaning-input").fill("своё");
+		await panel.getByTestId("word-meaning-input").press("Enter");
+		await expect.poll(() => meaningOf(context)).toBe("своё");
+		await expect
+			.poll(
+				async () =>
+					(await readUsage(context, "youtube:e2s")).filter(
+						(row) => row.kind === "lookup",
+					).length,
+				{ timeout: 5000 },
+			)
+			.toBe(1);
+		await page.waitForTimeout(300);
+		expect(await meaningOf(context)).toBe("своё");
+	});
+});
+
+test("панель: удаление снимает подсветку на странице и возвращает «+»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await page.bringToFront();
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect(word(page, "ran")).toHaveAttribute("data-saved", "true");
+		await panel.getByTestId("word-delete").click();
+		await expect(panel.getByTestId("words-empty")).toBeVisible();
+		expect(await readWords(context)).toHaveLength(0);
+		await expect(word(page, "ran")).not.toHaveAttribute("data-saved", /.*/);
+		await expect(add(page)).toBeVisible();
+	});
+});
+
+test("панель: прошлая серия выбирается и без открытого видео; блоков субтитров у неё нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect
+			.poll(() => readDb(context, "videos", "youtube:e2s"))
+			.toBeTruthy();
+		await page.close();
+
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await expect(panel.getByTestId("episode-empty")).toBeVisible();
+		await panel.getByTestId("episode-picker").selectOption("youtube:e2s");
+		await expect(panel.getByTestId("word-term")).toHaveText("run");
+		await expect(panel.getByTestId("episode-subtitles")).toHaveCount(0);
+	});
+});
+
+test("перезапуск браузера: слово с правкой на месте, субтитры подсвечены", async () => {
+	test.setTimeout(90_000);
+	const profile = await mkdtemp(join(tmpdir(), "words-ex-profile-"));
+	try {
+		await withExtension(
+			BUILD_DIR,
+			async (context, id) => {
+				const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+				const panel = await openEpisodePanel(context, id, "youtube:e2s");
+				await page.bringToFront();
+				await peekIdiomCue(page, 0);
+				await saveWord(page, "ran");
+				await panel.getByTestId("word-edit").click();
+				await panel.getByTestId("word-meaning-input").fill("сбежал");
+				await panel.getByTestId("word-meaning-input").press("Enter");
+				await expect.poll(() => meaningOf(context)).toBe("сбежал");
+			},
+			profile,
+		);
+		await withExtension(
+			BUILD_DIR,
+			async (context, id) => {
+				const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+				const panel = await openEpisodePanel(context, id, "youtube:e2s");
+				await expect(panel.getByTestId("word-term")).toHaveText("run");
+				await expect(panel.getByTestId("word-meaning")).toHaveText("сбежал");
+				await page.bringToFront();
+				await peekIdiomCue(page, 0);
+				await expect(savedWords(page)).toHaveText(["ran"]);
+			},
+			profile,
+		);
+	} finally {
+		await rm(profile, { recursive: true, force: true });
+	}
 });

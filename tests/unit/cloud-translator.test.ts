@@ -314,12 +314,15 @@ describe("слой 2 попапа через фон", () => {
 		const { proxy } = bridge({
 			info: CLAUDE_INFO,
 			translateBatch: none,
-			lookup: async (req) =>
-				`${req.term} в «${req.cue.text}», после «${req.after[0]?.text}»`,
+			lookup: async (req) => ({
+				lemma: "hi",
+				meaning: `${req.term} в «${req.cue.text}», после «${req.after[0]?.text}»`,
+			}),
 		});
-		expect(await proxy.lookup?.({ ...scene, term: "Hi" })).toBe(
-			"Hi в «Hi», после «Bye»",
-		);
+		expect(await proxy.lookup?.({ ...scene, term: "Hi" })).toEqual({
+			lemma: "hi",
+			meaning: "Hi в «Hi», после «Bye»",
+		});
 	});
 
 	it("объяснение: куски потока приходят до итога, по порядку", async () => {

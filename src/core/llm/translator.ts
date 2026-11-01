@@ -1,12 +1,13 @@
-import { isAsrBatch } from "../asr";
+import { isAsrBatch, splitRuns } from "../asr";
 import type { Cue } from "../cues";
 import type { Translator } from "../ports";
-import type { TranslatorInfo } from "../translation";
+import type { BatchItem, TranslatorInfo } from "../translation";
 import type { Tokens, UsageKind } from "../usage";
 import {
 	type Parsed,
 	parseAsrBatch,
 	parseBatch,
+	parseDivide,
 	parseLookup,
 	parsePrep,
 } from "./parse";
@@ -17,6 +18,9 @@ import {
 	BATCH_SCHEMA,
 	BATCH_SYSTEM,
 	batchText,
+	DIVIDE_SCHEMA,
+	DIVIDE_SYSTEM,
+	divideText,
 	EXPLAIN_SYSTEM,
 	explainText,
 	LOOKUP_SCHEMA,
@@ -72,6 +76,7 @@ export type LlmAsk = (
 // Слой 2 попапа отвечает коротко: потолок с запасом на мышление, а не под пачку.
 const LOOKUP_MAX_TOKENS = 1024;
 const EXPLAIN_MAX_TOKENS = 1024;
+const DIVIDE_MAX_TOKENS = 1024;
 
 export function createLlmTranslator(
 	info: TranslatorInfo,
@@ -84,6 +89,39 @@ export function createLlmTranslator(
 	): Promise<Parsed<T>> => {
 		const answer = await ask(request, signal);
 		return answer.ok ? parse(answer.text) : answer;
+	};
+
+	// Модель вернула фразу длиннее потолка, мы её разрезали: перевод делит короткий запрос (п. 150).
+	// Не вышло — у частей остаётся общий перевод: это хуже, но не повод терять пачку.
+	const divideRun = async (
+		run: BatchItem[],
+		videoKey?: string,
+		signal?: AbortSignal,
+	): Promise<void> => {
+		const ru = run[0]?.ru ?? "";
+		try {
+			const answer = await parsed(
+				{
+					system: DIVIDE_SYSTEM,
+					text: divideText(
+						run.map((item) => item.en ?? ""),
+						ru,
+					),
+					schema: DIVIDE_SCHEMA,
+					maxTokens: DIVIDE_MAX_TOKENS,
+					meta: { kind: "batch", videoKey },
+				},
+				(text) => parseDivide(text, run.length),
+				signal,
+			);
+			if (!answer.ok) throw new Error(answer.reason);
+			run.forEach((item, i) => {
+				item.ru = answer.value[i] ?? ru;
+			});
+		} catch (error) {
+			signal?.throwIfAborted();
+			console.warn("[Words EX] перевод длинной фразы не разделился", error);
+		}
 	};
 
 	return {
@@ -124,6 +162,12 @@ export function createLlmTranslator(
 					),
 				signal,
 			);
+			if (asr)
+				await Promise.all(
+					splitRuns(items).map((run) =>
+						divideRun(run, context?.videoKey, signal),
+					),
+				);
 			if (failed.length)
 				console.warn(
 					`[Words EX] ${info.label ?? info.provider} не перевёл фразы: ${failed.map((f) => `${f.id} (${f.reason})`).join(", ")}`,

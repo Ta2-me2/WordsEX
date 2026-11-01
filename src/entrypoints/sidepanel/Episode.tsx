@@ -10,6 +10,8 @@ import {
 } from "../../core/episode-status";
 import type { UsageTotal } from "../../core/usage";
 import { createDbClient } from "../../db/messages";
+import type { VideoRow } from "../../db/schema";
+import { Words } from "./Words";
 
 // Вкладка, чей статус показываем: активная в окне панели. `?tab=` — для E2E: там панель
 // открыта отдельной вкладкой и активна сама.
@@ -22,12 +24,18 @@ async function activeTabId(): Promise<number | null> {
 
 const db = createDbClient();
 
+// Сколько прошлых серий в выборе: последние открытые сверху (F12).
+const RECENT = 20;
+
 /** «Серия» (F12): видео активной вкладки, субтитры, прогресс перевода, токены и цена. */
 export function Episode() {
 	const [tabId, setTabId] = useState<number | null>(null);
 	const [status, setStatus] = useState<EpisodeStatus | null>(null);
 	const [title, setTitle] = useState("");
 	const [usage, setUsage] = useState<UsageTotal | null>(null);
+	const [recent, setRecent] = useState<VideoRow[]>([]);
+	// Выбранная серия; `null` — видео активной вкладки.
+	const [picked, setPicked] = useState<string | null>(null);
 	// Растёт при каждой записи в `storage.session`: новый статус или новая строка `usage`.
 	const [tick, setTick] = useState(0);
 
@@ -51,8 +59,12 @@ export function Episode() {
 		});
 	}, [tabId, tick]);
 
-	const videoKey =
+	const activeKey =
 		status?.subtitles.kind === "track" ? status.subtitles.videoKey : null;
+	const videoKey = picked ?? activeKey;
+	useEffect(() => {
+		void db.recentVideos(RECENT).then(setRecent);
+	}, [activeKey, tick]);
 	useEffect(() => {
 		if (!videoKey) {
 			setTitle("");
@@ -63,20 +75,36 @@ export function Episode() {
 		void db.usageOf(videoKey).then(setUsage);
 	}, [videoKey, tick]);
 
-	if (!status)
-		return (
-			<p class="empty" data-testid="episode-empty">
-				Откройте видео на YouTube или Netflix и включите Words EX кнопкой в
-				плеере.
-			</p>
-		);
-	const translation = translationText(status);
+	const live = status && (picked === null || picked === activeKey);
+	const translation = live ? translationText(status) : null;
+	if (!status && !recent.length) return <Hint />;
 	return (
 		<section class="episode" data-testid="episode">
+			{recent.length > 0 && (
+				<label class="field">
+					Серия
+					<select
+						data-testid="episode-picker"
+						value={picked ?? ""}
+						onChange={(e) => setPicked(e.currentTarget.value || null)}
+					>
+						<option value="">Видео этой вкладки</option>
+						{recent.map((video) => (
+							<option key={video.key} value={video.key}>
+								{videoTitle(video)}
+							</option>
+						))}
+					</select>
+				</label>
+			)}
 			{title && <h2 data-testid="episode-title">{title}</h2>}
 			<dl>
-				<dt>Субтитры</dt>
-				<dd data-testid="episode-subtitles">{subtitlesText(status)}</dd>
+				{live && (
+					<>
+						<dt>Субтитры</dt>
+						<dd data-testid="episode-subtitles">{subtitlesText(status)}</dd>
+					</>
+				)}
 				{translation && (
 					<>
 						<dt>Перевод</dt>
@@ -90,7 +118,17 @@ export function Episode() {
 					</>
 				)}
 			</dl>
-			<p class="empty">Слова и дневник серии — этапы 17–18.</p>
+			{videoKey ? <Words key={videoKey} videoKey={videoKey} /> : <Hint />}
+			<p class="empty">Дневник серии — этап 18.</p>
 		</section>
+	);
+}
+
+function Hint() {
+	return (
+		<p class="empty" data-testid="episode-empty">
+			Откройте видео на YouTube или Netflix и включите Words EX кнопкой в
+			плеере.
+		</p>
 	);
 }

@@ -7,7 +7,9 @@ import {
 	fakeGeminiApi,
 	fixture,
 	isOn,
+	openEpisodePanel,
 	readDb,
+	readWords,
 	serveVideo,
 	setPower,
 	translatedLines,
@@ -908,5 +910,79 @@ test("Netflix: выделение двух слов — попап словос�
 		expect((await state(page)).paused).toBe(true);
 		expect((await pageValue<number[]>(page, "__apiSeeks")).length).toBe(seeks);
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+test("Netflix: «+ в слова» на паузе подсмотра — слово сохранено, плеер не тронут; в другой реплике «уже есть: S01E01»", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		// Метка серии берётся из БД: ждём метаданные.
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1001"))
+			.toMatchObject({ show: "Fake Show", season: 1, episode: 1 });
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		const line = page
+			.locator("#words-ex-overlay .w")
+			.filter({ hasText: /^line$/ });
+		const popup = page.getByTestId("word-popup");
+		await line.hover();
+		await expect(popup).toHaveAttribute("data-state", "words", {
+			timeout: 20_000,
+		});
+		await page.getByTestId("word-add").click();
+		await expect(page.getByTestId("word-added")).toBeVisible();
+		expect(await readWords(context)).toHaveLength(1);
+		expect((await readWords(context))[0]).toMatchObject({
+			videoKey: "netflix:1001",
+			term: "line",
+			example: "First line.",
+		});
+		expect(await pageValue<number>(page, "__playerClicks")).toBe(0);
+		expect((await state(page)).paused).toBe(true);
+
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await line.hover();
+		await expect(page.getByTestId("word-added")).toBeVisible();
+	});
+});
+
+test("Netflix: после автоперехода прошлая серия выбирается в панели, правка работает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1001"))
+			.toMatchObject({ show: "Fake Show", season: 1, episode: 1 });
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await page
+			.locator("#words-ex-overlay .w")
+			.filter({ hasText: /^line$/ })
+			.hover();
+		await page.getByTestId("word-add").click({ timeout: 20_000 });
+		await expect(page.getByTestId("word-added")).toBeVisible();
+		await page.mouse.move(5, 5);
+
+		const panel = await openEpisodePanel(context, id, "netflix:1001");
+		await expect(panel.getByTestId("word-term")).toHaveText("line");
+		await page.bringToFront();
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
+
+		await expect(panel.getByTestId("words-empty")).toBeVisible();
+		await panel.getByTestId("episode-picker").selectOption("netflix:1001");
+		await expect(panel.getByTestId("word-term")).toHaveText("line");
+		await panel.getByTestId("word-edit").click();
+		await panel.getByTestId("word-meaning-input").fill("реплика");
+		await panel.getByTestId("word-meaning-input").press("Enter");
+		await expect(panel.getByTestId("word-meaning")).toHaveText("реплика");
+		await panel.getByTestId("episode-picker").selectOption("");
+		await expect(panel.getByTestId("words-empty")).toBeVisible();
 	});
 });

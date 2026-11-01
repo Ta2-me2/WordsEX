@@ -7,6 +7,7 @@ import {
 	extensionSettings,
 	onSettingsChange,
 	powerStore,
+	WORDS_AT_KEY,
 } from "../adapters/settings";
 import { sendTabStatus } from "../adapters/tab-status";
 import { cloudOf, loadTranslatorChoice } from "../adapters/translators/choice";
@@ -14,6 +15,7 @@ import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
+import { createCollection } from "../core/collection";
 import {
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
@@ -79,6 +81,9 @@ export default defineContentScript({
 		const hoverPause = loadHoverPause(extensionSettings(), (cb) =>
 			onSettingsChange([HOVER_PAUSE_KEY], cb),
 		);
+		// Сохранённые слова: подсветка и ✓. Фон сообщает об изменениях ключом в storage.
+		const collection = createCollection({ store: db, lookup: db });
+		onSettingsChange([WORDS_AT_KEY], () => void collection.refresh());
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
@@ -86,6 +91,7 @@ export default defineContentScript({
 				lookup: db,
 				fallback: translateWord(pack),
 				scene: createScene({ translator: () => cloudOf(choice), store: db }),
+				collection,
 			},
 		});
 		const chrome = createYoutubeChrome(container);

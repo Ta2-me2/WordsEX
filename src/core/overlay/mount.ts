@@ -6,6 +6,13 @@ import {
 	signal,
 } from "@preact/signals";
 import { h, render } from "preact";
+import {
+	type Collection,
+	firstMeaning,
+	savedFor,
+	savedTokens,
+	termLemmas,
+} from "../collection";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
 import { spokenCount } from "../highlight";
@@ -19,6 +26,7 @@ import {
 	type Display,
 	EXPLAIN_CONTEXT,
 	type Idiom,
+	LOOKUP_CONTEXT,
 	neighborsOf,
 	type SceneRequest,
 	translationView,
@@ -62,12 +70,21 @@ const STYLE = `
    (этап 17) мышь дотягивается от слова. Цвет свой, чтобы не сливался с плашкой (живая проверка 14a). */
 .w { pointer-events: auto; border-radius: 3px; }
 .w:hover { background: rgba(37, 99, 235, 0.45); }
-/* Автосубтитры (этап 11c): ещё не сказанное слово приглушено. */
-.w[data-ahead] { color: rgba(255, 255, 255, 0.45); }
+/* Автосубтитры (этап 11c): ещё не сказанное слово приглушено, его знаки препинания — вместе с ним. */
+.w[data-ahead], .mark[data-ahead] { color: rgba(255, 255, 255, 0.45); }
 /* Идиомы от LLM (F2): тёплая подложка цвета перевода под всем отрезком, как подсветка под мышью. */
-.idiom { background: rgba(255, 233, 168, 0.2); border-radius: 4px; }
+.idiom { background: rgba(255, 233, 168, 0.42); border-radius: 4px; }
 /* Слова выражения под мышью (F5): подсвечены вместе, как слово под мышью. */
 .w[data-lit] { background: rgba(37, 99, 235, 0.45); }
+/* Сохранённые слова (F2, этап 17): зелёный текст, по всем сериям. */
+.w[data-saved] { color: #39ff8a; }
+.w[data-saved][data-ahead] { color: rgba(57, 255, 138, 0.45); }
+/* Только что сохранили: слово загорается той же вспышкой, что и ✓. */
+.w[data-saved][data-fresh] { animation: word-saved 0.9s ease-out; }
+@keyframes word-saved {
+	from { color: #fff; text-shadow: 0 0 16px rgba(57, 255, 138, 0.95); }
+	to { color: #39ff8a; text-shadow: 0 0 0 rgba(57, 255, 138, 0); }
+}
 .pop {
 	position: absolute; transform: translate(-50%, calc(-100% - 10px));
 	width: max-content; max-width: 16em; padding: 0.35em 0.8em; border-radius: 8px;
@@ -87,6 +104,24 @@ const STYLE = `
 .pop .explanation {
 	margin-top: 0.35em; padding-top: 0.3em; border-top: 1px solid rgba(255, 255, 255, 0.35);
 	text-align: left; font: 400 16px/1.4 system-ui, sans-serif;
+}
+/* Низ попапа (F6, этап 17): «+», после сохранения ✓ в зелёной рамке. Рамка вспыхивает один раз. */
+.pop .foot {
+	all: unset; box-sizing: border-box; display: block; cursor: pointer; text-align: center;
+	width: calc(100% + 1.6em); margin: 0.35em -0.8em -0.35em; padding: 0.05em 0;
+	border-top: 1px solid rgba(255, 255, 255, 0.35); border-radius: 0 0 8px 8px;
+	font: 600 20px/1.3 system-ui, sans-serif;
+}
+.pop .foot:hover { background: rgba(255, 255, 255, 0.16); }
+.pop .foot[data-saved] {
+	background: none; border-top-color: transparent; color: #39ff8a;
+	box-shadow: inset 0 0 0 1.5px #39ff8a;
+}
+.pop .foot[data-saved]:hover { background: rgba(57, 255, 138, 0.14); }
+.pop .foot[data-fresh] { animation: saved-glow 0.9s ease-out; }
+@keyframes saved-glow {
+	from { box-shadow: inset 0 0 0 2px #39ff8a, 0 0 18px 3px rgba(57, 255, 138, 0.9); }
+	to { box-shadow: inset 0 0 0 1.5px #39ff8a, 0 0 0 0 rgba(57, 255, 138, 0); }
 }
 /* Хвостик к слову. */
 .pop::before {
@@ -111,6 +146,8 @@ export interface OverlayOptions {
 		fallback?: (word: string) => Promise<string | null>;
 		/** Объяснение реплики по клику по слову (F13); нет — только словарь. */
 		scene?: Scene;
+		/** Коллекция слов (F6): подсветка сохранённого, кнопка «+» и ✓. */
+		collection?: Pick<Collection, "saved" | "add" | "refine" | "remove">;
 	};
 }
 
@@ -164,7 +201,14 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	// Дорожка показанных реплик: из неё — соседи для слоя 2 и чья это серия.
 	const context = signal<SceneContext | null>(null);
 	const popup =
-		options.words && createPopup(shown, context, options.words, idioms);
+		options.words &&
+		createPopup(
+			shown,
+			context,
+			options.words,
+			idioms,
+			(id) => t?.control.translations.peek().get(id)?.ru,
+		);
 	const hover = createZone();
 	render(
 		h(Overlay, { shown, spoken, translation, idioms, popup, zone: hover.zone }),
@@ -238,7 +282,9 @@ function createZone() {
 			move(event: PointerEvent) {
 				if (event.movementX || event.movementY) emit(true);
 			},
-			leave: () => emit(false),
+			leave() {
+				emit(false);
+			},
 		},
 		onHover: (cb: (inside: boolean) => void) => void cbs.push(cb),
 	};
@@ -257,6 +303,7 @@ function createPopup(
 	context: ReadonlySignal<SceneContext | null>,
 	words: NonNullable<OverlayOptions["words"]>,
 	idioms: ReadonlySignal<readonly Idiom[]>,
+	ruOf: (id: string) => string | undefined,
 ) {
 	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
 	const articles = signal<Record<string, DictEntry[]> | null>(null);
@@ -273,6 +320,8 @@ function createPopup(
 		left: number;
 		top: number;
 	} | null>(null);
+	// Только что сохранённые слова реплики: горят вспышкой, а не просто меняют цвет.
+	const flashed = signal<ReadonlySet<number>>(NO_TOKENS);
 	// Статьи словосочетаний — по фразе на вкладку; `null` — ещё ищется.
 	const phrases = signal(new Map<string, DictEntry[] | null>());
 	let cueId: string | null = null;
@@ -287,6 +336,7 @@ function createPopup(
 		selected.value = null;
 		articles.value = null;
 		expanded.value = false;
+		flashed.value = NO_TOKENS;
 		if (!cue) return;
 		const id = cue.id;
 		words.lookup
@@ -302,6 +352,12 @@ function createPopup(
 			);
 	});
 
+	const saveOf = (lemmas: string[]) => {
+		const saved = words.collection?.saved.value;
+		return context.value?.videoKey && saved
+			? { ids: savedFor(lemmas, saved) }
+			: undefined;
+	};
 	const view = computed((): PopupView | null => {
 		const hover = hovered.value;
 		const cue = shown.value;
@@ -317,8 +373,13 @@ function createPopup(
 				: {};
 			const at = { left: sel.left, top: sel.top, phrase: true };
 			if (!found)
-				return { ...at, card: { kind: "loading", word: phrase }, ...explain };
+				return {
+					...at,
+					card: { kind: "loading", word: phrase },
+					...explain,
+				};
 			const card = wordCard(phrase, found);
+			const save = saveOf(termLemmas(phrase, found));
 			return {
 				...at,
 				card,
@@ -326,6 +387,7 @@ function createPopup(
 					fallback: fallbacks.value.get(dictKey(phrase)),
 				}),
 				...explain,
+				...(save && { save }),
 			};
 		}
 		if (!hover || !cue) return null;
@@ -349,6 +411,18 @@ function createPopup(
 				...explain,
 			};
 		const card = wordCard(token.text, found[token.text] ?? []);
+		// Артикль (`note`) в слова не берём; выражение — по статье всего выражения.
+		const save =
+			card.kind === "note"
+				? undefined
+				: idiom
+					? saveOf(
+							termLemmas(
+								idiom.text,
+								phrases.value.get(dictKey(idiom.text)) ?? [],
+							),
+						)
+					: saveOf(termLemmas(token.text, found[token.text] ?? []));
 		return {
 			left: hover.left,
 			top: hover.top,
@@ -358,6 +432,7 @@ function createPopup(
 			}),
 			...(idiom && { idiom }),
 			...explain,
+			...(save && { save }),
 		};
 	});
 
@@ -371,6 +446,15 @@ function createPopup(
 		const hover = hovered.value;
 		const hit = hover && idiomAt(idioms.value, hover.i);
 		return hit ? new Set(idiomSpan(hit.idiom)) : NO_TOKENS;
+	});
+
+	// Сохранённые слова показанной реплики (F2): ждут статьи реплики — по ним леммы токенов.
+	const marked = computed((): ReadonlySet<number> => {
+		const cue = shown.value;
+		const found = articles.value;
+		const saved = words.collection?.saved.value;
+		if (!cue || !found || !saved?.length) return NO_TOKENS;
+		return savedTokens(tokenize(cue.text), found, saved);
 	});
 
 	// Слова нет в словаре — один запрос переводчику на слово за вкладку.
@@ -518,7 +602,11 @@ function createPopup(
 				top: Math.min(a.top, b.top) - box.top,
 			};
 		});
-		const phrase = phraseOf(cue, from, to);
+		findPhrase(phraseOf(cue, from, to));
+	};
+
+	// Статья словосочетания или выражения: один запрос на фразу за вкладку.
+	function findPhrase(phrase: string) {
 		const key = dictKey(phrase);
 		if (phrases.peek().has(key)) return;
 		const set = (found: DictEntry[] | null) => {
@@ -532,10 +620,96 @@ function createPopup(
 				set([]);
 			},
 		);
+	}
+
+	// Леммы идиомы — из статьи выражения: «pull it off» и «pulled it off» — одно и то же слово.
+	effect(() => {
+		const text = view.value?.idiom?.text;
+		if (text) findPhrase(text);
+	});
+
+	// Что сохранит «+»: выражение, словосочетание или слово.
+	const target = () => {
+		const now = view.peek();
+		const cue = shown.peek();
+		if (!now?.save || !cue) return null;
+		const sel = selected.peek();
+		const term =
+			now.idiom?.text ??
+			(sel ? phraseOf(cue, sel.from, sel.to) : now.card.word);
+		const entries =
+			phrases.peek().get(dictKey(term)) ?? articles.peek()?.[term];
+		return {
+			term,
+			meaning: firstMeaning(now.card, now.fallback, now.idiom?.meaning),
+			lemma: termLemmas(term, entries ?? [])[0] ?? dictKey(term),
+			idiom: Boolean(now.idiom),
+		};
+	};
+	// Сохраняем сразу, по словарю; начальную форму и её значение в сцене LLM уточняет потом, в
+	// попапе этого не видно. Двойной клик — одно слово.
+	let saving = false;
+	const add = () => {
+		const what = target();
+		const cue = shown.peek();
+		const ctx = context.peek();
+		const collection = words.collection;
+		if (saving || !what || !cue || !ctx?.videoKey || !collection) return;
+		const { term, meaning, lemma, idiom } = what;
+		const { videoKey } = ctx;
+		const exampleTranslation = ruOf(cue.id);
+		const before = marked.peek();
+		saving = true;
+		collection
+			.add({
+				videoKey,
+				cue,
+				term,
+				meaning,
+				...(exampleTranslation && { exampleTranslation }),
+			})
+			.then(
+				async (id) => {
+					saving = false;
+					flashed.value = new Set(
+						[...marked.peek()].filter((n) => !before.has(n)),
+					);
+					// Значение выражения уже пришло с идиомой от LLM: второй запрос не нужен.
+					if (idiom || !words.scene) return;
+					const answer = await words.scene.meaning(
+						{
+							cue,
+							term,
+							...neighborsOf(ctx.cues, [cue], LOOKUP_CONTEXT),
+							videoKey,
+						},
+						lemma,
+					);
+					if (answer.kind === "word")
+						await collection.refine(id, { term, meaning }, answer);
+				},
+				(error: unknown) => {
+					saving = false;
+					console.warn("[Words EX] слово не сохранилось", error);
+				},
+			)
+			.catch((error: unknown) =>
+				console.warn("[Words EX] значение в сцене не пришло", error),
+			);
+	};
+	const remove = (ids: string[]) => {
+		flashed.value = NO_TOKENS;
+		words.collection
+			?.remove(ids)
+			.catch((error: unknown) =>
+				console.warn("[Words EX] слово не убралось", error),
+			);
 	};
 	return {
 		view,
 		lit,
+		marked,
+		flashed,
 		hover: {
 			enter,
 			down(i: number) {
@@ -572,7 +746,7 @@ function createPopup(
 			},
 			leave,
 		},
-		on: { keep, leave },
+		on: { keep, leave, add, remove },
 	};
 }
 

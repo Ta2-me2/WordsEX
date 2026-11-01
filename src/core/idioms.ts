@@ -11,10 +11,10 @@ export interface IdiomSegment {
 }
 
 /**
- * Идиомы → отрезки подчёркивания. Соседние токены одной идиомы на одной строке — один отрезок
- * вместе с пробелом между ними («gave up»). Чужое слово рвёт отрезок: «pull it off» → «pull» и «off».
- * Токен, который уже взяла идиома раньше по списку, второй раз не берётся. Номер вне реплики
- * пропускается. Отрезки идут по порядку `start`.
+ * Идиомы → отрезки подчёркивания. Идиома идёт одним отрезком от первого до последнего слова,
+ * вместе с разрывающими: «pull it off». Рвут отрезок только перенос строки и токен, который уже
+ * взяла идиома раньше по списку: второй раз он не берётся. Номер вне реплики пропускается.
+ * Отрезки идут по порядку `start`.
  */
 export function idiomSegments(
 	text: string,
@@ -24,9 +24,10 @@ export function idiomSegments(
 	const claimed = new Set<number>();
 	const out: IdiomSegment[] = [];
 	idioms.forEach((idiom, k) => {
-		const own = [...new Set(idiom.tokens)]
-			.sort((a, b) => a - b)
-			.filter((n) => tokens[n] && !claimed.has(n));
+		const inCue = idiom.tokens.filter((n) => tokens[n]);
+		const own = idiomSpan({ ...idiom, tokens: inCue }).filter(
+			(n) => !claimed.has(n),
+		);
 		for (const n of own) claimed.add(n);
 		let run: number[] = [];
 		const flush = () => {

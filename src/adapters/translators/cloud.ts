@@ -1,5 +1,5 @@
 import type { Cue } from "../../core/cues";
-import type { Translator } from "../../core/ports";
+import type { LookupAnswer, Translator } from "../../core/ports";
 import {
 	failureOf,
 	type ProviderFailure,
@@ -217,7 +217,10 @@ export function createCloudTranslator(
 				signal,
 			)) as BatchOutcome,
 		lookup: async (req, signal) =>
-			(await call({ id: nextId++, op: "lookup", info, req }, signal)) as string,
+			(await call(
+				{ id: nextId++, op: "lookup", info, req },
+				signal,
+			)) as LookupAnswer,
 		explain: async (req, signal, onText) =>
 			(await call(
 				{ id: nextId++, op: "explain", info, req },

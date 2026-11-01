@@ -1,5 +1,7 @@
 import * as v from "valibot";
+import { asrCueId, splitLong, wordRange } from "../asr";
 import { type Cue, tokenize } from "../cues";
+import type { LookupAnswer } from "../ports";
 import type { BatchItem, Idiom, Prep } from "../translation";
 import { alignPhrases } from "./align";
 
@@ -98,7 +100,7 @@ export function parseBatch(
 
 /**
  * Ответ на пачку автосубтитров (этап 11b): фразы модели выравниваются по словам пачки и получают
- * id-диапазоны; `en` — текст фразы. Годен, только если фразы покрыли пачку (`alignPhrases`)
+ * id-диапазоны; `en` — текст фразы, длинная фраза режется на части. Годен, только если фразы покрыли пачку (`alignPhrases`)
  * и у каждой есть перевод. Идиомы ищутся в тексте фразы.
  */
 export function parseAsrBatch(
@@ -119,14 +121,16 @@ export function parseAsrBatch(
 	if (!aligned.ok) return aligned;
 	return {
 		ok: true,
-		value: aligned.phrases.map(({ id, text: en, index }) => {
+		value: aligned.phrases.flatMap(({ id, text: whole, index }) => {
 			const phrase = phrases[index];
-			return {
-				id,
-				en,
+			const [from = 0, to = 0] = wordRange(id) ?? [];
+			// Перевод у частей пока один: его разделит отдельный запрос (`divideRu`).
+			return splitLong({ from, to, text: whole }).map((part) => ({
+				id: asrCueId(part.from, part.to),
+				en: part.text,
 				ru: phrase?.ru.trim() ?? "",
-				idioms: validIdioms(phrase?.idioms ?? [], en),
-			};
+				idioms: validIdioms(phrase?.idioms ?? [], part.text),
+			}));
 		}),
 	};
 }
@@ -191,15 +195,30 @@ export function parsePrep(text: string): Parsed<Prep> {
 	};
 }
 
-const LookupSchema = v.object({ meaning: v.string() });
+const DivideSchema = v.object({ parts: v.array(v.string()) });
 
-/** Значение в сцене (F5, слой 2): годно непустое. */
-export function parseLookup(text: string): Parsed<string> {
+/** Перевод по частям: годен, только если частей столько же и все непустые. */
+export function parseDivide(text: string, count: number): Parsed<string[]> {
+	const raw = json(text);
+	if (!raw.ok) return raw;
+	const parsed = v.safeParse(DivideSchema, raw.value);
+	if (!parsed.success) return { ok: false, reason: "не по схеме" };
+	const parts = parsed.output.parts.map((part) => part.trim());
+	if (parts.length !== count || parts.some((part) => !part))
+		return { ok: false, reason: "не те части" };
+	return { ok: true, value: parts };
+}
+
+const LookupSchema = v.object({ lemma: v.string(), meaning: v.string() });
+
+/** Начальная форма и её значение в сцене: годны непустые. */
+export function parseLookup(text: string): Parsed<LookupAnswer> {
 	const raw = json(text);
 	if (!raw.ok) return raw;
 	const parsed = v.safeParse(LookupSchema, raw.value);
 	if (!parsed.success) return { ok: false, reason: "не по схеме" };
+	const lemma = parsed.output.lemma.trim();
 	const meaning = parsed.output.meaning.trim();
-	if (!meaning) return { ok: false, reason: "пустое значение" };
-	return { ok: true, value: meaning };
+	if (!lemma || !meaning) return { ok: false, reason: "пустое значение" };
+	return { ok: true, value: { lemma, meaning } };
 }

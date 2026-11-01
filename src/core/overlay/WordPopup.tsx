@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { WordCard } from "../word-card";
 import { parseInline } from "./markdown";
 import { isolate } from "./power";
@@ -25,6 +25,8 @@ export interface PopupView {
 	idiom?: { text: string; meaning: string };
 	/** Выделенное мышью словосочетание (этап 16). */
 	phrase?: boolean;
+	/** Можно сохранить (F6): `ids` — записи этого слова, есть — вместо «+» стоит ✓. Нет поля — кнопки нет. */
+	save?: { ids: string[] };
 }
 
 export interface PopupHandlers {
@@ -32,6 +34,10 @@ export interface PopupHandlers {
 	keep(): void;
 	/** Мышь ушла с попапа. */
 	leave(): void;
+	/** «+»: сохранить слово (F6). */
+	add?(): void;
+	/** ✓: убрать слово из коллекции. */
+	remove?(ids: string[]): void;
 }
 
 const NEEDS_KEY = "нужен ключ";
@@ -65,6 +71,51 @@ function Rich({ text }: { text: string }) {
 				return part.text;
 			})}
 		</>
+	);
+}
+
+// Низ попапа: «+», после сохранения ✓. Вспыхивает, только если нажали здесь: попап, открытый на
+// уже сохранённом слове, спокоен.
+function Foot({
+	ids,
+	onAdd,
+	onRemove,
+}: {
+	ids: string[];
+	onAdd?: () => void;
+	onRemove?: (ids: string[]) => void;
+}) {
+	const [pressed, setPressed] = useState(false);
+	if (ids.length)
+		return (
+			<button
+				type="button"
+				class="foot"
+				data-testid="word-added"
+				data-saved=""
+				data-fresh={pressed ? "" : undefined}
+				aria-label="Убрать из слов"
+				onClick={() => {
+					setPressed(false);
+					onRemove?.(ids);
+				}}
+			>
+				✓
+			</button>
+		);
+	return (
+		<button
+			type="button"
+			class="foot"
+			data-testid="word-add"
+			aria-label="В слова"
+			onClick={() => {
+				setPressed(true);
+				onAdd?.();
+			}}
+		>
+			+
+		</button>
 	);
 }
 
@@ -123,6 +174,14 @@ export function WordPopup({
 				>
 					<Rich text={explainText(explain)} />
 				</div>
+			)}
+			{current.save && (
+				<Foot
+					key={current.card.word}
+					ids={current.save.ids}
+					onAdd={on.add}
+					onRemove={on.remove}
+				/>
 			)}
 		</div>
 	);

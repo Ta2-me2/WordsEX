@@ -33,6 +33,30 @@ function swallow(el: HTMLElement | null) {
 	for (const type of SWALLOWED) el?.addEventListener(type, stop);
 }
 
+const useAhead = (i: number, spoken?: ReadonlySignal<number | null>) =>
+	useComputed(() => {
+		const n = spoken?.value;
+		return n !== null && n !== undefined && i >= n;
+	});
+
+// Знаки препинания при слове: ещё не сказанное слово приглушено вместе с ними (этап 11c).
+function Mark({
+	text,
+	owner,
+	spoken,
+}: {
+	text: string;
+	owner: number;
+	spoken?: ReadonlySignal<number | null>;
+}) {
+	const ahead = useAhead(owner, spoken);
+	return (
+		<span class="mark" data-ahead={ahead.value || undefined}>
+			{text}
+		</span>
+	);
+}
+
 // Слово реплики. Ещё не сказанное (автосубтитры, этап 11c) приглушено: на смене подсветки
 // перерисовывается только это слово, а не плашка.
 function Word({
@@ -41,6 +65,8 @@ function Word({
 	spoken,
 	idiom,
 	lit,
+	marked,
+	flashed,
 }: {
 	token: Token;
 	hover?: WordHover;
@@ -49,12 +75,15 @@ function Word({
 	idiom?: boolean;
 	/** Слова выражения под мышью, подсвеченные вместе. */
 	lit?: ReadonlySignal<ReadonlySet<number>>;
+	/** Сохранённые в коллекцию слова реплики (этап 17). */
+	marked?: ReadonlySignal<ReadonlySet<number>>;
+	/** Только что сохранённые слова: вспышка. */
+	flashed?: ReadonlySignal<ReadonlySet<number>>;
 }) {
-	const ahead = useComputed(() => {
-		const n = spoken?.value;
-		return n !== null && n !== undefined && token.i >= n;
-	});
+	const ahead = useAhead(token.i, spoken);
 	const on = useComputed(() => lit?.value.has(token.i) ?? false);
+	const saved = useComputed(() => marked?.value.has(token.i) ?? false);
+	const fresh = useComputed(() => flashed?.value.has(token.i) ?? false);
 	return (
 		<span
 			class="w"
@@ -62,6 +91,8 @@ function Word({
 			data-ahead={ahead.value || undefined}
 			data-idiom={idiom || undefined}
 			data-lit={on.value || undefined}
+			data-saved={saved.value || undefined}
+			data-fresh={fresh.value || undefined}
 			onPointerDown={(e) => e.button === 0 && hover?.down?.(token.i)}
 			onPointerEnter={(e) =>
 				hover?.enter(token.i, e.currentTarget, (e.buttons & 1) === 1)
@@ -81,12 +112,16 @@ function CueLines({
 	spoken,
 	idioms,
 	lit,
+	marked,
+	flashed,
 }: {
 	text: string;
 	hover?: WordHover;
 	spoken?: ReadonlySignal<number | null>;
 	idioms: readonly Idiom[];
 	lit?: ReadonlySignal<ReadonlySet<number>>;
+	marked?: ReadonlySignal<ReadonlySet<number>>;
+	flashed?: ReadonlySignal<ReadonlySet<number>>;
 }) {
 	const tokens = tokenize(text);
 	const segs = idiomSegments(text, idioms);
@@ -121,12 +156,40 @@ function CueLines({
 					group ??= { seg, items: [] };
 					group.items.push(item);
 				};
+				// Кусок промежутка: знаки — со своим словом, пробелы — сами по себе.
+				const piece = (s: number, e: number, owner?: Token) => {
+					if (s >= e) return;
+					const part = text.slice(s, e);
+					push(
+						owner ? (
+							<Mark
+								key={`mark-${s}`}
+								text={part}
+								owner={owner.i}
+								spoken={spoken}
+							/>
+						) : (
+							part
+						),
+						segOf(s, e),
+					);
+				};
+				// Промежуток между словами: «, » — запятая левому слову, «"» перед словом — правому.
+				const gap = (s: number, e: number, left?: Token, right?: Token) => {
+					const spaces = /\s+\S*$/.exec(text.slice(s, e));
+					if (!spaces) return piece(s, e, left ?? right);
+					const blank = s + spaces.index;
+					const word = text.slice(blank, e).trimStart().length;
+					piece(s, blank, left);
+					piece(blank, e - word);
+					piece(e - word, e, right);
+				};
 				let at = from;
+				let last: Token | undefined;
 				for (const token of tokens) {
 					if (token.start < from || token.end > to) continue;
 					const seg = segOf(token.start, token.end);
-					if (token.start > at)
-						push(text.slice(at, token.start), segOf(at, token.start));
+					gap(at, token.start, last, token);
 					// Ключ — номер токена: у компонента слова он не меняется, и подсветка не устаревает.
 					push(
 						<Word
@@ -136,13 +199,16 @@ function CueLines({
 							spoken={spoken}
 							idiom={seg >= 0}
 							lit={lit}
+							marked={marked}
+							flashed={flashed}
 						/>,
 						seg,
 					);
 					at = token.end;
+					last = token;
 				}
+				gap(at, to, last);
 				flush();
-				if (at < to) parts.push(text.slice(at, to));
 				return <div class="line">{parts}</div>;
 			})}
 		</>
@@ -196,6 +262,10 @@ export function Overlay({
 		on: PopupHandlers;
 		/** Номера слов выражения под мышью. */
 		lit: ReadonlySignal<ReadonlySet<number>>;
+		/** Номера сохранённых слов реплики (этап 17). */
+		marked: ReadonlySignal<ReadonlySet<number>>;
+		/** Номера только что сохранённых слов: вспышка. */
+		flashed: ReadonlySignal<ReadonlySet<number>>;
 	};
 }) {
 	const cue = shown.value;
@@ -217,6 +287,8 @@ export function Overlay({
 					spoken={spoken}
 					idioms={idioms.value}
 					lit={popup?.lit}
+					marked={popup?.marked}
+					flashed={popup?.flashed}
 				/>
 			</div>
 			{view && (

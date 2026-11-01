@@ -87,7 +87,7 @@ export interface Translator {
 		context?: BatchContext,
 	): Promise<BatchOutcome>;
 	/** Значение `req.term` в этой реплике (F5, слой 2): коротко, по-русски. Есть только у LLM. */
-	lookup?(req: SceneRequest, signal?: AbortSignal): Promise<string>;
+	lookup?(req: SceneRequest, signal?: AbortSignal): Promise<LookupAnswer>;
 	/** Объяснение реплики по-русски (F13); текст идёт потоком в `onText`, итог — весь текст. */
 	explain?(
 		req: SceneRequest,
@@ -125,6 +125,12 @@ export interface TranslationStore {
 }
 
 /** Офлайн-словарь (F5): статьи для слов реплики одним запросом. Словарь живёт в IndexedDB фона. */
+/** Ответ LLM на сохранённое слово: начальная форма и её значение в этой реплике. */
+export interface LookupAnswer {
+	lemma: string;
+	meaning: string;
+}
+
 export interface WordLookup {
 	/** Слово как в реплике → статьи; неизвестное — `[]`. */
 	lookupWords(words: string[]): Promise<Record<string, DictEntry[]>>;

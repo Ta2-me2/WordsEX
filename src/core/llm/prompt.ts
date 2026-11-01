@@ -32,7 +32,7 @@ export const ASR_SYSTEM = `You translate English automatic captions of a video i
 The "Translate" section is a stream of recognised speech: the words are right, but sentence boundaries are unreliable and punctuation may be missing.
 
 Rules:
-- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or translate them.
+- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. A phrase must never be longer than 25 words: it has to fit three lines of a subtitle. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or translate them.
 - "text" is the phrase with punctuation and capital letters. Keep every word exactly as it is, in the same order: never add, drop, change, merge or fix words, even if they look misrecognised.
 - "ru" is the translation of that phrase: natural spoken Russian, as short as a good subtitle. Convey meaning and tone, not word order.
 - Russian only. Never leave English words or interjections in "ru": translate them. Latin script is allowed only for names the glossary keeps in Latin.
@@ -83,9 +83,11 @@ export function prepBlock(prep: Prep | undefined): string {
 // трогают. Любая правка здесь — повод поднять `SCENE_PROMPT_VERSION` (`core/scene.ts`).
 
 export const LOOKUP_SYSTEM = `You help a Russian speaker who watches an English TV episode or video by ear.
-You get one subtitle line with its neighbours and one word from that line.
+You get one subtitle line with its neighbours and one word or phrase from that line. It goes to the learner's vocabulary list.
 
-Return "meaning": what this word means in this very line, in Russian — 1 to 4 words or a short phrase, the way a good bilingual dictionary would give the right sense. If the word is part of an idiom or a phrasal verb here, give the meaning of the whole expression. Never explain, never add English, never repeat the word itself.`;
+Return "lemma": the dictionary headword of this word as it is used in this very line: do for doing, see for saw, leave for the verb left, mouse for mice. If the word is part of a phrasal verb or an idiom here, return the headword of the whole expression: give up for gave in "gave up". Lowercase, except for names.
+
+Return "meaning": the Russian translation of that headword in the sense it has in this line — 1 to 4 words or a short phrase, the way a good bilingual dictionary would give the right sense. Translate the headword, not the form from the line: "делать", not "делая"; verbs in the infinitive, nouns in the nominative singular. Never explain, never add English, never repeat the word itself.`;
 
 export const EXPLAIN_SYSTEM = `You help a Russian speaker who watches an English TV episode or video by ear.
 You get one subtitle line with its neighbours for context, and the word the learner clicked in that line. They clicked it because they do not get what it means here or why it is used.
@@ -117,10 +119,30 @@ function sceneParts(req: SceneRequest): string[] {
 	return parts;
 }
 
+export const DIVIDE_SYSTEM = `You get one English sentence cut into numbered parts and its Russian translation.
+
+Split the translation into the same number of parts, so that each Russian part says what the English part with the same number says. Keep the Russian words and their order; only choose where to cut. When the word order differs, move as little as possible.
+
+Return "parts": exactly one non-empty string per English part, in order.`;
+
+/** Разделить перевод: английские части по номерам и перевод целиком. */
+export const divideText = (parts: readonly string[], ru: string): string =>
+	[
+		`Parts:\n${parts.map((part, i) => `${i + 1}. ${part}`).join("\n")}`,
+		`Translation:\n${ru}`,
+	].join("\n\n");
+
+export const DIVIDE_SCHEMA = {
+	type: "object",
+	properties: { parts: { type: "array", items: { type: "string" } } },
+	required: ["parts"],
+	additionalProperties: false,
+};
+
 export const LOOKUP_SCHEMA = {
 	type: "object",
-	properties: { meaning: { type: "string" } },
-	required: ["meaning"],
+	properties: { lemma: { type: "string" }, meaning: { type: "string" } },
+	required: ["lemma", "meaning"],
 	additionalProperties: false,
 };
 

@@ -1,10 +1,13 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { WordRow } from "../../src/core/collection";
 import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import {
 	addUsage,
+	addWord,
+	deleteWord,
 	getExplanation,
 	getLookup,
 	getTrack,
@@ -17,10 +20,14 @@ import {
 	putTrack,
 	putTranslated,
 	recentVideos,
+	refineWord,
+	savedWords,
 	tracksOf,
 	translationsOf,
+	updateWordMeaning,
 	usageOf,
 	usageRowsOf,
+	wordsOf,
 } from "../../src/db/library";
 import { openDb, type WordsDb } from "../../src/db/schema";
 
@@ -247,7 +254,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(5);
+		expect(v2.verno).toBe(6);
 		await v2.delete();
 	});
 
@@ -265,7 +272,7 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(5);
+		expect(v3.verno).toBe(6);
 		await v3.delete();
 	});
 
@@ -285,7 +292,7 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(5);
+		expect(v4.verno).toBe(6);
 		await v4.delete();
 	});
 });
@@ -308,7 +315,7 @@ describe("схема 4 → 5", () => {
 		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v5.lookups.count()).toBe(0);
 		expect(await v5.explanations.count()).toBe(0);
-		expect(v5.verno).toBe(5);
+		expect(v5.verno).toBe(6);
 		await v5.delete();
 	});
 });
@@ -317,6 +324,7 @@ describe("кэш слоя 2", () => {
 	it("значение в сцене и объяснение: запись, чтение по ключу, нет — null", async () => {
 		const lookup = {
 			key: "a",
+			lemma: "run",
 			meaningInContext: "руководил",
 			model: "m",
 			createdAt: 1,
@@ -442,5 +450,86 @@ describe("чтения для сравнения провайдеров (эта�
 			"1",
 		]);
 		expect(await recentVideos(db, 1)).toHaveLength(1);
+	});
+});
+
+describe("схема 5 → 6", () => {
+	it("БД версии 5 открывается как версия 6: данные на месте, слов нет", async () => {
+		const name = `upgrade-${n++}`;
+		const v5 = new Dexie(name);
+		v5.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v5.version(2).stores({ translations: "key, trackKey" });
+		v5.version(3).stores({ usage: "++id, videoKey, at" });
+		v5.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
+		v5.version(5).stores({ lookups: "key, createdAt", explanations: "key" });
+		await v5.table("explanations").put({ key: "e", text: "Т.", model: "m" });
+		v5.close();
+
+		const v6 = openDb(name);
+		expect(await v6.explanations.get("e")).toMatchObject({ text: "Т." });
+		expect(await v6.words.count()).toBe(0);
+		expect(v6.verno).toBe(6);
+		await v6.delete();
+	});
+});
+
+describe("коллекция слов (F6)", () => {
+	const word = (patch: Partial<WordRow>): WordRow => ({
+		id: "w",
+		videoKey: "netflix:81946364",
+		cueId: "1",
+		startMs: 1000,
+		endMs: 3000,
+		term: "ran",
+		lemmas: ["run"],
+		meaning: "бегать",
+		generalMeanings: ["бегать"],
+		example: "Tyler ran away.",
+		createdAt: 1,
+		...patch,
+	});
+
+	it("слова серии идут по времени, чужая серия не видна", async () => {
+		await addWord(db, word({ id: "b", startMs: 9000 }));
+		await addWord(db, word({ id: "a", startMs: 1000 }));
+		await addWord(db, word({ id: "x", videoKey: "youtube:other" }));
+		expect((await wordsOf(db, "netflix:81946364")).map((w) => w.id)).toEqual([
+			"a",
+			"b",
+		]);
+	});
+
+	it("правка меняет только значение; удаление убирает слово", async () => {
+		await addWord(db, word({ id: "a", exportedAt: 5 }));
+		await updateWordMeaning(db, "a", "бежал");
+		expect(await db.words.get("a")).toEqual(
+			word({ id: "a", exportedAt: 5, meaning: "бежал" }),
+		);
+		// Ответ LLM не затирает правку: значение уже не то, что было при сохранении.
+		const patch = { term: "see", lemma: "see", meaning: "видеть" };
+		await refineWord(db, "a", "другое", patch);
+		expect((await db.words.get("a"))?.meaning).toBe("бежал");
+		await refineWord(db, "a", "бежал", patch);
+		expect(await db.words.get("a")).toMatchObject({
+			term: "see",
+			meaning: "видеть",
+			lemmas: expect.arrayContaining(["see"]),
+		});
+		const lemmas = (await db.words.get("a"))?.lemmas.length;
+		await refineWord(db, "a", "видеть", patch);
+		expect((await db.words.get("a"))?.lemmas).toHaveLength(lemmas ?? 0);
+		await deleteWord(db, "a");
+		expect(await db.words.count()).toBe(0);
+	});
+
+	it("savedWords: новые сверху, только id и леммы", async () => {
+		await addWord(db, word({ id: "a", createdAt: 1 }));
+		await addWord(db, word({ id: "b", createdAt: 2 }));
+		const saved = await savedWords(db);
+		expect(saved.map((w) => w.id)).toEqual(["b", "a"]);
+		expect(saved[0]).toEqual({ id: "b", lemmas: word({}).lemmas });
 	});
 });

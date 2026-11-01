@@ -112,6 +112,41 @@ button[type="submit"] {
 .episode dd {
 	margin: 2px 0 0;
 }
+.episode h3 {
+	font-size: 14px;
+	margin: 12px 0 4px;
+}
+.words {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.words li {
+	padding: 8px 0;
+	border-bottom: 1px solid var(--line);
+}
+.words .example {
+	display: block;
+}
+.words button {
+	all: unset;
+	cursor: pointer;
+	color: var(--muted);
+	font-size: 12px;
+	margin: 4px 10px 0 0;
+}
+.words input {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	margin: 4px 0;
+	padding: 4px 6px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
 .sub {
 	margin: 0 0 12px 24px;
 }

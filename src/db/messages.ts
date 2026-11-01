@@ -1,4 +1,10 @@
 import { browser } from "#imports";
+import type {
+	SavedWord,
+	WordRefine,
+	WordRow,
+	WordStore,
+} from "../core/collection";
 import type { DictEntry } from "../core/dictionary";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
@@ -39,7 +45,20 @@ export type DbRequest =
 	| { channel: "words-ex:db"; op: "getLookup"; key: string }
 	| { channel: "words-ex:db"; op: "putLookup"; row: LookupRow }
 	| { channel: "words-ex:db"; op: "getExplanation"; key: string }
-	| { channel: "words-ex:db"; op: "putExplanation"; row: ExplanationRow };
+	| { channel: "words-ex:db"; op: "putExplanation"; row: ExplanationRow }
+	| { channel: "words-ex:db"; op: "addWord"; row: WordRow }
+	| { channel: "words-ex:db"; op: "savedWords" }
+	| { channel: "words-ex:db"; op: "wordsOf"; videoKey: string }
+	| { channel: "words-ex:db"; op: "updateWord"; id: string; meaning: string }
+	| {
+			channel: "words-ex:db";
+			op: "refineWord";
+			id: string;
+			from: string;
+			patch: WordRefine;
+	  }
+	| { channel: "words-ex:db"; op: "deleteWord"; id: string }
+	| { channel: "words-ex:db"; op: "recentVideos"; limit: number };
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -60,6 +79,10 @@ async function call(req: DbRequest): Promise<unknown> {
 export interface LibraryReader {
 	getVideo(key: string): Promise<VideoRow | null>;
 	usageOf(videoKey: string): Promise<UsageTotal>;
+	wordsOf(videoKey: string): Promise<WordRow[]>;
+	updateWord(id: string, meaning: string): Promise<void>;
+	deleteWord(id: string): Promise<void>;
+	recentVideos(limit: number): Promise<VideoRow[]>;
 }
 
 /** В контент-скрипте и панели: хранилище через сообщения фону. */
@@ -67,8 +90,31 @@ export function createDbClient(): VideoStore &
 	TranslationStore &
 	LibraryReader &
 	WordLookup &
+	WordStore &
 	SceneStore {
 	return {
+		addWord: async (row) => {
+			await call({ channel: CHANNEL, op: "addWord", row });
+		},
+		savedWords: async () =>
+			(await call({ channel: CHANNEL, op: "savedWords" })) as SavedWord[],
+		wordsOf: async (videoKey) =>
+			(await call({ channel: CHANNEL, op: "wordsOf", videoKey })) as WordRow[],
+		updateWord: async (id, meaning) => {
+			await call({ channel: CHANNEL, op: "updateWord", id, meaning });
+		},
+		refineWord: async (id, from, patch) => {
+			await call({ channel: CHANNEL, op: "refineWord", id, from, patch });
+		},
+		deleteWord: async (id) => {
+			await call({ channel: CHANNEL, op: "deleteWord", id });
+		},
+		recentVideos: async (limit) =>
+			(await call({
+				channel: CHANNEL,
+				op: "recentVideos",
+				limit,
+			})) as VideoRow[],
 		getLookup: async (key) =>
 			(await call({
 				channel: CHANNEL,

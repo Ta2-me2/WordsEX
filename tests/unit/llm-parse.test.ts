@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Cue } from "../../src/core/cues";
 import {
 	locateExpr,
+	parseAsrBatch,
 	parseBatch,
 	parseLookup,
 	parsePrep,
@@ -169,16 +170,58 @@ describe("locateExpr", () => {
 	});
 });
 
+describe("parseAsrBatch: потолок фразы", () => {
+	const words = Array.from({ length: 30 }, (_, k) => `w${k}`);
+	const stream: Cue = {
+		id: "100-129",
+		startMs: 0,
+		endMs: 1,
+		text: words.join(" "),
+	};
+	const answer = (text: string) =>
+		JSON.stringify({ phrases: [{ text, ru: "перевод", idioms: [] }] });
+
+	it("фраза длиннее 25 слов делится по запятой, перевод один на части", () => {
+		const text = `${words.slice(0, 12).join(" ")}, ${words.slice(12).join(" ")}.`;
+		const parsed = parseAsrBatch(answer(text), [stream]);
+		if (!parsed.ok) throw new Error(parsed.reason);
+		expect(parsed.value.map((item) => item.id)).toEqual(["100-111", "112-129"]);
+		expect(parsed.value[0]?.en).toBe(`${words.slice(0, 12).join(" ")},`);
+		expect(parsed.value[1]?.en).toBe(`${words.slice(12).join(" ")}.`);
+		expect(parsed.value.map((item) => item.ru)).toEqual(["перевод", "перевод"]);
+	});
+
+	it("идиома остаётся у той части, где её слова", () => {
+		const text = `${words.slice(0, 12).join(" ")}, ${words.slice(12).join(" ")}.`;
+		const parsed = parseAsrBatch(
+			JSON.stringify({
+				phrases: [
+					{
+						text,
+						ru: "перевод",
+						idioms: [{ expr: "w20 w21", meaning: "значение" }],
+					},
+				],
+			}),
+			[stream],
+		);
+		if (!parsed.ok) throw new Error(parsed.reason);
+		expect(parsed.value[0]?.idioms).toEqual([]);
+		expect(parsed.value[1]?.idioms).toHaveLength(1);
+	});
+});
+
 describe("parseLookup", () => {
-	it("значение без пробелов по краям", () => {
-		expect(parseLookup(JSON.stringify({ meaning: " руководил " }))).toEqual({
-			ok: true,
-			value: "руководил",
-		});
+	it("форма и значение без пробелов по краям", () => {
+		expect(
+			parseLookup(JSON.stringify({ lemma: " run ", meaning: " руководить " })),
+		).toEqual({ ok: true, value: { lemma: "run", meaning: "руководить" } });
 	});
 
 	it.each([
-		["пустое значение", JSON.stringify({ meaning: "  " })],
+		["пустое значение", JSON.stringify({ lemma: "run", meaning: "  " })],
+		["пустая форма", JSON.stringify({ lemma: " ", meaning: "руководить" })],
+		["нет формы", JSON.stringify({ meaning: "руководить" })],
 		["не JSON", "руководил"],
 		["не по схеме", JSON.stringify({ text: "руководил" })],
 	])("%s — не годен", (_, text) => {

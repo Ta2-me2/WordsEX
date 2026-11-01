@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import type { WordRow } from "../core/collection";
 import type { DictEntry } from "../core/dictionary";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type { TranslationRecord } from "../core/translation";
@@ -21,6 +22,7 @@ export type WordsDb = Dexie & {
 	meta: EntityTable<MetaRow, "key">;
 	lookups: EntityTable<LookupRow, "key">;
 	explanations: EntityTable<ExplanationRow, "key">;
+	words: EntityTable<WordRow, "id">;
 };
 
 /** Словоформа и её леммы: `left → [leave]`. */
@@ -55,5 +57,7 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
 	// Этап 15: значение в сцене и объяснение реплики от LLM (F5 слой 2, F13).
 	db.version(5).stores({ lookups: "key, createdAt", explanations: "key" });
+	// Этап 17: коллекция слов (F6).
+	db.version(6).stores({ words: "id, videoKey, createdAt" });
 	return db;
 }

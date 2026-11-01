@@ -1,6 +1,9 @@
 import { browser } from "#imports";
+import { WORDS_AT_KEY } from "../adapters/settings";
 import { lookupWord } from "./dictionary";
 import {
+	addWord,
+	deleteWord,
 	getExplanation,
 	getLookup,
 	getTrack,
@@ -12,7 +15,12 @@ import {
 	putPrepared,
 	putTrack,
 	putTranslated,
+	recentVideos,
+	refineWord,
+	savedWords,
+	updateWordMeaning,
 	usageOf,
+	wordsOf,
 } from "./library";
 import { CHANNEL, type DbRequest, type DbResponse } from "./messages";
 import type { WordsDb } from "./schema";
@@ -23,6 +31,10 @@ export async function lookupWords(db: WordsDb, words: string[]) {
 	const found = await Promise.all(unique.map((word) => lookupWord(db, word)));
 	return Object.fromEntries(unique.map((word, i) => [word, found[i]]));
 }
+
+// Слова изменились: вкладки и панель видят ключ в `storage.local` и перечитывают их.
+const wordsChanged = () =>
+	browser.storage.local.set({ [WORDS_AT_KEY]: Date.now() });
 
 async function handle(
 	db: WordsDb,
@@ -47,6 +59,25 @@ async function handle(
 	if (req.op === "putLookup") return putLookup(db, req.row);
 	if (req.op === "getExplanation") return getExplanation(db, req.key);
 	if (req.op === "putExplanation") return putExplanation(db, req.row);
+	if (req.op === "savedWords") return savedWords(db);
+	if (req.op === "wordsOf") return wordsOf(db, req.videoKey);
+	if (req.op === "recentVideos") return recentVideos(db, req.limit);
+	if (req.op === "addWord") {
+		await addWord(db, req.row);
+		return wordsChanged();
+	}
+	if (req.op === "updateWord") {
+		await updateWordMeaning(db, req.id, req.meaning);
+		return wordsChanged();
+	}
+	if (req.op === "refineWord") {
+		await refineWord(db, req.id, req.from, req.patch);
+		return wordsChanged();
+	}
+	if (req.op === "deleteWord") {
+		await deleteWord(db, req.id);
+		return wordsChanged();
+	}
 	// Контент-скрипт новее фона (Chrome держит старый service worker): говорим прямо, а не пишем мусор.
 	throw new Error(
 		`фон не знает операцию «${(req as { op: string }).op}»: перезагрузите расширение`,

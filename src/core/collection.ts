@@ -1,0 +1,240 @@
+import { signal } from "@preact/signals";
+import type { Cue, Token } from "./cues";
+import { contraction, type DictEntry, dictKey } from "./dictionary";
+import type { LookupAnswer, WordLookup } from "./ports";
+import { type WordCard, wordCard } from "./word-card";
+
+// Коллекция слов (F6): «+» и ✓ в попапе, подсветка сохранённого.
+
+/** Строка `words` (SPEC §5). `lemmas` — только для подсветки и дублей, в Words не уходит. */
+export interface WordRow {
+	id: string;
+	videoKey: string;
+	cueId: string;
+	startMs: number;
+	endMs: number;
+	/** Начальная форма: run, give up. Форма из субтитров остаётся в `example`. */
+	term: string;
+	lemmas: string[];
+	meaning: string;
+	generalMeanings: string[];
+	ipa?: string;
+	example: string;
+	exampleTranslation?: string;
+	audioKey?: string;
+	createdAt: number;
+	exportedAt?: number;
+}
+
+/** Сохранённое слово на вкладке: подсветка и ✓ в попапе. */
+export interface SavedWord {
+	id: string;
+	lemmas: string[];
+}
+
+/** Что попап передаёт в `add`; `term` — как в реплике, остальное коллекция берёт из словаря. */
+export interface NewWord {
+	videoKey: string;
+	cue: Cue;
+	term: string;
+	meaning: string;
+	exampleTranslation?: string;
+}
+
+/** Хранилище слов; БД живёт в фоне. */
+export interface WordStore {
+	savedWords(): Promise<SavedWord[]>;
+	addWord(row: WordRow): Promise<void>;
+	deleteWord(id: string): Promise<void>;
+	refineWord(id: string, from: string, patch: WordRefine): Promise<void>;
+}
+
+/** Что LLM уточняет после сохранения. `lemma` добавляется к `lemmas`, а не заменяет их. */
+export interface WordRefine {
+	term: string;
+	lemma: string;
+	meaning: string;
+	generalMeanings?: string[];
+	ipa?: string;
+}
+
+/** Леммы слова или словосочетания. Стяжение — только оно само: иначе `I'm` подсветит все формы be. */
+export function termLemmas(
+	term: string,
+	entries: readonly DictEntry[],
+): string[] {
+	const key = dictKey(term);
+	if (contraction(key)) return [key];
+	const lemmas = [...new Set(entries.map((entry) => entry.lemma))];
+	return lemmas.length ? lemmas : [key];
+}
+
+/** Начальная форма по словарю, до ответа LLM. Стяжение и слово без статьи — как есть. */
+export function baseForm(term: string, entries: readonly DictEntry[]): string {
+	if (contraction(dictKey(term))) return term;
+	return entries[0]?.lemma ?? term;
+}
+
+// Сколько чужих слов может стоять между словами выражения: «pull it off», «gave it all up».
+const MAX_GAP = 2;
+
+function matchAt(
+	sets: readonly Set<string>[],
+	start: number,
+	parts: readonly string[],
+): number[] | null {
+	if (!sets[start]?.has(parts[0] ?? "")) return null;
+	const hit = [start];
+	for (const part of parts.slice(1)) {
+		const prev = hit.at(-1) ?? start;
+		const next = sets
+			.slice(prev + 1, prev + 2 + MAX_GAP)
+			.findIndex((set) => set.has(part));
+		if (next < 0) return null;
+		hit.push(prev + 1 + next);
+	}
+	return hit;
+}
+
+/**
+ * Номера токенов реплики, которые надо выделить (F2). Выражение — от первого слова до последнего,
+ * вместе с разрывающими: «pull it off». У токена считается и он сам: выражение без статьи лежит
+ * как в реплике («pulled it off»), а леммы его слов — уже другие.
+ */
+export function savedTokens(
+	tokens: readonly Token[],
+	found: Record<string, DictEntry[]>,
+	saved: readonly SavedWord[],
+): Set<number> {
+	const sets = tokens.map(
+		(token) =>
+			new Set([
+				dictKey(token.text),
+				...termLemmas(token.text, found[token.text] ?? []),
+			]),
+	);
+	const out = new Set<number>();
+	for (const word of saved)
+		for (const lemma of word.lemmas) {
+			const parts = lemma.split(" ");
+			for (let i = 0; i < tokens.length; i++) {
+				const hit = matchAt(sets, i, parts);
+				for (let n = i; hit && n <= (hit.at(-1) ?? i); n++) out.add(n);
+			}
+		}
+	return out;
+}
+
+/** Записи этого слова в коллекции (F6), во всех сериях: есть — в попапе ✓. */
+export const savedFor = (
+	lemmas: readonly string[],
+	saved: readonly SavedWord[],
+): string[] =>
+	saved
+		.filter((word) => word.lemmas.some((lemma) => lemmas.includes(lemma)))
+		.map((word) => word.id);
+
+/** Значение при сохранении: выражение — значение от LLM, слово — переводы попапа. */
+export function firstMeaning(
+	card: WordCard | { kind: "loading"; word: string },
+	fallback: string | null | undefined,
+	idiomMeaning?: string,
+): string {
+	if (idiomMeaning) return idiomMeaning;
+	if (card.kind === "words") return card.words.join(", ");
+	if (card.kind === "unknown") return fallback ?? "";
+	return "";
+}
+
+/** Статус слова (F6). */
+export const wordStatus = (row: Pick<WordRow, "exportedAt">) =>
+	row.exportedAt ? "экспортировано" : "сохранено";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Тайм-код реплики: 12:34, с часами — 1:02:03. */
+export function timeCode(ms: number): string {
+	const total = Math.floor(ms / 1000);
+	const h = Math.floor(total / 3600);
+	const m = Math.floor((total % 3600) / 60);
+	const s = total % 60;
+	return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+/** Слова вкладки. `saved` — все сохранённые, новые сверху. */
+export function createCollection(deps: {
+	store: WordStore;
+	lookup: WordLookup;
+	now?: () => number;
+}) {
+	const saved = signal<readonly SavedWord[]>([]);
+	const refresh = () =>
+		deps.store.savedWords().then(
+			(list) => {
+				saved.value = list;
+			},
+			(error: unknown) =>
+				console.warn("[Words EX] слова не прочитались", error),
+		);
+	void refresh();
+	return {
+		saved,
+		refresh,
+		/** Сохраняет слово и возвращает `id`. Ошибка записи — исключение. */
+		async add(word: NewWord): Promise<string> {
+			const { term, cue } = word;
+			const entries = (await deps.lookup.lookupWords([term]))[term] ?? [];
+			const card = wordCard(term, entries);
+			const ipa = entries[0]?.ipa;
+			const id = crypto.randomUUID();
+			await deps.store.addWord({
+				id,
+				videoKey: word.videoKey,
+				cueId: cue.id,
+				startMs: cue.startMs,
+				endMs: cue.endMs,
+				term: baseForm(term, entries),
+				lemmas: termLemmas(term, entries),
+				meaning: word.meaning,
+				generalMeanings: card.kind === "words" ? card.words : [],
+				...(ipa && { ipa }),
+				example: cue.text,
+				...(word.exampleTranslation && {
+					exampleTranslation: word.exampleTranslation,
+				}),
+				createdAt: (deps.now ?? Date.now)(),
+			});
+			await refresh();
+			return id;
+		},
+		/** ✓ в попапе: слово убрано совсем, снова «+». */
+		async remove(ids: readonly string[]) {
+			await Promise.all(ids.map((id) => deps.store.deleteWord(id)));
+			await refresh();
+		},
+		/**
+		 * Ответ LLM после сохранения: начальная форма и её значение в этой реплике. Правку значения
+		 * в панели не затирает. Стяжение остаётся собой (`termLemmas`). Статья — той формы, что
+		 * назвала LLM: у `saw` в смысле «видел» IPA и значения от `see`.
+		 */
+		async refine(
+			id: string,
+			word: { term: string; meaning: string },
+			{ lemma, meaning }: LookupAnswer,
+		) {
+			const base = contraction(dictKey(word.term)) ? word.term : lemma;
+			const entries = (await deps.lookup.lookupWords([base]))[base] ?? [];
+			const card = wordCard(base, entries);
+			const ipa = entries[0]?.ipa;
+			await deps.store.refineWord(id, word.meaning, {
+				term: base,
+				lemma: dictKey(base),
+				meaning,
+				...(card.kind === "words" && { generalMeanings: card.words }),
+				...(ipa && { ipa }),
+			});
+		},
+	};
+}
+
+export type Collection = ReturnType<typeof createCollection>;

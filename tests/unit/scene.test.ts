@@ -56,7 +56,7 @@ function llm() {
 		translateBatch: async () => ({ items: [] }),
 		lookup: async (r) => {
 			calls.lookup++;
-			return `значение ${r.term}`;
+			return { lemma: "run", meaning: `значение ${r.term}` };
 		},
 		explain: async (_r, _signal, onText) => {
 			calls.explain++;
@@ -78,21 +78,24 @@ describe("значение в сцене", () => {
 			now: () => 7,
 		});
 		expect(await scene.meaning(req("ran"), "run")).toEqual({
-			kind: "text",
-			text: "значение ran",
+			kind: "word",
+			lemma: "run",
+			meaning: "значение ran",
 			cached: false,
 		});
 		expect([...store.lookups.values()]).toEqual([
 			{
 				key: await lookupKey("run", ran),
+				lemma: "run",
 				meaningInContext: "значение ran",
 				model: "claude-haiku-5-5",
 				createdAt: 7,
 			},
 		]);
 		expect(await scene.meaning(req("ran"), "run")).toEqual({
-			kind: "text",
-			text: "значение ran",
+			kind: "word",
+			lemma: "run",
+			meaning: "значение ran",
 			cached: true,
 		});
 		expect(calls.lookup).toBe(1);
@@ -170,7 +173,7 @@ describe("значение в сцене", () => {
 		);
 		const offline = createScene({ translator: () => null, store });
 		expect(await offline.meaning(req("ran"), "run")).toMatchObject({
-			kind: "text",
+			kind: "word",
 			cached: true,
 		});
 	});
@@ -184,7 +187,7 @@ describe("значение в сцене", () => {
 		};
 		const scene = createScene({ translator: () => translator, store });
 		expect(await scene.meaning(req("ran"), "run")).toMatchObject({
-			text: "значение ran",
+			meaning: "значение ran",
 		});
 		expect(calls.lookup).toBe(1);
 		vi.restoreAllMocks();

@@ -1,18 +1,20 @@
 import type { Cue } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
-import type { Translator } from "./ports";
+import type { LookupAnswer, Translator } from "./ports";
 import type { SceneRequest } from "./translation";
 
 // Слой 2 попапа (F5) и «Объясни фразу» (F13): сначала кэш, потом LLM, ответ — в кэш.
 // Попадание в кэш — 0 запросов и 0 строк `usage`.
 
 /** Растёт с любой правкой `LOOKUP_SYSTEM`, `EXPLAIN_SYSTEM` и их текста запроса: старый кэш — другим промптом. */
-export const SCENE_PROMPT_VERSION = 4;
+export const SCENE_PROMPT_VERSION = 5;
 
 /** Значение в сцене (SPEC §5, `lookups`). */
 export interface LookupRow {
 	/** `hash(lemma, cueText)` */
 	key: string;
+	/** Начальная форма слова в этой реплике; `meaningInContext` — её значение. */
+	lemma: string;
 	meaningInContext: string;
 	model: string;
 	createdAt: number;
@@ -70,6 +72,11 @@ export type SceneAnswer =
 	| { kind: "text"; text: string; cached: boolean }
 	| { kind: "needs-key" };
 
+/** Значение сохранённого слова: начальная форма и её значение или «нужен ключ». */
+export type MeaningAnswer =
+	| ({ kind: "word"; cached: boolean } & LookupAnswer)
+	| { kind: "needs-key" };
+
 // Кэш — не главное: не прочитался или не записался — запрос всё равно идёт, ответ всё равно показан.
 async function quietly<T>(what: string, job: Promise<T>): Promise<T | null> {
 	try {
@@ -99,25 +106,31 @@ export function createScene({
 			req: SceneRequest & { term: string },
 			lemma: string,
 			signal?: AbortSignal,
-		): Promise<SceneAnswer> {
+		): Promise<MeaningAnswer> {
 			const key = await lookupKey(lemma, req.cue);
 			const cached = await quietly("чтение", store.getLookup(key));
 			signal?.throwIfAborted();
 			if (cached)
-				return { kind: "text", text: cached.meaningInContext, cached: true };
+				return {
+					kind: "word",
+					lemma: cached.lemma,
+					meaning: cached.meaningInContext,
+					cached: true,
+				};
 			const t = translator();
 			if (!t?.lookup) return { kind: "needs-key" };
-			const text = await t.lookup(req, signal);
+			const answer = await t.lookup(req, signal);
 			await quietly(
 				"запись",
 				store.putLookup({
 					key,
-					meaningInContext: text,
+					lemma: answer.lemma,
+					meaningInContext: answer.meaning,
 					model: t.info.model,
 					createdAt: now(),
 				}),
 			);
-			return { kind: "text", text, cached: false };
+			return { kind: "word", ...answer, cached: false };
 		},
 
 		/** Из кэша текст приходит в `onText` целиком, одним куском. */

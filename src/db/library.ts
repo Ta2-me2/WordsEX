@@ -1,3 +1,4 @@
+import type { SavedWord, WordRefine, WordRow } from "../core/collection";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
@@ -165,4 +166,47 @@ export async function getExplanation(
 
 export async function putExplanation(db: WordsDb, row: ExplanationRow) {
 	await db.explanations.put(row);
+}
+
+export async function addWord(db: WordsDb, row: WordRow) {
+	await db.words.add(row);
+}
+
+/** Слова серии по ходу серии (F12). */
+export const wordsOf = (db: WordsDb, videoKey: string): Promise<WordRow[]> =>
+	db.words.where("videoKey").equals(videoKey).sortBy("startMs");
+
+export async function updateWordMeaning(
+	db: WordsDb,
+	id: string,
+	meaning: string,
+) {
+	await db.words.update(id, { meaning });
+}
+
+/** Ответ LLM о сохранённом слове. Значение уже не `from` — его поправили в панели, не трогаем. */
+export async function refineWord(
+	db: WordsDb,
+	id: string,
+	from: string,
+	{ lemma, ...patch }: WordRefine,
+) {
+	await db.words
+		.where("id")
+		.equals(id)
+		.filter((row) => row.meaning === from)
+		.modify((row) => {
+			Object.assign(row, patch);
+			if (!row.lemmas.includes(lemma)) row.lemmas.push(lemma);
+		});
+}
+
+export async function deleteWord(db: WordsDb, id: string) {
+	await db.words.delete(id);
+}
+
+/** Все слова для вкладок: подсветка и ✓ в попапе. */
+export async function savedWords(db: WordsDb): Promise<SavedWord[]> {
+	const rows = await db.words.orderBy("createdAt").reverse().toArray();
+	return rows.map(({ id, lemmas }) => ({ id, lemmas }));
 }

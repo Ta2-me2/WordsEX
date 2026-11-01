@@ -1,4 +1,4 @@
-import type { Cue } from "./cues";
+import { type Cue, tokenize } from "./cues";
 
 // Автосубтитры (F1): поток слов с метками времени и нарезка его на фразы. id фразы — диапазон
 // индексов слов, поэтому перевод и отметки переживают перенарезку (этап 11).
@@ -118,6 +118,59 @@ function gapAfter(words: readonly AsrWord[], i: number): number {
 /** Пачка автосубтитров: у всех её фраз id — диапазоны слов. */
 export const isAsrBatch = (cues: readonly Cue[]) =>
 	cues.length > 0 && cues.every((cue) => wordRange(cue.id));
+
+/** Потолок фразы LLM: дальше плашка выше трёх строк и закрывает кадр. Модель его превышает, режем сами. */
+export const MAX_LLM_WORDS = 25;
+
+/**
+ * Фраза модели длиннее `MAX_LLM_WORDS` → части: режем ближе к середине, по запятой, если она есть
+ * не дальше `MIN_SIDE` слов от края. Слово фразы — один токен (DECISIONS п. 100), поэтому номера
+ * слов считаем по токенам. Не длиннее потолка — фраза как есть.
+ */
+export function splitLong(phrase: LlmPhrase): LlmPhrase[] {
+	const { from, to, text } = phrase;
+	const tokens = tokenize(text);
+	if (tokens.length <= MAX_LLM_WORDS || tokens.length !== to - from + 1)
+		return [phrase];
+	const middle = (tokens.length - 1) / 2;
+	const after = (i: number) =>
+		text.slice(tokens[i]?.end ?? 0, tokens[i + 1]?.start ?? text.length);
+	let cut = Math.floor(middle);
+	let best = Number.POSITIVE_INFINITY;
+	for (let i = MIN_SIDE - 1; i < tokens.length - MIN_SIDE; i++) {
+		const distance = Math.abs(i - middle);
+		if (distance < best && /[,;:—–]/.test(after(i))) {
+			best = distance;
+			cut = i;
+		}
+	}
+	const next = tokens[cut + 1]?.start ?? text.length;
+	return [
+		{ from, to: from + cut, text: text.slice(0, next).trimEnd() },
+		{ from: from + cut + 1, to, text: text.slice(next) },
+	].flatMap(splitLong);
+}
+
+/** Части разрезанной фразы в ответе пачки: идут подряд, перевод один, вместе длиннее потолка. */
+export function splitRuns<T extends { id: string; ru: string }>(
+	items: readonly T[],
+): T[][] {
+	const runs: T[][] = [];
+	for (const item of items) {
+		const run = runs.at(-1);
+		const before = run?.at(-1);
+		const adjacent =
+			before?.ru === item.ru &&
+			(wordRange(before.id)?.[1] ?? -2) + 1 === wordRange(item.id)?.[0];
+		if (run && adjacent) run.push(item);
+		else runs.push([item]);
+	}
+	return runs.filter(
+		(run) =>
+			run.length > 1 &&
+			run.reduce((n, item) => n + (wordCount(item.id) ?? 0), 0) > MAX_LLM_WORDS,
+	);
+}
 
 /** Фраза нарезки LLM: диапазон слов и текст с пунктуацией (`en` в переводе, этап 11b). */
 export interface LlmPhrase {

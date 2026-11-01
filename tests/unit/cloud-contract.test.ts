@@ -629,6 +629,76 @@ describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
 		]);
 	});
 
+	// Одна фраза на 30 слов, запятая после 15-го: модель нарушила потолок.
+	const longPhrase = (sent: Sent) => {
+		const words = (
+			sent.text.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? ""
+		).split(" ");
+		const text = `${words.slice(0, 15).join(" ")}, ${words.slice(15).join(" ")}.`;
+		return JSON.stringify({
+			phrases: [{ text, ru: "Первая часть, вторая часть.", idioms: [] }],
+		});
+	};
+	const isDivide = (sent: Sent) => sent.text.startsWith("Parts:");
+
+	it("длинная фраза: части и по запросу свой перевод, usage `batch`", async () => {
+		const usage = vi.fn<OnUsage>();
+		const { translator, sent } = stand.make(
+			(s) =>
+				isDivide(s)
+					? JSON.stringify({ parts: [" Первая часть, ", " вторая часть. "] })
+					: longPhrase(s),
+			usage,
+		);
+		const out = await translator.translateBatch(asrCuesOf(10));
+		expect(out.items.map((i) => [i.id, i.ru])).toEqual([
+			["0-14", "Первая часть,"],
+			["15-29", "вторая часть."],
+		]);
+		expect(sent).toHaveLength(2);
+		expect(sent[1]?.text).toContain("1. w0 ");
+		expect(sent[1]?.text).toContain("2. w15 ");
+		expect(sent[1]?.text).toContain(
+			"Translation:\nПервая часть, вторая часть.",
+		);
+		expect(usage.mock.calls.map((call) => call[1].kind)).toEqual([
+			"batch",
+			"batch",
+		]);
+	});
+
+	it.each<[string, Reply]>([
+		["мусор", "не JSON"],
+		["не то число частей", JSON.stringify({ parts: ["всё"] })],
+		["отказ", { refusal: true }],
+	])(
+		"перевод не разделился (%s) — общий у частей, пачка цела",
+		async (_, bad) => {
+			const { translator } = stand.make((s) =>
+				isDivide(s) ? bad : longPhrase(s),
+			);
+			const out = await translator.translateBatch(asrCuesOf(10));
+			expect(out.failed).toEqual([]);
+			expect(out.items.map((i) => i.ru)).toEqual([
+				"Первая часть, вторая часть.",
+				"Первая часть, вторая часть.",
+			]);
+		},
+	);
+
+	it("соседние фразы с одним переводом, но короткие — запроса нет", async () => {
+		const { translator, sent } = stand.make(() =>
+			JSON.stringify({
+				phrases: [
+					{ text: "W0 w1.", ru: "Да.", idioms: [] },
+					{ text: "W2 w3 w4 w5.", ru: "Да.", idioms: [] },
+				],
+			}),
+		);
+		await translator.translateBatch(asrCuesOf(2));
+		expect(sent).toHaveLength(1);
+	});
+
 	it("фразы не легли на слова дважды — пачка пополам, всё переведено", async () => {
 		const { translator, sent } = stand.make((s, n) =>
 			n <= 2
@@ -730,11 +800,11 @@ describe.each([claude, gemini])(
 		it("значение в сцене: слово, реплика и по соседу с каждой стороны; usage `lookup`", async () => {
 			const { seen, onUsage } = metas();
 			const { translator, sent } = stand.make(
-				() => JSON.stringify({ meaning: " руководил " }),
+				() => JSON.stringify({ lemma: " run ", meaning: " руководить " }),
 				onUsage,
 			);
-			const meaning = await translator.lookup?.({ ...scene, term: "ran" });
-			expect(meaning).toBe("руководил");
+			const answer = await translator.lookup?.({ ...scene, term: "ran" });
+			expect(answer).toEqual({ lemma: "run", meaning: "руководить" });
 			expect(sent).toHaveLength(1);
 			expect(sent[0]?.stream).toBeUndefined();
 			expect(sent[0]?.text).toContain("Context before:\nWho was in charge?");
@@ -746,7 +816,7 @@ describe.each([claude, gemini])(
 
 		it.each<[string, Reply]>([
 			["мусор вместо JSON", "руководил"],
-			["пустое значение", JSON.stringify({ meaning: " " })],
+			["пустое значение", JSON.stringify({ lemma: "run", meaning: " " })],
 			["отказ модели", { refusal: true }],
 		])("значение в сцене: %s — ошибка, без повтора", async (_, bad) => {
 			const { translator, sent } = stand.make(() => bad);
