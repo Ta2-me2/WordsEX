@@ -12,6 +12,7 @@ import {
 	onKey,
 	onMode,
 	onPower,
+	onReplay,
 	onReset,
 } from "../../src/core/navigation";
 
@@ -676,5 +677,44 @@ describe("onCues: перенарезка автосубтитров на лет�
 			state: OFF,
 			effects: [],
 		});
+	});
+});
+
+describe("«Проиграть» в панели (F7)", () => {
+	const types = (step: ReturnType<typeof onReplay>) =>
+		step.effects.map((e) => e.type);
+
+	it("выключено и пустой список: ничего", () => {
+		expect(onReplay(OFF, 5000, cues)).toEqual({ state: OFF, effects: [] });
+		expect(onReplay(IDLE, 5000, [])).toEqual({ state: IDLE, effects: [] });
+	});
+
+	it("«на слух»: показ с паузой в конце", () => {
+		const step = onReplay(IDLE, 5000, cues);
+		expect(step.state).toEqual(peek(1, true, false));
+		expect(types(step)).toEqual(["seek", "show", "play"]);
+		expect(target(step)).toBe(1);
+	});
+
+	it("подсмотр другой фразы переходит на нужную", () => {
+		const step = onReplay(peek(0, false), 5000, cues);
+		expect(step.state).toEqual(peek(1, true, false));
+		expect(target(step)).toBe(1);
+	});
+
+	it("«всегда»: перемотка, видео играет дальше", () => {
+		const step = onReplay(follow(0), 5000, cues);
+		expect(step.state).toEqual(follow(1, 1));
+		expect(types(step)).toEqual(["seek", "show", "play"]);
+	});
+
+	it.each([
+		["внутри новой фразы", 5500, 1],
+		["между фразами — следующая", 4000, 1],
+		["после всех — последняя", 20000, 2],
+	])("фразы нарезаны заново: %s", (_, startMs, index) => {
+		expect(onReplay(IDLE, startMs, cues).state).toEqual(
+			peek(index, true, false),
+		);
 	});
 });

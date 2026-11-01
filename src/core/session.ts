@@ -29,6 +29,7 @@ import {
 	onKey,
 	onMode,
 	onPower,
+	onReplay,
 	onReset,
 } from "./navigation";
 import type { PlayerControl, SubtitleSource } from "./ports";
@@ -80,7 +81,10 @@ export function startSession(deps: {
 	hoverPause?: ReadonlySignal<boolean>;
 	/** Дневник «не расслышал» (F7); нет — ничего не пишем. */
 	diary?: DiaryStore;
-}): { subtitles: ReadonlySignal<Subtitles> } {
+}): {
+	subtitles: ReadonlySignal<Subtitles>;
+	replay(videoKey: string, startMs: number): void;
+} {
 	const { player, source, overlay, tab, label, translation } = deps;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
 	let hover = HOVER_IDLE;
@@ -270,5 +274,13 @@ export function startSession(deps: {
 		hover = hoverExternal();
 		run(onMode(state, mode, player.currentMs(), cues));
 	});
-	return { subtitles };
+	return {
+		subtitles,
+		// Фраза из дневника (F7). Чужая серия — панель не успела узнать об автопереходе.
+		replay(key, startMs) {
+			if (key !== videoKey) return;
+			hover = hoverExternal();
+			run(onReplay(state, startMs, cues));
+		},
+	};
 }

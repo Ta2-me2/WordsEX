@@ -3,6 +3,7 @@ import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
+import { listenReplay } from "../adapters/replay";
 import {
 	extensionSettings,
 	onSettingsChange,
@@ -100,7 +101,7 @@ export default defineContentScript({
 			mountPowerButton(container, tab, translation, "80px", true).button,
 		);
 		chrome.onControls(overlay.setControls);
-		const { subtitles } = startSession({
+		const { subtitles, replay } = startSession({
 			player,
 			overlay,
 			tab,
@@ -110,6 +111,7 @@ export default defineContentScript({
 			hoverPause,
 			diary: db,
 		});
+		listenReplay(replay);
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },
 			sendTabStatus,

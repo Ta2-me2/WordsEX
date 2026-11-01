@@ -5,6 +5,7 @@ import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
 import { netflixVideoId, watchVideoId } from "../adapters/platforms/video-url";
+import { listenReplay } from "../adapters/replay";
 import {
 	extensionSettings,
 	onSettingsChange,
@@ -131,7 +132,7 @@ export default defineContentScript({
 				console.info("[Words EX] новый <video> на странице");
 			player.setVideo(next);
 		}, POLL_MS);
-		const { subtitles } = startSession({
+		const { subtitles, replay } = startSession({
 			player,
 			overlay,
 			tab,
@@ -141,6 +142,7 @@ export default defineContentScript({
 			hoverPause,
 			diary: db,
 		});
+		listenReplay(replay);
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },
 			sendTabStatus,

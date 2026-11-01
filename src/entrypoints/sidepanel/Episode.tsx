@@ -11,6 +11,7 @@ import {
 import type { UsageTotal } from "../../core/usage";
 import { createDbClient } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
+import { Peeks } from "./Peeks";
 import { Words } from "./Words";
 
 // Вкладка, чей статус показываем: активная в окне панели. `?tab=` — для E2E: там панель
@@ -77,6 +78,8 @@ export function Episode() {
 
 	const live = status && (picked === null || picked === activeKey);
 	const translation = live ? translationText(status) : null;
+	// «Проиграть»: серия открыта на этой вкладке и расширение включено (F7).
+	const replayTab = live && status.enabled ? tabId : null;
 	if (!status && !recent.length) return <Hint />;
 	return (
 		<section class="episode" data-testid="episode">
@@ -118,8 +121,18 @@ export function Episode() {
 					</>
 				)}
 			</dl>
-			{videoKey ? <Words key={videoKey} videoKey={videoKey} /> : <Hint />}
-			<p class="empty">Дневник серии — этап 18.</p>
+			{videoKey ? (
+				<>
+					<Words key={videoKey} videoKey={videoKey} />
+					<Peeks
+						key={`peeks-${videoKey}`}
+						videoKey={videoKey}
+						replayTab={replayTab}
+					/>
+				</>
+			) : (
+				<Hint />
+			)}
 		</section>
 	);
 }

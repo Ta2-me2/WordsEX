@@ -1006,3 +1006,54 @@ test("Netflix: дневник считает ← и ↓", async () => {
 		});
 	});
 });
+
+test("Netflix: «Проиграть» — только через API плеера", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await page.keyboard.press("Space");
+		await expect(cueText(page)).toHaveCount(0);
+		const panel = await openEpisodePanel(context, id, "netflix:1001");
+		await page.bringToFront();
+
+		await panel.getByTestId("peek-play").click();
+		await expect(cueText(page)).toHaveText("Second line.");
+		expect(
+			Math.abs(
+				((await pageValue<number[]>(page, "__apiSeeks")).at(-1) ?? 0) - 4000,
+			),
+		).toBeLessThanOrEqual(150);
+		await expectPausedAtEnd(page, 1);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
+test("Netflix: после автоперехода дневник прошлой серии открыт, «Проиграть» погашена", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		const panel = await openEpisodePanel(context, id, "netflix:1001");
+		await expect(panel.getByTestId("peek-row")).toHaveCount(1);
+		await page.bringToFront();
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
+
+		await expect(panel.getByTestId("peeks-empty")).toBeVisible();
+		await panel.getByTestId("episode-picker").selectOption("netflix:1001");
+		await expect(panel.getByTestId("peek-text")).toHaveText("Second line.");
+		await expect(panel.getByTestId("peek-play")).toBeDisabled();
+		await panel.getByTestId("peek-selected").uncheck();
+		await expect
+			.poll(async () => (await readPeeks(context))[0]?.selected)
+			.toBe(false);
+		await panel.getByTestId("episode-picker").selectOption("");
+		await expect(panel.getByTestId("peeks-empty")).toBeVisible();
+	});
+});

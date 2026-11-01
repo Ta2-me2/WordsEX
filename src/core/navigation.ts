@@ -263,6 +263,22 @@ function nearestCue(cues: readonly Cue[], ms: number): number {
 	return next >= 0 ? next : cues.length - 1;
 }
 
+/**
+ * «Проиграть» в панели (F7). Фраза ищется по времени: id автосубтитров меняется при перенарезке.
+ * «На слух» — как ↓, с паузой в конце; «всегда» — перемотка, видео играет дальше.
+ */
+export function onReplay(
+	state: NavState,
+	startMs: number,
+	cues: readonly Cue[],
+): Step {
+	if (state.kind === "off" || !cues.length) return { state, effects: [] };
+	const index = nearestCue(cues, startMs);
+	if (state.kind !== "follow") return showFrom(index, cues);
+	const step = jumpTo(index, cues);
+	return { state: step.state, effects: [...step.effects, { type: "play" }] };
+}
+
 const sameCue = (a: Cue | undefined, b: Cue | undefined) =>
 	a?.id === b?.id && a?.text === b?.text;
 

@@ -2924,3 +2924,141 @@ test("дневник: в «всегда» клавиши не пишут", async
 		expect(await readPeeks(context)).toEqual([]);
 	});
 });
+
+// Одна фраза в дневнике: «Second line.», ×1, видео стоит в её конце.
+async function peekSecondLine(page: Page) {
+	await setTime(page, 5500);
+	await page.keyboard.press("ArrowLeft");
+	await expect(cueText(page)).toHaveText("Second line.");
+	await expectPausedAtEnd(page, 1);
+}
+
+test("панель: фразы появляются без перезагрузки, по времени, со счётчиком", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await expect(panel.getByTestId("peeks-empty")).toBeVisible();
+		await page.bringToFront();
+		await peekSecondLine(page);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expectPausedAtEnd(page, 0);
+		await page.keyboard.press("ArrowDown");
+		await expect(panel.getByTestId("peek-count")).toHaveText(["×2", "×1"]);
+		await expect(panel.getByTestId("peek-text")).toHaveText([
+			"First line.",
+			"Second line.",
+		]);
+		await expect(panel.getByTestId("peek-time")).toHaveText(["0:01", "0:04"]);
+		await expect(panel.getByTestId("peeks-title")).toContainText("(2)");
+		await expect(panel.getByTestId("peeks-empty")).toHaveCount(0);
+		for (const box of await panel.getByTestId("peek-selected").all())
+			await expect(box).toBeChecked();
+	});
+});
+
+test("панель: снятая галочка сохраняется и не сбрасывается новым нажатием", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await page.bringToFront();
+		await peekSecondLine(page);
+		await expect(panel.getByTestId("peek-row")).toHaveCount(1);
+		await panel.getByTestId("peek-selected").uncheck();
+		await expect
+			.poll(async () => (await readPeeks(context))[0]?.selected)
+			.toBe(false);
+		await page.keyboard.press("ArrowDown");
+		await expect(panel.getByTestId("peek-count")).toHaveText("×2");
+		await expect(panel.getByTestId("peek-selected")).not.toBeChecked();
+	});
+});
+
+test("панель: «Проиграть» на слух откатывает, играет и встаёт в конце; счётчик тот же", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await page.bringToFront();
+		await peekSecondLine(page);
+		await page.keyboard.press("Space");
+		await expect(cueText(page)).toHaveCount(0);
+
+		await panel.getByTestId("peek-play").click();
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await page.waitForTimeout(300);
+		expect((await readPeeks(context))[0]?.count).toBe(1);
+
+		await page.keyboard.press("Space");
+		await expect(cueText(page)).toHaveCount(0);
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+	});
+});
+
+test("панель: «Проиграть» в «всегда» откатывает и играет дальше", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await page.bringToFront();
+		await peekSecondLine(page);
+		await page.keyboard.press("h");
+		await expect.poll(() => powerMode(page)).toBe("always");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+
+		await panel.getByTestId("peek-play").click();
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect
+			.poll(async () => {
+				const { ms, paused } = await state(page);
+				return ms > 6500 && !paused;
+			})
+			.toBe(true);
+		expect((await readPeeks(context))[0]?.count).toBe(1);
+	});
+});
+
+test("панель: «Проиграть» погашена на выключенном расширении", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await page.bringToFront();
+		await peekSecondLine(page);
+		await expect(panel.getByTestId("peek-play")).toBeEnabled();
+		await setPower(page, false);
+		await expect(panel.getByTestId("peek-play")).toBeDisabled();
+		await expect(panel.getByTestId("peek-text")).toHaveText("Second line.");
+	});
+});
+
+test("перезапуск браузера: счётчики и снятая галочка на месте", async () => {
+	test.setTimeout(90_000);
+	const profile = await mkdtemp(join(tmpdir(), "words-ex-profile-"));
+	try {
+		await withExtension(
+			BUILD_DIR,
+			async (context, id) => {
+				const { page } = await openFakeYoutube(context);
+				const panel = await openEpisodePanel(context, id, "youtube:e2e");
+				await page.bringToFront();
+				await peekSecondLine(page);
+				await panel.getByTestId("peek-selected").uncheck();
+				await expect
+					.poll(async () => (await readPeeks(context))[0]?.selected)
+					.toBe(false);
+			},
+			profile,
+		);
+		await withExtension(
+			BUILD_DIR,
+			async (context, id) => {
+				await openFakeYoutube(context);
+				const panel = await openEpisodePanel(context, id, "youtube:e2e");
+				await expect(panel.getByTestId("peek-count")).toHaveText("×1");
+				await expect(panel.getByTestId("peek-selected")).not.toBeChecked();
+			},
+			profile,
+		);
+	} finally {
+		await rm(profile, { recursive: true, force: true });
+	}
+});
