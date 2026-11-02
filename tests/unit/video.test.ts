@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	deckPath,
+	episodeCode,
 	parseTrackId,
 	trackIdOf,
 	trackKey,
@@ -25,6 +26,27 @@ describe("ключи", () => {
 });
 
 const base = { videoId: "1", durationMs: 0 } as const;
+
+describe("episodeCode (F9)", () => {
+	it("серия, серия без сезона, фильм и YouTube", () => {
+		const show = { ...base, platform: "netflix", show: "Friends" } as const;
+		expect(episodeCode({ ...show, season: 2, episode: 5, title: "x" })).toBe(
+			"S02E05",
+		);
+		expect(episodeCode({ ...show, episode: 5, title: "x" })).toBe("E05");
+		expect(episodeCode({ ...base, platform: "netflix", title: "Heat" })).toBe(
+			null,
+		);
+		expect(
+			episodeCode({
+				...base,
+				platform: "youtube",
+				channel: "C",
+				title: "T",
+			}),
+		).toBe(null);
+	});
+});
 
 describe("deckPath (F9)", () => {
 	const cases: [string, VideoMeta, boolean, ReturnType<typeof deckPath>][] = [

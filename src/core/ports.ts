@@ -1,6 +1,7 @@
 import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
 import type { DictEntry } from "./dictionary";
+import type { ExportPack, WordsFile } from "./export";
 import type {
 	BatchContext,
 	BatchMark,
@@ -134,4 +135,9 @@ export interface LookupAnswer {
 export interface WordLookup {
 	/** Слово как в реплике → статьи; неизвестное — `[]`. */
 	lookupWords(words: string[]): Promise<Record<string, DictEntry[]>>;
+}
+
+/** Приёмник слов (F9): куда уходит серия. Ядро не знает о формате файла. */
+export interface WordsSink {
+	write(pack: ExportPack): WordsFile;
 }

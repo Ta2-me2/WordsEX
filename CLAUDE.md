@@ -31,6 +31,8 @@ npm run build      # сборка в .output/chrome-mv3
 npm run zip        # zip для друзей
 npm run e2e        # wxt build + Playwright
 npm run dictionary # словарь с нуля: дамп kaikki в ~/.words-ex/cache → public/dictionary.json.gz
+npm run wordspack:sample # три образца .wordspack в .output/wordspack/ (для ручной проверки в Words)
+npm run wordspack:probe  # читает эталон и образцы настоящим кодом Words из ../Words (нужен Xcode, ~40 с)
 ```
 
 - Один модульный тест: `npx vitest run tests/unit/<файл>.test.ts` или `npx vitest run -t "часть названия"`.
@@ -48,7 +50,7 @@ npm run dictionary # словарь с нуля: дамп kaikki в ~/.words-ex/
 - Vitest 5 + `WxtVitest`; happy-dom 21 — DOM только в тестах парсеров (`// @vitest-environment happy-dom`).
 - Playwright 1.64 (встроенный Chromium).
 - Node 24 (`.nvmrc`), npm.
-- Библиотеки фич ставятся на своём этапе, не заранее: Dexie, Valibot, `@anthropic-ai/sdk`, `@google/genai`, fflate, Mediabunny.
+- Библиотеки фич ставятся на своём этапе, не заранее: Dexie, Valibot, `@anthropic-ai/sdk`, `@google/genai`, Mediabunny.
 
 ## Правила кода
 

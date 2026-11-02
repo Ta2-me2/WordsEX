@@ -18,7 +18,9 @@
 		"check": "npm run typecheck && npm run lint && npm run test",
 		"e2e": "WXT_E2E=1 wxt build && playwright test",
 		"dictionary": "node tools/build-dictionary/index.ts",
-		"postinstall": "wxt prepare"
+		"postinstall": "wxt prepare",
+		"wordspack:sample": "WORDSPACK_SAMPLE=1 vitest run tests/unit/wordspack-sample.test.ts",
+		"wordspack:probe": "tools/words-probe/run.sh"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.3",
@@ -37,6 +39,7 @@
 		"@google/genai": "2.31.0",
 		"@preact/signals": "2.11.3",
 		"dexie": "4.4.7",
+		"fflate": "0.8.3",
 		"preact": "11.0.2",
 		"valibot": "1.5.0"
 	}

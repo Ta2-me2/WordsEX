@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import { describe, expect, it, vi } from "vitest";
 import {
 	netflixVideoId,
+	youtubeUrlAt,
 	youtubeVideoId,
 } from "../../src/adapters/platforms/video-url";
 import {
@@ -247,5 +248,14 @@ describe("id видео по адресу", () => {
 			netflixVideoId("https://www.netflix.com/watch/81946364?trackId=1"),
 		).toBe("81946364");
 		expect(netflixVideoId("https://www.netflix.com/browse")).toBeNull();
+	});
+
+	it("youtubeUrlAt: секунды округляются вниз, id кодируется", () => {
+		expect(youtubeUrlAt("abc", 754_900)).toBe(
+			"https://www.youtube.com/watch?v=abc&t=754s",
+		);
+		expect(youtubeUrlAt("a&b", 0)).toBe(
+			"https://www.youtube.com/watch?v=a%26b&t=0s",
+		);
 	});
 });

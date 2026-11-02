@@ -68,6 +68,14 @@ function clipName(name: string, suffix: string): string {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** Код серии: S02E05, без сезона — E05. У фильма и видео YouTube кода нет. */
+export function episodeCode(video: VideoMeta): string | null {
+	if (!video.show || video.episode === undefined) return null;
+	return video.season !== undefined
+		? `S${pad(video.season)}E${pad(video.episode)}`
+		: `E${pad(video.episode)}`;
+}
+
 /**
  * Колода для экспорта (F9): `parent` — колода верхнего уровня, `name` — дочерняя или единственная.
  * Серия — `Сериал › S02E05`, фильм — `Название`, YouTube — `Канал › Название`.
@@ -77,11 +85,8 @@ export function deckPath(
 	hear = false,
 ): { parent?: string; name: string } {
 	const suffix = hear ? HEAR_SUFFIX : "";
-	if (video.show && video.episode !== undefined) {
-		const code =
-			video.season !== undefined
-				? `S${pad(video.season)}E${pad(video.episode)}`
-				: `E${pad(video.episode)}`;
+	const code = episodeCode(video);
+	if (video.show && code) {
 		return { parent: clipName(video.show, ""), name: clipName(code, suffix) };
 	}
 	const title = video.title || video.videoId;

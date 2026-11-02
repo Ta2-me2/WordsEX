@@ -1,0 +1,69 @@
+import Foundation
+
+// Читает .wordspack настоящим кодом Words: тот же разбор и тот же план импорта, что в приложении.
+guard CommandLine.arguments.count == 2 else {
+    print("нужен путь к .wordspack")
+    exit(2)
+}
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+
+do {
+    let archive = try ZipArchive(url: url)
+    let data = try archive.read(WordsPackage.manifestName)
+    do {
+        _ = try WordsPackage.decoder.decode(PackageManifest.self, from: data)
+    } catch {
+        // Words покажет только «words.json is not readable», здесь видно поле.
+        print("РАЗБОР:", error)
+    }
+    let package = try WordsPackage(reading: url)
+
+    var library = Library()
+    library.upsert(LanguageProfile(name: "English", learningCode: "en", nativeCode: "ru"))
+    let destinations = Dictionary(uniqueKeysWithValues: package.manifest.profiles.map {
+        ($0.id, PackageImport.suggestedDestination(for: $0, in: library))
+    })
+    let plan = PackageImport.plan(
+        package.manifest,
+        into: library,
+        destinations: destinations,
+        mediaInPackage: package.mediaFiles
+    )
+
+    func deckName(_ id: UUID?) -> String {
+        plan.decks.first { $0.id == id }?.name ?? "—"
+    }
+
+    print("формат \(package.manifest.format), \(package.manifest.createdBy)")
+    print("новых профилей: \(plan.profiles.count), дублей: \(plan.duplicates), файлов: \(plan.media.count)")
+    for deck in plan.decks {
+        print("колода «\(deck.name)» в «\(deckName(deck.parentID))»")
+    }
+    for entry in plan.entries {
+        print("слово «\(entry.term)» = «\(entry.meaning)», колода «\(deckName(entry.deckID))»,",
+              "пример «\(entry.example)» / «\(entry.exampleTranslation)»,",
+              "audio \(entry.audio?.file ?? "—"), exampleAudio \(entry.exampleAudio?.file ?? "—"),",
+              "note \(entry.note.debugDescription),",
+              "kind \(entry.kind?.rawValue ?? "—"), source \(entry.source?.label ?? "—"), ссылка \(entry.source?.link?.absoluteString ?? "—")")
+    }
+
+    var problems: [String] = []
+    if plan.profiles.count != 0 { problems.append("профиль en→ru не найден") }
+    if plan.entries.count != package.manifest.entries.count { problems.append("часть слов не попала в план") }
+    if plan.entries.contains(where: { $0.deckID == nil }) { problems.append("слово без колоды") }
+    let pointed = Set(package.manifest.entries.flatMap(\.mediaFiles))
+    if pointed != package.mediaFiles { problems.append("файл из words.json не найден в zip") }
+    for file in package.mediaFiles where (package.media(file)?.count ?? 0) == 0 {
+        problems.append("пустой файл \(file)")
+    }
+
+    if problems.isEmpty {
+        print("OK")
+    } else {
+        print("ОШИБКИ:", problems.joined(separator: "; "))
+        exit(1)
+    }
+} catch {
+    print("ОТКЛОНЁН:", error)
+    exit(1)
+}

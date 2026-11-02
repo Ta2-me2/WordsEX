@@ -13,6 +13,11 @@ export function netflixVideoId(href: string): string | null {
 	return /^\/watch\/(\d+)/.exec(new URL(href).pathname)?.[1] ?? null;
 }
 
+/** Ссылка на момент видео (F9): секунды округляются вниз. */
+export function youtubeUrlAt(videoId: string, ms: number): string {
+	return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${Math.floor(ms / 1000)}s`;
+}
+
 /**
  * Какое видео открыто — по адресу страницы (этап 3c): по нему держится включение только этого
  * видео. Адрес SPA меняется без событий для контент-скрипта, поэтому опрашиваем.
