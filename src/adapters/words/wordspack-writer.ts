@@ -37,14 +37,17 @@ function sourceOf(video: VideoMeta, ms: number): EntrySource {
 	return { label: `${video.title || video.videoId} · ${at}` };
 }
 
-/** Имя файла без символов, которые не любит `chrome.downloads` (этап 20). */
+/**
+ * Имя файла без символов, которые не любит `chrome.downloads`: управляющие, невидимые
+ * (склейка эмодзи, метки направления), одинокие суррогаты; точка в начале и в конце.
+ */
 function fileName(video: VideoMeta): string {
 	const { parent, name } = deckPath(video);
 	const base = (parent ? `${parent} ${name}` : name)
-		.replace(/[\\/:*?"<>|~\p{Cc}]/gu, " ")
+		.replace(/[\\/:*?"<>|~\p{Cc}\p{Cf}\p{Cs}]/gu, " ")
 		.replace(/\s+/g, " ")
 		.trim()
-		.replace(/[. ]+$/, "");
+		.replace(/^[. ]+|[. ]+$/g, "");
 	return `${base || "Words EX"}.wordspack`;
 }
 
@@ -62,6 +65,9 @@ function readme(
 		`Серия: ${parent ? `${parent} › ${name}` : name}.`,
 		"",
 		"Как открыть: в Words выберите Add Words, затем From Words и этот файл.",
+		"",
+		"Если слово уже есть в Words:",
+		"Words ищет дубли по написанию во всём профиле, во всех колодах. Такое слово останется в своей колоде и в колоду серии не попадёт, его значение и расписание не изменятся. Из пакета дополнится только пустое: пример с переводом, запись и источник.",
 		"",
 		"Без Words это обычный zip-архив:",
 		"  words.json  слова и колоды в JSON",

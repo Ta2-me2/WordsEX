@@ -1,5 +1,6 @@
 import type { SavedWord, WordRefine, WordRow } from "../core/collection";
 import type { NewPeek, PeekRow } from "../core/diary";
+import { type ExportDraft, pickExport, toPhrase } from "../core/export";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
@@ -210,6 +211,45 @@ export async function deleteWord(db: WordsDb, id: string) {
 export async function savedWords(db: WordsDb): Promise<SavedWord[]> {
 	const rows = await db.words.orderBy("createdAt").reverse().toArray();
 	return rows.map(({ id, lemmas }) => ({ id, lemmas }));
+}
+
+/** Что уходит экспортом (F6, F7). Видео нет — `null`. */
+export async function collectExport(
+	db: WordsDb,
+	videoKey: string,
+	all = false,
+): Promise<ExportDraft | null> {
+	const video = await getVideo(db, videoKey);
+	if (!video) return null;
+	const pick = pickExport(
+		await wordsOf(db, videoKey),
+		await peeksOf(db, videoKey),
+		all,
+	);
+	const records = new Map<string, TranslationRecord[]>();
+	for (const trackKey of new Set(pick.peeks.map((peek) => peek.trackKey)))
+		records.set(trackKey, await translationsOf(db, trackKey));
+	return {
+		video,
+		words: pick.words,
+		phrases: pick.peeks.map((peek) =>
+			toPhrase(peek, records.get(peek.trackKey) ?? []),
+		),
+		peekKeys: pick.peeks.map((peek) => peek.key),
+	};
+}
+
+/** Статус ставим поимённо: то, что добавили во время экспорта, остаётся новым. */
+export function markExported(
+	db: WordsDb,
+	wordIds: string[],
+	peekKeys: string[],
+	now = Date.now(),
+): Promise<void> {
+	return db.transaction("rw", db.words, db.peeks, async () => {
+		await db.words.where("id").anyOf(wordIds).modify({ exportedAt: now });
+		await db.peeks.where("key").anyOf(peekKeys).modify({ exportedAt: now });
+	});
 }
 
 /** +1 фразе дневника (F7). Снятая галочка остаётся снятой, `firstAt` — первое нажатие. */

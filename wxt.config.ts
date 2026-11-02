@@ -21,7 +21,7 @@ export default defineConfig({
 		minimum_chrome_version: "138",
 		key: MANIFEST_KEY,
 		action: { default_title: "Words EX" },
-		permissions: ["sidePanel", "storage", "unlimitedStorage"],
+		permissions: ["sidePanel", "storage", "unlimitedStorage", "downloads"],
 	},
 	hooks: {
 		// Dev-страницы слепого сравнения (этап 12) и покрытия словаря (13b): только в `npm run dev`

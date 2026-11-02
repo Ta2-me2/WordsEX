@@ -8,12 +8,14 @@ import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import {
 	addUsage,
 	addWord,
+	collectExport,
 	deleteWord,
 	getExplanation,
 	getLookup,
 	getTrack,
 	getTranslation,
 	getVideo,
+	markExported,
 	notePeek,
 	openVideo,
 	peeksOf,
@@ -619,5 +621,111 @@ describe("коллекция слов (F6)", () => {
 		const saved = await savedWords(db);
 		expect(saved.map((w) => w.id)).toEqual(["b", "a"]);
 		expect(saved[0]).toEqual({ id: "b", lemmas: word({}).lemmas });
+	});
+});
+
+describe("экспорт серии (F6, F7)", () => {
+	const VIDEO = "netflix:81946364";
+	const TRACK = `${VIDEO}:en.human`;
+	const OTHER = `${VIDEO}:en.cc`;
+	const word = (patch: Partial<WordRow>): WordRow => ({
+		id: "w",
+		videoKey: VIDEO,
+		cueId: "1",
+		startMs: 1000,
+		endMs: 3000,
+		term: "run",
+		lemmas: ["run"],
+		meaning: "бегать",
+		generalMeanings: [],
+		example: "Tyler ran away.",
+		createdAt: 1,
+		...patch,
+	});
+	const peek = (cueId: string, startMs: number, trackKey = TRACK): NewPeek => ({
+		videoKey: VIDEO,
+		cueId,
+		trackKey,
+		text: `Line ${cueId}.`,
+		startMs,
+		endMs: startMs + 2000,
+	});
+	const translated = (trackKey: string, ru: string) =>
+		putTranslated(
+			db,
+			{
+				key: `${trackKey}:p:m:1`,
+				trackKey,
+				provider: "p",
+				model: "m",
+				promptVersion: 1,
+			},
+			{ "5": { ru, idioms: [] }, "6": { ru: `${ru}!`, idioms: [] } },
+			{ range: ["5", "6"], status: "done" },
+		);
+
+	it("видео нет — null", async () => {
+		expect(await collectExport(db, "netflix:404")).toBeNull();
+	});
+
+	it("перевод фразы берётся из её дорожки", async () => {
+		await openVideo(db, episode);
+		await translated(TRACK, "человек");
+		await translated(OTHER, "cc");
+		await notePeek(db, peek("5", 20_000));
+		await notePeek(db, peek("6", 30_000, OTHER));
+		const draft = await collectExport(db, VIDEO);
+		expect(draft?.phrases.map((p) => p.translation)).toEqual([
+			"человек",
+			"cc!",
+		]);
+		expect(draft?.video.videoId).toBe("81946364");
+	});
+
+	it("снятая фраза и реплика со словом не уходят и статус не получают", async () => {
+		await openVideo(db, episode);
+		await addWord(db, word({ id: "a", cueId: "1", startMs: 1000 }));
+		await notePeek(db, peek("1", 1000));
+		await notePeek(db, peek("2", 10_000));
+		await notePeek(db, peek("3", 20_000));
+		await setPeekSelected(db, `${VIDEO}:3`, false);
+		const draft = await collectExport(db, VIDEO);
+		expect(draft?.peekKeys).toEqual([`${VIDEO}:2`]);
+		await markExported(db, ["a"], draft?.peekKeys ?? [], 99);
+		expect((await db.peeks.get(`${VIDEO}:1`))?.exportedAt).toBeUndefined();
+		expect((await db.peeks.get(`${VIDEO}:3`))?.exportedAt).toBeUndefined();
+		expect((await db.peeks.get(`${VIDEO}:2`))?.exportedAt).toBe(99);
+	});
+
+	it("статус только перечисленным: слово, добавленное после черновика, остаётся новым", async () => {
+		await openVideo(db, episode);
+		await addWord(db, word({ id: "a" }));
+		const draft = await collectExport(db, VIDEO);
+		await addWord(db, word({ id: "late", startMs: 9000 }));
+		await markExported(db, draft?.words.map((w) => w.id) ?? [], [], 50);
+		expect((await db.words.get("a"))?.exportedAt).toBe(50);
+		expect((await db.words.get("late"))?.exportedAt).toBeUndefined();
+	});
+
+	it("после статуса черновик пуст, с all — полный; новое нажатие статус сохраняет", async () => {
+		await openVideo(db, episode);
+		await addWord(db, word({ id: "a" }));
+		await notePeek(db, peek("2", 10_000));
+		const first = await collectExport(db, VIDEO);
+		await markExported(db, ["a"], first?.peekKeys ?? [], 50);
+		const again = await collectExport(db, VIDEO);
+		expect(again?.words).toEqual([]);
+		expect(again?.phrases).toEqual([]);
+		const all = await collectExport(db, VIDEO, true);
+		expect(all?.words).toHaveLength(1);
+		expect(all?.phrases).toHaveLength(1);
+		await notePeek(db, peek("2", 10_000));
+		expect((await db.peeks.get(`${VIDEO}:2`))?.exportedAt).toBe(50);
+	});
+
+	it("пропавший id не ломает транзакцию", async () => {
+		await addWord(db, word({ id: "a" }));
+		await markExported(db, ["a", "gone"], ["nope"], 7);
+		expect((await db.words.get("a"))?.exportedAt).toBe(7);
 	});
 });

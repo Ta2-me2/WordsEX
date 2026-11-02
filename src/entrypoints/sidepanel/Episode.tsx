@@ -11,6 +11,7 @@ import {
 import type { UsageTotal } from "../../core/usage";
 import { createDbClient } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
+import { Export } from "./Export";
 import { Peeks } from "./Peeks";
 import { Words } from "./Words";
 
@@ -129,6 +130,7 @@ export function Episode() {
 						videoKey={videoKey}
 						replayTab={replayTab}
 					/>
+					<Export key={`export-${videoKey}`} videoKey={videoKey} />
 				</>
 			) : (
 				<Hint />

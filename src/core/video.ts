@@ -61,9 +61,12 @@ export const HEAR_SUFFIX = " · на слух";
 // Обрезаем только название: суффикс входит в лимит (F9).
 function clipName(name: string, suffix: string): string {
 	const room = DECK_MAX - suffix.length;
-	const base =
-		name.length > room ? `${name.slice(0, room - 1).trimEnd()}…` : name;
-	return base + suffix;
+	// Одинокий суррогат (разрезанный эмодзи) Words может не принять вместе со всем пакетом.
+	const cut = name
+		.slice(0, room - 1)
+		.replace(/\p{Cs}$/u, "")
+		.trimEnd();
+	return (name.length > room ? `${cut}…` : name) + suffix;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

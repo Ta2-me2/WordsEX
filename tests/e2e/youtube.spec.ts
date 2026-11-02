@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { deckPath, type VideoMeta } from "../../src/core/video";
 import {
 	chooseDisplay,
 	chooseProvider,
@@ -15,11 +16,13 @@ import {
 	peekCounts,
 	powerMode,
 	readDb,
+	readPacks,
 	readPeeks,
 	readUsage,
 	readWords,
 	serveVideo,
 	setPower,
+	spyDownloads,
 	storePower,
 	translatedLines,
 	translatorStatus,
@@ -3061,4 +3064,141 @@ test("перезапуск браузера: счётчики и снятая г
 	} finally {
 		await rm(profile, { recursive: true, force: true });
 	}
+});
+
+// Экспорт в Words (этап 20). Фразы `e2s`: 0 «Tyler ran away.» — в ней слово «ran», 1 — без слова.
+const exportButton = (panel: Page) => panel.getByTestId("export-button");
+const exportCount = (panel: Page) => panel.getByTestId("export-count");
+
+// Слово «ran» из реплики 0, затем реплика 1 без слова: в дневнике две фразы, карточка одна.
+async function saveRanAndPeekNext(page: Page) {
+	await peekIdiomCue(page, 0);
+	await saveWord(page, "ran");
+	await page.mouse.move(5, 5);
+	await page.keyboard.press("Space");
+	await peekIdiomCue(page, 1);
+}
+
+test("экспорт: файл серии, статус; повторно — нечего, потом только новые", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSavedWithClaude(context, id);
+		await saveRanAndPeekNext(page);
+		await expect.poll(() => meaningOf(context)).toBe("в сцене: ran");
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel);
+		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 1");
+		await exportButton(panel).click();
+		await expect(panel.getByTestId("export-note")).toBeVisible();
+
+		await expect(panel.getByTestId("word-status")).toHaveText("экспортировано");
+		await expect(panel.getByTestId("peek-status")).toHaveCount(1);
+		await expect(exportButton(panel)).toBeDisabled();
+		await expect(exportCount(panel)).toHaveText("Нового нет");
+
+		const [pack] = await readPacks(panel);
+		const video = (await readDb(
+			context,
+			"videos",
+			"youtube:e2s",
+		)) as unknown as VideoMeta;
+		expect(pack?.name).toMatch(/\.wordspack$/);
+		const names = (pack?.manifest.decks ?? []).map((d) => d.name).sort();
+		const plain = deckPath(video);
+		const hear = deckPath(video, true);
+		expect(names).toEqual([plain.parent, plain.name, hear.name].sort());
+		const entries = pack?.manifest.entries ?? [];
+		expect(entries).toHaveLength(2);
+		expect(entries.find((e) => e.kind !== "phrase")).toMatchObject({
+			term: "base-ran",
+			meaning: "в сцене: ran",
+			exampleTranslation: "claude: Tyler ran away.",
+			source: { url: expect.stringContaining("t=") },
+		});
+		expect(entries.find((e) => e.kind === "phrase")).toMatchObject({
+			term: "They run every day.",
+			meaning: expect.stringMatching(/^claude: /),
+		});
+
+		// Слово из реплики 2 (сама она карточкой не станет) — второй пакет только с ним.
+		await page.bringToFront();
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 2);
+		await saveWord(page, "gave");
+		await panel.bringToFront();
+		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 0");
+		await exportButton(panel).click();
+		await expect.poll(async () => (await readPacks(panel)).length).toBe(2);
+		const second = (await readPacks(panel))[1]?.manifest.entries ?? [];
+		expect(second).toHaveLength(1);
+		expect(second[0]?.example).toContain("gave up");
+	});
+});
+
+test("экспорт: галочка «вместе с экспортированными»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await saveRanAndPeekNext(page);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel);
+		await expect(panel.getByTestId("export-all")).toHaveCount(0);
+		await exportButton(panel).click();
+		await expect(panel.getByTestId("export-note")).toBeVisible();
+		await expect(exportCount(panel)).toHaveText("Нового нет");
+
+		await panel.getByTestId("export-all").check();
+		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 1");
+		await exportButton(panel).click();
+		await expect.poll(async () => (await readPacks(panel)).length).toBe(2);
+		expect((await readPacks(panel))[1]?.manifest.entries).toHaveLength(2);
+		// После успешного экспорта галочка снимается сама.
+		await expect(panel.getByTestId("export-all")).not.toBeChecked();
+	});
+});
+
+test("экспорт: снятая фраза не уходит и статуса не получает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await saveRanAndPeekNext(page);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel);
+		await expect(panel.getByTestId("peek-row")).toHaveCount(2);
+		await panel.getByTestId("peek-selected").nth(1).uncheck();
+		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 0");
+		await exportButton(panel).click();
+		await expect(panel.getByTestId("export-note")).toBeVisible();
+		const [pack] = await readPacks(panel);
+		expect(pack?.manifest.entries).toHaveLength(1);
+		const peeks = await readPeeks(context);
+		expect(peeks.filter((p) => p.exportedAt)).toHaveLength(0);
+	});
+});
+
+test("экспорт: сбой сохранения — ошибка, статус прежний, кнопка живая", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await saveRanAndPeekNext(page);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel, "Invalid filename");
+		await exportButton(panel).click();
+		await expect(panel.getByTestId("export-error")).toContainText(
+			"Invalid filename",
+		);
+		await expect(exportButton(panel)).toBeEnabled();
+		expect((await readWords(context))[0]?.exportedAt).toBeUndefined();
+		expect((await readPeeks(context)).some((p) => p.exportedAt)).toBe(false);
+	});
+});
+
+test("экспорт: счётчик обновляется без перезагрузки панели", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await expect(exportCount(panel)).toHaveText("Пока нечего экспортировать");
+		await expect(exportButton(panel)).toBeDisabled();
+		await page.bringToFront();
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 0");
+		await expect(exportButton(panel)).toBeEnabled();
+	});
 });

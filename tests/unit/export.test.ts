@@ -1,7 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WordRow } from "../../src/core/collection";
 import type { PeekRow } from "../../src/core/diary";
-import { peekTranslation, phraseCards, sameLine } from "../../src/core/export";
+import {
+	type ExportDraft,
+	type ExportStore,
+	exportEpisode,
+	exportLine,
+	peekTranslation,
+	phraseCards,
+	pickExport,
+	sameLine,
+	toPhrase,
+	type WordsFile,
+} from "../../src/core/export";
+import type { WordsSink } from "../../src/core/ports";
 import type { TranslationRecord } from "../../src/core/translation";
 
 const peek = (over: Partial<PeekRow> = {}): PeekRow => ({
@@ -132,5 +144,147 @@ describe("peekTranslation", () => {
 		expect(peekTranslation([cloudWithout, chrome], "1")).toBe("хром");
 		expect(peekTranslation([chrome], "404")).toBe("");
 		expect(peekTranslation([], "1")).toBe("");
+	});
+});
+
+describe("pickExport", () => {
+	const old = word({ id: "old", exportedAt: 5 });
+	const fresh = word({
+		id: "new",
+		cueId: "2",
+		startMs: 5000,
+		endMs: 7000,
+		term: "line",
+	});
+	const lone = peek({ cueId: "9", key: "v:9", startMs: 20_000, endMs: 22_000 });
+
+	it("по умолчанию только новые слова, с all — все", () => {
+		expect(pickExport([old, fresh], []).words.map((w) => w.id)).toEqual([
+			"new",
+		]);
+		expect(pickExport([old, fresh], [], true).words.map((w) => w.id)).toEqual([
+			"old",
+			"new",
+		]);
+	});
+
+	it("экспортированная фраза не уходит повторно, с all уходит", () => {
+		const done = { ...lone, exportedAt: 5 };
+		expect(pickExport([], [done]).peeks).toEqual([]);
+		expect(pickExport([], [done], true).peeks).toEqual([done]);
+	});
+
+	it("снятая галочка не уходит и с all", () => {
+		const off = { ...lone, selected: false };
+		expect(pickExport([], [off], true).peeks).toEqual([]);
+	});
+
+	it("реплика с экспортированным словом карточкой не становится", () => {
+		expect(pickExport([old], [peek()]).peeks).toEqual([]);
+		expect(pickExport([old], [peek()], true).peeks).toEqual([]);
+	});
+});
+
+describe("toPhrase и exportLine", () => {
+	const record = {
+		key: "k",
+		trackKey: "v:en.human",
+		provider: "gemini",
+		model: "m",
+		promptVersion: 1,
+		batches: [],
+		byCue: { "1": { ru: "Скажи ещё раз?", idioms: [] } },
+	} as TranslationRecord;
+
+	it("перевод из записей, пустой если его нет", () => {
+		expect(toPhrase(peek(), [record])).toEqual({
+			text: "Could you say that again?",
+			startMs: 1000,
+			firstAt: 0,
+			translation: "Скажи ещё раз?",
+		});
+		expect(toPhrase(peek({ cueId: "404" }), [record]).translation).toBe("");
+	});
+
+	it("audioKey только если есть", () => {
+		expect("audioKey" in toPhrase(peek(), [])).toBe(false);
+		expect(toPhrase(peek({ audioKey: "a" }), []).audioKey).toBe("a");
+	});
+
+	it("строка под кнопкой", () => {
+		expect(exportLine({ words: [word()], peeks: [] })).toBe("Слов: 1, фраз: 0");
+	});
+});
+
+describe("exportEpisode", () => {
+	const video = {
+		platform: "youtube",
+		videoId: "v",
+		title: "T",
+		durationMs: 0,
+	};
+	const draft: ExportDraft = {
+		video: video as ExportDraft["video"],
+		words: [word({ id: "a" }), word({ id: "b" })],
+		phrases: [],
+		peekKeys: ["v:7"],
+	};
+	const file: WordsFile = { name: "T.wordspack", bytes: new Uint8Array([1]) };
+
+	function setup(
+		over: { save?: () => Promise<void>; draft?: ExportDraft | null } = {},
+	) {
+		const calls: string[] = [];
+		const store: ExportStore = {
+			exportDraft: async () => {
+				calls.push("draft");
+				return over.draft === undefined ? draft : over.draft;
+			},
+			markExported: vi.fn(async () => {
+				calls.push("mark");
+			}),
+		};
+		const sink: WordsSink = {
+			write: () => {
+				calls.push("write");
+				return file;
+			},
+		};
+		const save = vi.fn(
+			over.save ??
+				(async () => {
+					calls.push("save");
+				}),
+		);
+		return { calls, store, sink, save };
+	}
+
+	it("порядок: черновик, файл, сохранение, статус; статус — тем, что ушли", async () => {
+		const { calls, store, sink, save } = setup();
+		expect(await exportEpisode({ store, sink, save }, "youtube:v", false)).toBe(
+			file,
+		);
+		expect(calls).toEqual(["draft", "write", "save", "mark"]);
+		expect(store.markExported).toHaveBeenCalledWith(["a", "b"], ["v:7"]);
+	});
+
+	it("сохранение не удалось — статуса нет, ошибка наружу", async () => {
+		const { store, sink, save } = setup({
+			save: async () => {
+				throw new Error("Invalid filename");
+			},
+		});
+		await expect(
+			exportEpisode({ store, sink, save }, "youtube:v", false),
+		).rejects.toThrow("Invalid filename");
+		expect(store.markExported).not.toHaveBeenCalled();
+	});
+
+	it("видео нет — «Видео не найдено», файла нет", async () => {
+		const { store, sink, save } = setup({ draft: null });
+		await expect(
+			exportEpisode({ store, sink, save }, "youtube:v", false),
+		).rejects.toThrow("Видео не найдено");
+		expect(save).not.toHaveBeenCalled();
 	});
 });

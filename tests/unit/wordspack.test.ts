@@ -521,6 +521,11 @@ describe("поля и колоды (F9)", () => {
 		expect(named('AC/DC: "Live"?')).toBe("AC DC Live.wordspack");
 		expect(named("Hello...")).toBe("Hello.wordspack");
 		expect(named("///")).toBe("Words EX.wordspack");
+		expect(named("...And Justice")).toBe("And Justice.wordspack");
+		// Склейка эмодзи (ZWJ) и метки направления Chrome не принимает в имени файла.
+		const family = named("👨\u200d👩\u200d👧 Family\u200e");
+		expect(family).not.toMatch(/[\u200d\u200e]/u);
+		expect(family).toBe("👨 👩 👧 Family.wordspack");
 	});
 
 	it("README: числа и подсказка про Add Words", () => {
@@ -528,6 +533,10 @@ describe("поля и колоды (F9)", () => {
 		expect(readme).toContain("В нём 2 слов, 2 фраз и 2 аудиофайлов.");
 		expect(readme).toContain("Серия: Friends › S02E05.");
 		expect(readme).toContain("Add Words");
+		// Предупреждение о дублях (этап 20).
+		expect(readme).toContain("во всём профиле");
+		expect(readme).toContain("останется в своей колоде");
+		expect(readme).toContain("только пустое");
 	});
 
 	it("одинаковые зависимости — одинаковые байты", () => {

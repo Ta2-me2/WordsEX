@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { sendReplay } from "../../adapters/replay";
 import { onSettingsChange, PEEKS_AT_KEY } from "../../adapters/settings";
-import { timeCode } from "../../core/collection";
+import { timeCode, wordStatus } from "../../core/collection";
 import type { PeekRow } from "../../core/diary";
 import { createDbClient } from "../../db/messages";
 
@@ -51,6 +51,12 @@ export function Peeks({
 						/>
 						<small data-testid="peek-time">{timeCode(row.startMs)}</small>{" "}
 						<small data-testid="peek-count">×{row.count}</small>
+						{row.exportedAt !== undefined && (
+							<>
+								{" "}
+								<small data-testid="peek-status">{wordStatus(row)}</small>
+							</>
+						)}
 						<div class="peek-text" data-testid="peek-text">
 							{row.text}
 						</div>

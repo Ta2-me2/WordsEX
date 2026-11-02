@@ -1,11 +1,20 @@
+import "fake-indexeddb/auto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { createWordspackSink } from "../../src/adapters/words/wordspack-writer";
 import type { WordRow } from "../../src/core/collection";
-import type { ExportClip, ExportPack } from "../../src/core/export";
+import {
+	type ExportClip,
+	type ExportPack,
+	type ExportStore,
+	exportEpisode,
+} from "../../src/core/export";
 import type { VideoMeta } from "../../src/core/video";
+import { collectExport, markExported, openVideo } from "../../src/db/library";
+import { openDb } from "../../src/db/schema";
+import { seedSeries, wordRow } from "./series-data";
 
 // Образцы для ручной проверки в Words (ROADMAP, этап 19): `npm run wordspack:sample` пишет три
 // пакета в `.output/wordspack/`, `npm run wordspack:probe` читает их кодом Words. Обычный
@@ -161,3 +170,74 @@ it.runIf(process.env.WORDSPACK_SAMPLE)("пишет образцы пакетов
 	}
 	expect(packs).toHaveLength(3);
 });
+
+// Серия из БД, как её собирает кнопка в панели (этап 20): 10 слов и 5 фраз, потом новое слово и
+// фраза вторым пакетом. Words должен принять оба и не задвоить колоды.
+it.runIf(process.env.WORDSPACK_SAMPLE)(
+	"пишет образцы экспорта серии",
+	async () => {
+		const dir = resolve(".output/wordspack");
+		mkdirSync(dir, { recursive: true });
+		const db = openDb("sample-series");
+		try {
+			const severance: VideoMeta = {
+				platform: "netflix",
+				videoId: "777",
+				title: "The Pilot",
+				show: "Severance",
+				season: 1,
+				episode: 3,
+				durationMs: 0,
+			};
+			const key = "netflix:777";
+			await openVideo(db, severance);
+			await seedSeries(db, key, `${key}:en.human`);
+			const store: ExportStore = {
+				exportDraft: (k, all) => collectExport(db, k, all),
+				markExported: (words, peeks) => markExported(db, words, peeks),
+			};
+			const sink = createWordspackSink({ version: "0.0.0" });
+			const save = (name: string) => async (file: { bytes: Uint8Array }) =>
+				writeFileSync(resolve(dir, name), file.bytes);
+			await exportEpisode(
+				{ store, sink, save: save("Severance S01E03.wordspack") },
+				key,
+				false,
+			);
+			await db.words.add(
+				wordRow({
+					id: "late",
+					videoKey: key,
+					cueId: "late",
+					startMs: 500_000,
+					endMs: 502_000,
+					term: "perspicacious",
+					meaning: "проницательный",
+					example: "A perspicacious remark.",
+					exampleTranslation: "Проницательное замечание.",
+					createdAt: Date.now(),
+				}),
+			);
+			await db.peeks.add({
+				key: `${key}:late-p`,
+				videoKey: key,
+				cueId: "late-p",
+				trackKey: `${key}:en.human`,
+				text: "One more phrase.",
+				startMs: 600_000,
+				endMs: 602_000,
+				count: 1,
+				firstAt: 1,
+				lastAt: 1,
+				selected: true,
+			});
+			await exportEpisode(
+				{ store, sink, save: save("Severance S01E03 (новые).wordspack") },
+				key,
+				false,
+			);
+		} finally {
+			await db.delete();
+		}
+	},
+);

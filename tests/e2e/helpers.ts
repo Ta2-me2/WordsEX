@@ -7,6 +7,7 @@ import {
 	type Page,
 	type Route,
 } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
 
 export const fixture = (name: string) =>
 	readFileSync(resolve("tests/fixtures", name));
@@ -664,4 +665,63 @@ export async function openEpisodePanel(
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html?tab=${tabId}`);
 	return panel;
+}
+
+/** Файл, который панель отдала `chrome.downloads`. */
+export interface SavedPack {
+	name: string;
+	manifest: {
+		decks: { id: string; name: string; parentID?: string }[];
+		entries: Record<string, unknown>[];
+	};
+	files: Record<string, Uint8Array>;
+}
+
+/**
+ * Перехват `chrome.downloads.download` в панели (этап 20): копия файла уходит в `window.__packs`,
+ * потом вызывается настоящая загрузка. С `fail` загрузка отклоняется этой ошибкой. Звать после
+ * открытия панели и до клика: панель берёт метод в момент нажатия.
+ */
+export async function spyDownloads(panel: Page, fail?: string) {
+	await panel.evaluate((failure) => {
+		const g = globalThis as unknown as {
+			browser?: { runtime?: { id?: string } };
+			chrome: unknown;
+			__packs?: { name: string; bytes: number[] }[];
+		};
+		const api = (g.browser?.runtime?.id ? g.browser : g.chrome) as {
+			downloads: {
+				download(o: { url: string; filename: string }): Promise<number>;
+			};
+		};
+		g.__packs = [];
+		const real = api.downloads.download.bind(api.downloads);
+		api.downloads.download = async (options) => {
+			if (failure) throw new Error(failure);
+			const buffer = await (await fetch(options.url)).arrayBuffer();
+			g.__packs?.push({
+				name: options.filename,
+				bytes: [...new Uint8Array(buffer)],
+			});
+			return real(options);
+		};
+	}, fail);
+}
+
+/** Файлы, пойманные `spyDownloads`: имя, `words.json` и всё содержимое zip. */
+export async function readPacks(panel: Page): Promise<SavedPack[]> {
+	const raw = await panel.evaluate(
+		() =>
+			(
+				globalThis as unknown as {
+					__packs?: { name: string; bytes: number[] }[];
+				}
+			).__packs ?? [],
+	);
+	return raw.map(({ name, bytes }) => {
+		const files = unzipSync(new Uint8Array(bytes));
+		const json = files["words.json"];
+		if (!json) throw new Error(`в ${name} нет words.json`);
+		return { name, manifest: JSON.parse(strFromU8(json)), files };
+	});
 }

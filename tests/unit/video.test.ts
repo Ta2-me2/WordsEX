@@ -129,4 +129,14 @@ describe("deckPath (F9)", () => {
 			"A".repeat(60),
 		);
 	});
+
+	it("эмодзи на границе обрезки не оставляет одинокий суррогат", () => {
+		const video: VideoMeta = {
+			platform: "youtube",
+			videoId: "v",
+			title: `${"x".repeat(58)}😀yyy`,
+			durationMs: 0,
+		};
+		expect(deckPath(video).name).toBe(`${"x".repeat(58)}…`);
+	});
 });

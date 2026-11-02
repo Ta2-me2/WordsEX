@@ -3,12 +3,14 @@ import { PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
 import { lookupWord } from "./dictionary";
 import {
 	addWord,
+	collectExport,
 	deleteWord,
 	getExplanation,
 	getLookup,
 	getTrack,
 	getTranslation,
 	getVideo,
+	markExported,
 	notePeek,
 	openVideo,
 	peeksOf,
@@ -93,6 +95,12 @@ async function handle(
 	if (req.op === "setPeekSelected") {
 		await setPeekSelected(db, req.key, req.selected);
 		return peeksChanged();
+	}
+	if (req.op === "exportDraft") return collectExport(db, req.videoKey, req.all);
+	if (req.op === "markExported") {
+		await markExported(db, req.wordIds, req.peekKeys);
+		await Promise.all([wordsChanged(), peeksChanged()]);
+		return undefined;
 	}
 	// Контент-скрипт новее фона (Chrome держит старый service worker): говорим прямо, а не пишем мусор.
 	throw new Error(

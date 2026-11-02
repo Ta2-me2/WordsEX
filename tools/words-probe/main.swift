@@ -47,7 +47,20 @@ do {
               "kind \(entry.kind?.rawValue ?? "—"), source \(entry.source?.label ?? "—"), ссылка \(entry.source?.link?.absoluteString ?? "—")")
     }
 
+    // Второй импорт того же файла в профиль, где первый уже лёг: Words не должен ничего добавлять.
+    var imported = library
+    plan.decks.forEach { imported.upsert($0) }
+    plan.entries.forEach { imported.upsert($0) }
+    let again = PackageImport.plan(
+        package.manifest,
+        into: imported,
+        destinations: destinations,
+        mediaInPackage: package.mediaFiles
+    )
+    print("повторный импорт: новых \(again.entries.count), колод \(again.decks.count), дополнить \(again.updates.count), дублей \(again.duplicates)")
+
     var problems: [String] = []
+    if !again.isEmpty { problems.append("повторный импорт что-то меняет") }
     if plan.profiles.count != 0 { problems.append("профиль en→ru не найден") }
     if plan.entries.count != package.manifest.entries.count { problems.append("часть слов не попала в план") }
     if plan.entries.contains(where: { $0.deckID == nil }) { problems.append("слово без колоды") }

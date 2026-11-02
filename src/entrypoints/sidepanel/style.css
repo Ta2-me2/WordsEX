@@ -85,7 +85,8 @@ legend {
 	color: inherit;
 	font: inherit;
 }
-button[type="submit"] {
+button[type="submit"],
+.export button {
 	padding: 6px 14px;
 	border: none;
 	border-radius: 6px;
@@ -93,6 +94,17 @@ button[type="submit"] {
 	color: #fff;
 	font: inherit;
 	cursor: pointer;
+}
+.export {
+	margin-top: 12px;
+}
+.export button:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+.export small {
+	display: block;
+	margin-top: 4px;
 }
 [role="status"] {
 	color: var(--muted);

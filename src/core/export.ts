@@ -1,5 +1,6 @@
 import type { WordRow } from "./collection";
 import type { PeekRow } from "./diary";
+import type { WordsSink } from "./ports";
 import type { TranslationRecord } from "./translation";
 import type { VideoMeta } from "./video";
 
@@ -67,6 +68,84 @@ export function phraseCards(
 				!words.some((word) => sameLine(word, peek)),
 		)
 		.sort((a, b) => a.startMs - b.startMs);
+}
+
+/** Что уходит этим экспортом. */
+export interface ExportPick {
+	words: WordRow[];
+	peeks: PeekRow[];
+}
+
+/** Отбор (F6): по умолчанию только новые. `all` — вместе с экспортированными. */
+export function pickExport(
+	words: readonly WordRow[],
+	peeks: readonly PeekRow[],
+	all = false,
+): ExportPick {
+	return {
+		words: words.filter((word) => all || !word.exportedAt),
+		// Слова для `phraseCards` — все, и экспортированные тоже (DECISIONS п. 156).
+		peeks: phraseCards(peeks, words).filter((peek) => all || !peek.exportedAt),
+	};
+}
+
+/** Фраза для писателя: перевод ищем при экспорте, на момент нажатия его могло не быть. */
+export function toPhrase(
+	peek: PeekRow,
+	records: readonly TranslationRecord[],
+): ExportPhrase {
+	return {
+		text: peek.text,
+		startMs: peek.startMs,
+		firstAt: peek.firstAt,
+		translation: peekTranslation(records, peek.cueId),
+		...(peek.audioKey && { audioKey: peek.audioKey }),
+	};
+}
+
+/** Строка под кнопкой. Склонения нет нарочно: «Слов: 1» читается при любом числе. */
+export const exportLine = (pick: ExportPick) =>
+	`Слов: ${pick.words.length}, фраз: ${pick.peeks.length}`;
+
+/** Что нужно для файла и кому потом поставить статус. */
+export interface ExportDraft {
+	video: VideoMeta;
+	words: WordRow[];
+	phrases: ExportPhrase[];
+	peekKeys: string[];
+}
+
+/** Хранилище экспорта; БД живёт в фоне. */
+export interface ExportStore {
+	exportDraft(videoKey: string, all: boolean): Promise<ExportDraft | null>;
+	markExported(wordIds: string[], peekKeys: string[]): Promise<void>;
+}
+
+/** Экспорт серии. Статус — только после того, как файл сохранён. */
+export async function exportEpisode(
+	deps: {
+		store: ExportStore;
+		sink: WordsSink;
+		save(file: WordsFile): Promise<void>;
+	},
+	videoKey: string,
+	all: boolean,
+): Promise<WordsFile> {
+	const draft = await deps.store.exportDraft(videoKey, all);
+	if (!draft) throw new Error("Видео не найдено");
+	const file = deps.sink.write({
+		video: draft.video,
+		words: draft.words,
+		phrases: draft.phrases,
+		// Клипов пока нет (этап 23).
+		clips: new Map(),
+	});
+	await deps.save(file);
+	await deps.store.markExported(
+		draft.words.map((word) => word.id),
+		draft.peekKeys,
+	);
+	return file;
 }
 
 /**

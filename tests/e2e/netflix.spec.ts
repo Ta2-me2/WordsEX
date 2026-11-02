@@ -9,10 +9,12 @@ import {
 	isOn,
 	openEpisodePanel,
 	readDb,
+	readPacks,
 	readPeeks,
 	readWords,
 	serveVideo,
 	setPower,
+	spyDownloads,
 	translatedLines,
 	withExtension,
 } from "./helpers";
@@ -1055,5 +1057,56 @@ test("Netflix: после автоперехода дневник прошлой
 			.toBe(false);
 		await panel.getByTestId("episode-picker").selectOption("");
 		await expect(panel.getByTestId("peeks-empty")).toBeVisible();
+	});
+});
+
+test("Netflix: экспорт прошлой серии после автоперехода; плеер не тронут", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openFakeNetflix(context);
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1001"))
+			.toMatchObject({ show: "Fake Show", season: 1, episode: 1 });
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await page
+			.locator("#words-ex-overlay .w")
+			.filter({ hasText: /^line$/ })
+			.hover();
+		await page.getByTestId("word-add").click({ timeout: 20_000 });
+		await expect(page.getByTestId("word-added")).toBeVisible();
+		await page.mouse.move(5, 5);
+		// Вторая реплика без слова — фраза-карточка.
+		await page.keyboard.press("Space");
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+
+		const panel = await openEpisodePanel(context, id, "netflix:1001");
+		await page.bringToFront();
+		await page.evaluate(() =>
+			(window as unknown as { __nextEpisode(): void }).__nextEpisode(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("2 фраз для 1002");
+
+		await panel.bringToFront();
+		await panel.getByTestId("episode-picker").selectOption("netflix:1001");
+		await spyDownloads(panel);
+		await expect(panel.getByTestId("export-count")).toHaveText(
+			"Слов: 1, фраз: 1",
+		);
+		await panel.getByTestId("export-button").click();
+		await expect(panel.getByTestId("export-note")).toBeVisible();
+
+		const [pack] = await readPacks(panel);
+		expect(pack?.name).toBe("Fake Show S01E01.wordspack");
+		expect((pack?.manifest.decks ?? []).map((d) => d.name).sort()).toEqual([
+			"Fake Show",
+			"S01E01",
+			"S01E01 · на слух",
+		]);
+		expect(pack?.manifest.entries).toHaveLength(2);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
 });

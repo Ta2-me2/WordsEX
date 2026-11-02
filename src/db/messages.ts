@@ -7,6 +7,7 @@ import type {
 } from "../core/collection";
 import type { DiaryStore, NewPeek, PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
+import type { ExportDraft, ExportStore } from "../core/export";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
 import type {
@@ -67,6 +68,18 @@ export type DbRequest =
 			op: "setPeekSelected";
 			key: string;
 			selected: boolean;
+	  }
+	| {
+			channel: "words-ex:db";
+			op: "exportDraft";
+			videoKey: string;
+			all: boolean;
+	  }
+	| {
+			channel: "words-ex:db";
+			op: "markExported";
+			wordIds: string[];
+			peekKeys: string[];
 	  };
 
 export type DbResponse =
@@ -103,8 +116,19 @@ export function createDbClient(): VideoStore &
 	WordLookup &
 	WordStore &
 	SceneStore &
-	DiaryStore {
+	DiaryStore &
+	ExportStore {
 	return {
+		exportDraft: async (videoKey, all) =>
+			(await call({
+				channel: CHANNEL,
+				op: "exportDraft",
+				videoKey,
+				all,
+			})) as ExportDraft | null,
+		markExported: async (wordIds, peekKeys) => {
+			await call({ channel: CHANNEL, op: "markExported", wordIds, peekKeys });
+		},
 		notePeek: async (peek) => {
 			await call({ channel: CHANNEL, op: "notePeek", peek });
 		},
