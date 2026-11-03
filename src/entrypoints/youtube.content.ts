@@ -1,4 +1,6 @@
 import { defineContentScript } from "#imports";
+import { AUDIO_SPIKE } from "../adapters/audio/spike";
+import { attachSpikeGestures } from "../adapters/audio/spike-page";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
@@ -96,10 +98,16 @@ export default defineContentScript({
 			},
 		});
 		const chrome = createYoutubeChrome(container);
-		chrome.placeButton(
-			// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
-			mountPowerButton(container, tab, translation, "80px", true).button,
+		// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
+		const { button } = mountPowerButton(
+			container,
+			tab,
+			translation,
+			"80px",
+			true,
 		);
+		if (AUDIO_SPIKE) attachSpikeGestures(button);
+		chrome.placeButton(button);
 		chrome.onControls(overlay.setControls);
 		const { subtitles, replay } = startSession({
 			player,

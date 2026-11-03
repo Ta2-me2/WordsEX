@@ -1,4 +1,6 @@
 import { defineContentScript } from "#imports";
+import { AUDIO_SPIKE } from "../adapters/audio/spike";
+import { attachSpikeGestures } from "../adapters/audio/spike-page";
 import { BRIDGE } from "../adapters/platforms/bridge";
 import { post } from "../adapters/platforms/netflix/bridge";
 import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
@@ -110,6 +112,7 @@ export default defineContentScript({
 			"max(22%, 190px)",
 		);
 		const chrome = createNetflixChrome(container);
+		if (AUDIO_SPIKE) attachSpikeGestures(controls.button);
 		chrome.placeButton(controls.button);
 		chrome.onControls(overlay.setControls);
 		setInterval(() => {

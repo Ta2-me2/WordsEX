@@ -3202,3 +3202,35 @@ test("экспорт: счётчик обновляется без переза�
 		await expect(exportButton(panel)).toBeEnabled();
 	});
 });
+
+test("спайк звука: Alt+клик по кнопке в плеере — захват отклонён, режим не меняется", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		const before = await powerMode(page);
+		await page.click("#words-ex-button", { modifiers: ["Alt"] });
+		const worker =
+			context.serviceWorkers()[0] ??
+			(await context.waitForEvent("serviceworker"));
+		const first = () =>
+			worker.evaluate(async () => {
+				const { chrome } = globalThis as unknown as {
+					chrome: {
+						storage: {
+							session: { get(k: string): Promise<Record<string, unknown>> };
+						};
+					};
+				};
+				const got = await chrome.storage.session.get("words-ex:audio-spike");
+				return (
+					got["words-ex:audio-spike"] as
+						| { gesture: string; ok: boolean; error?: string }[]
+						| undefined
+				)?.[0];
+			});
+		await expect.poll(async () => (await first())?.gesture).toBe("player");
+		const run = await first();
+		expect(run?.ok).toBe(false);
+		expect(run?.error).toBeTruthy();
+		expect(await powerMode(page)).toBe(before);
+	});
+});

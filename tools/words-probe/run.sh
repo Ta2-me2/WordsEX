@@ -21,7 +21,12 @@ swiftc -swift-version 6 -default-isolation MainActor -Onone \
   ../Words/Features/Intro/Greeting/Greetings.swift \
   "$root/tools/words-probe/main.swift" -o "$out/read"
 
-for file in "$root/tests/fixtures/words-etalon.wordspack" "$root"/.output/wordspack/*.wordspack; do
+# Без аргументов — эталон и образцы; с аргументами — переданные пакеты.
+files=("$@")
+if [ ${#files} -eq 0 ]; then
+  files=("$root/tests/fixtures/words-etalon.wordspack" "$root"/.output/wordspack/*.wordspack)
+fi
+for file in "${files[@]}"; do
   echo "## ${file:t}"
   "$out/read" "$file"
 done

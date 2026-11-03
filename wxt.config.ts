@@ -21,11 +21,29 @@ export default defineConfig({
 		minimum_chrome_version: "138",
 		key: MANIFEST_KEY,
 		action: { default_title: "Words EX" },
-		permissions: ["sidePanel", "storage", "unlimitedStorage", "downloads"],
+		permissions: [
+			"sidePanel",
+			"storage",
+			"unlimitedStorage",
+			"downloads",
+			"tabCapture",
+			"offscreen",
+		],
 	},
 	hooks: {
 		// Dev-страницы слепого сравнения (этап 12) и покрытия словаря (13b): только в `npm run dev`
 		// и сборке E2E.
+		// Горячая клавиша спайка звука (этап 21): только в dev и сборке E2E.
+		"build:manifestGenerated": (wxt, manifest) => {
+			if (wxt.config.mode !== "development" && !process.env.WXT_E2E) return;
+			manifest.commands = {
+				// То же, что `SPIKE_COMMAND`: конфиг не может импортировать модуль с `#imports`.
+				"audio-spike": {
+					suggested_key: { default: "Alt+Shift+A" },
+					description: "Спайк звука: записать вкладку",
+				},
+			};
+		},
 		"entrypoints:resolved": (wxt, entrypoints) => {
 			if (wxt.config.mode === "development" || process.env.WXT_E2E) return;
 			for (const entry of entrypoints)

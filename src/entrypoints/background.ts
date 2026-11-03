@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
 import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
+import { AUDIO_SPIKE } from "../adapters/audio/spike";
+import { serveAudioSpike } from "../adapters/audio/spike-background";
 import { ANTHROPIC_KEY, GEMINI_KEY } from "../adapters/settings";
 import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
 import { createClaudeTranslator } from "../adapters/translators/anthropic";
@@ -139,6 +141,7 @@ export default defineBackground(() => {
 		),
 	);
 	serveTabStatus();
+	if (AUDIO_SPIKE) serveAudioSpike();
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === LLM_PORT) serveLlmPort(port, translatorFor);
 	});

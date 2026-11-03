@@ -17,7 +17,7 @@ import { Words } from "./Words";
 
 // Вкладка, чей статус показываем: активная в окне панели. `?tab=` — для E2E: там панель
 // открыта отдельной вкладкой и активна сама.
-async function activeTabId(): Promise<number | null> {
+export async function activeTabId(): Promise<number | null> {
 	const forced = Number(new URLSearchParams(location.search).get("tab"));
 	if (forced) return forced;
 	const [tab] = await browser.tabs.query({ active: true, currentWindow: true });

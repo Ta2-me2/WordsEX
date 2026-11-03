@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 // Читает .wordspack настоящим кодом Words: тот же разбор и тот же план импорта, что в приложении.
@@ -66,8 +67,17 @@ do {
     if plan.entries.contains(where: { $0.deckID == nil }) { problems.append("слово без колоды") }
     let pointed = Set(package.manifest.entries.flatMap(\.mediaFiles))
     if pointed != package.mediaFiles { problems.append("файл из words.json не найден в zip") }
-    for file in package.mediaFiles where (package.media(file)?.count ?? 0) == 0 {
-        problems.append("пустой файл \(file)")
+    for file in package.mediaFiles.sorted() {
+        guard let data = package.media(file), data.count > 0 else {
+            problems.append("пустой файл \(file)")
+            continue
+        }
+        // Тем же проигрывателем, что играет Words.
+        if let player = try? AVAudioPlayer(data: data), player.duration >= 0.5 {
+            print(String(format: "аудио %@: %.2f с", file, player.duration))
+        } else {
+            problems.append("звук \(file) не открылся или короче 0,5 с")
+        }
     }
 
     if problems.isEmpty {

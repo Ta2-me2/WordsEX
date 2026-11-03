@@ -35,10 +35,15 @@ export async function withExtension(
 	dir: string,
 	run: (context: BrowserContext, id: string) => Promise<void>,
 	profile = "",
+	args: string[] = [],
 ) {
 	const context = await chromium.launchPersistentContext(profile, {
 		channel: "chromium",
-		args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
+		args: [
+			`--disable-extensions-except=${dir}`,
+			`--load-extension=${dir}`,
+			...args,
+		],
 	});
 	try {
 		const worker =
