@@ -3294,6 +3294,59 @@ test("собрать аудио: слово и фраза-карточка по�
 			await expect(panel.getByTestId("collect-missing")).toHaveText(
 				"У всех фраз есть звук",
 			);
+
+			// Экспорт: у слова exampleAudio, у фразы audio; байты в zip — те же, что в БД.
+			await spyDownloads(panel);
+			await exportButton(panel).click();
+			await expect(panel.getByTestId("export-note")).toBeVisible();
+			const [pack] = await readPacks(panel);
+			const clips = await readAudio(context);
+			const entries = pack?.manifest.entries ?? [];
+			const wordEntry = entries.find((e) => e.kind !== "phrase");
+			const phraseEntry = entries.find((e) => e.kind === "phrase");
+			const fileOf = (clip: unknown) => (clip as { file: string }).file;
+			const wordFile = fileOf(wordEntry?.exampleAudio);
+			const phraseFile = fileOf(phraseEntry?.audio);
+			expect(wordFile).toMatch(/^Media\//);
+			expect(phraseFile).toMatch(/^Media\//);
+			expect(wordFile).not.toBe(phraseFile);
+			const sizes = clips.map((c) => c.bytes.byteLength).sort();
+			expect(
+				[wordFile, phraseFile].map((f) => pack?.files[f]?.length).sort(),
+			).toEqual(sizes);
+
+			// «Проиграть» по записанной фразе: играет клип в панели, видео не трогаем.
+			await panel.evaluate(() => {
+				const w = window as unknown as { __played: string[] };
+				w.__played = [];
+				HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+					w.__played.push(this.src);
+					return Promise.resolve();
+				};
+			});
+			await page.bringToFront();
+			const before = (await state(page)).ms;
+			await panel.bringToFront();
+			// Клип есть только у фразы-карточки: реплика слова играет клип слова.
+			await expect(panel.getByTestId("peek-audio")).toHaveCount(1);
+			await panel
+				.getByTestId("peek-row")
+				.filter({ has: panel.getByTestId("peek-audio") })
+				.getByTestId("peek-play")
+				.click();
+			await expect
+				.poll(() =>
+					panel.evaluate(
+						() => (window as unknown as { __played: string[] }).__played,
+					),
+				)
+				.toHaveLength(1);
+			const [src] = await panel.evaluate(
+				() => (window as unknown as { __played: string[] }).__played,
+			);
+			expect(src).toMatch(/^blob:/);
+			await page.bringToFront();
+			expect(Math.abs((await state(page)).ms - before)).toBeLessThan(300);
 		},
 		"",
 		AUTOPLAY,

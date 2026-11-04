@@ -11,6 +11,7 @@ import {
 	audioPlanOf,
 	collectExport,
 	deleteWord,
+	getAudio,
 	getExplanation,
 	getLookup,
 	getTrack,
@@ -823,5 +824,56 @@ describe("клипы фраз (F8)", () => {
 		]);
 		await saveClip(db, clip("c1"), ["a"], []);
 		expect((await audioPlanOf(db, VIDEO)).map((l) => l.cueId)).toEqual(["5"]);
+	});
+
+	it("collectExport: клипы только отобранных слов и фраз", async () => {
+		await openVideo(db, episode);
+		await addWord(db, word({ id: "a" }));
+		await addWord(
+			db,
+			word({ id: "b", cueId: "8", startMs: 8000, endMs: 9000, exportedAt: 2 }),
+		);
+		await notePeek(db, peek("5", 5000));
+		await saveClip(db, clip("c1", [1]), ["a"], []);
+		await saveClip(db, clip("c2", [2]), ["b"], []);
+		await saveClip(db, clip("c3", [3]), [], [`${VIDEO}:5`]);
+		const draft = await collectExport(db, VIDEO);
+		expect(Object.keys(draft?.clips ?? {}).sort()).toEqual(["c1", "c3"]);
+		expect(draft?.clips.c1?.bytes).toEqual(Uint8Array.of(1));
+		expect(draft?.clips.c1?.ext).toBe("m4a");
+		expect(
+			Object.keys((await collectExport(db, VIDEO, true))?.clips ?? {}).sort(),
+		).toEqual(["c1", "c2", "c3"]);
+	});
+
+	it("getAudio: клип или null", async () => {
+		await saveClip(db, clip("c1", [7]), [], []);
+		expect((await getAudio(db, "c1"))?.bytes).toEqual(Uint8Array.of(7));
+		expect(await getAudio(db, "нет")).toBeNull();
+	});
+
+	it("deleteWord: клип, больше ничей, удаляется; общий остаётся", async () => {
+		await addWord(db, word({ id: "a" }));
+		await addWord(db, word({ id: "b", term: "ran" }));
+		await addWord(
+			db,
+			word({ id: "c", cueId: "9", startMs: 9000, endMs: 10000 }),
+		);
+		await saveClip(db, clip("shared"), ["a", "b"], []);
+		await saveClip(db, clip("own"), ["c"], []);
+		await deleteWord(db, "a");
+		expect(await db.audio.get("shared")).toBeDefined();
+		await deleteWord(db, "b");
+		expect(await db.audio.get("shared")).toBeUndefined();
+		await deleteWord(db, "c");
+		expect(await db.audio.get("own")).toBeUndefined();
+	});
+
+	it("deleteWord: клип, нужный фразе дневника, остаётся", async () => {
+		await addWord(db, word({ id: "a" }));
+		await notePeek(db, peek("1", 1000));
+		await saveClip(db, clip("c1"), ["a"], [`${VIDEO}:1`]);
+		await deleteWord(db, "a");
+		expect(await db.audio.get("c1")).toBeDefined();
 	});
 });

@@ -1,8 +1,10 @@
 import type { WordRow } from "../../src/core/collection";
 import {
 	addWord,
+	audioPlanOf,
 	notePeek,
 	putTranslated,
+	saveClip,
 	setPeekSelected,
 } from "../../src/db/library";
 import type { WordsDb } from "../../src/db/schema";
@@ -94,4 +96,30 @@ export async function seedSeries(
 		byCue,
 		{ range: ["p1", "p5"], status: "done" },
 	);
+}
+
+/**
+ * Клип каждой реплике без звука, как после «Собрать аудио» (этап 23). Возвращает байты клипов по
+ * `audioKey`; `bytesOf(i)` даёт содержимое i-го клипа.
+ */
+export async function seedClips(
+	db: WordsDb,
+	videoKey: string,
+	bytesOf: (i: number) => Uint8Array = (i) => Uint8Array.of(i + 1, 2, 3, 4),
+	ext: "m4a" | "wav" = "m4a",
+) {
+	const clips = new Map<string, Uint8Array>();
+	const lines = await audioPlanOf(db, videoKey);
+	for (const [i, line] of lines.entries()) {
+		const id = `clip${i}`;
+		const bytes = bytesOf(i);
+		clips.set(id, bytes);
+		await saveClip(
+			db,
+			{ id, bytes, ext, seconds: 1.5, createdAt: 1 },
+			line.wordIds,
+			line.peekKeys,
+		);
+	}
+	return clips;
 }

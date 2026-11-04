@@ -15,7 +15,7 @@ import {
 import { type VideoMeta, videoKey } from "../../src/core/video";
 import { collectExport, markExported, openVideo } from "../../src/db/library";
 import { openDb, type WordsDb } from "../../src/db/schema";
-import { seedSeries, TERMS, wordRow } from "./series-data";
+import { seedClips, seedSeries, TERMS, wordRow } from "./series-data";
 
 // Критерий «готово» этапа 20: пакет серии (≥ 10 слов, ≥ 5 фраз) собирается из настоящей БД,
 // проходит схему, колоды связаны; повторный экспорт берёт только новые.
@@ -91,6 +91,57 @@ async function seed(video: VideoMeta) {
 	await seedSeries(db, key, `${key}:en.human`);
 	return key;
 }
+
+describe("серия со звуком (этап 23)", () => {
+	it("10 слов и 5 фраз, у всех клип: файлы в zip, байты совпадают", async () => {
+		const key = await seed(NETFLIX);
+		const clips = await seedClips(db, key);
+		const file = await exporter(key).run();
+		const manifest = manifestOf(file);
+		expect(v.safeParse(manifestSchema, manifest).success).toBe(true);
+		const zip = unzipSync(file.bytes);
+
+		const words = manifest.entries.filter((e) => e.kind !== "phrase");
+		const phrases = manifest.entries.filter((e) => e.kind === "phrase");
+		expect(words).toHaveLength(10);
+		expect(phrases).toHaveLength(5);
+		const stored = [...clips.values()];
+		const bytesAt = (clip: { file: string } | undefined) => {
+			const bytes = clip ? zip[clip.file] : undefined;
+			expect(bytes).toBeDefined();
+			return bytes ?? new Uint8Array();
+		};
+		for (const entry of words) {
+			const bytes = bytesAt(entry.exampleAudio as { file: string } | undefined);
+			expect(stored.some((s) => Buffer.from(s).equals(bytes))).toBe(true);
+			expect(entry.audio).toBeUndefined();
+		}
+		for (const entry of phrases) {
+			const bytes = bytesAt(entry.audio as { file: string } | undefined);
+			expect(stored.some((s) => Buffer.from(s).equals(bytes))).toBe(true);
+			expect(entry.exampleAudio).toBeUndefined();
+		}
+	});
+
+	it("слово и фраза одной реплики — один клип, одна запись в zip", async () => {
+		const key = await seed(NETFLIX);
+		// Реплика «0» есть и у слова `obfuscate`, и в дневнике: карточкой она не становится.
+		const clips = await seedClips(db, key);
+		expect(await db.audio.count()).toBe(clips.size);
+		const lines = await db.words.where("videoKey").equals(key).toArray();
+		expect(lines.every((w) => w.audioKey)).toBe(true);
+		expect(new Set(lines.map((w) => w.audioKey)).size).toBe(10);
+	});
+
+	it("слово без клипа уходит без звука", async () => {
+		const key = await seed(NETFLIX);
+		await seedClips(db, key);
+		await db.words.update("w0", { audioKey: undefined });
+		const manifest = manifestOf(await exporter(key).run());
+		const word = manifest.entries.find((e) => e.term === "obfuscate");
+		expect(word?.exampleAudio).toBeUndefined();
+	});
+});
 
 describe("серия Netflix", () => {
 	it("10 слов и 5 фраз, схема, колоды связаны, перевод на месте", async () => {

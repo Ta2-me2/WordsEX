@@ -4,6 +4,7 @@ import { onSettingsChange, PEEKS_AT_KEY } from "../../adapters/settings";
 import { timeCode, wordStatus } from "../../core/collection";
 import type { PeekRow } from "../../core/diary";
 import { createDbClient } from "../../db/messages";
+import { playClip } from "./play";
 
 const db = createDbClient();
 
@@ -26,6 +27,13 @@ export function Peeks({
 	useEffect(() => {
 		void db.peeksOf(videoKey).then(setRows);
 	}, [videoKey, tick]);
+
+	// Есть записанный клип — играем его, видео не трогаем; нет — перематываем страницу.
+	const play = async (row: PeekRow) => {
+		const clip = row.audioKey ? await db.audioClip(row.audioKey) : null;
+		if (clip) return playClip(clip).catch(() => undefined);
+		if (replayTab !== null) sendReplay(replayTab, videoKey, row.startMs);
+	};
 
 	return (
 		<>
@@ -50,6 +58,7 @@ export function Peeks({
 							}
 						/>
 						<small data-testid="peek-time">{timeCode(row.startMs)}</small>{" "}
+						{row.audioKey && <small data-testid="peek-audio">♪ </small>}
 						<small data-testid="peek-count">×{row.count}</small>
 						{row.exportedAt !== undefined && (
 							<>
@@ -63,16 +72,13 @@ export function Peeks({
 						<button
 							type="button"
 							data-testid="peek-play"
-							disabled={replayTab === null}
+							disabled={replayTab === null && !row.audioKey}
 							title={
-								replayTab === null
+								replayTab === null && !row.audioKey
 									? "Откройте эту серию и включите Words EX"
 									: undefined
 							}
-							onClick={() =>
-								replayTab !== null &&
-								sendReplay(replayTab, videoKey, row.startMs)
-							}
+							onClick={() => void play(row)}
 						>
 							Проиграть
 						</button>

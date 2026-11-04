@@ -1,4 +1,5 @@
 import { browser } from "#imports";
+import { fromBase64, toBase64 } from "../adapters/audio/pcm";
 import type {
 	SavedWord,
 	WordRefine,
@@ -7,7 +8,7 @@ import type {
 } from "../core/collection";
 import type { DiaryStore, NewPeek, PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
-import type { ExportDraft, ExportStore } from "../core/export";
+import type { ExportClip, ExportDraft, ExportStore } from "../core/export";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
 import type {
@@ -61,6 +62,7 @@ export type DbRequest =
 	  }
 	| { channel: "words-ex:db"; op: "deleteWord"; id: string }
 	| { channel: "words-ex:db"; op: "recentVideos"; limit: number }
+	| { channel: "words-ex:db"; op: "audioClip"; key: string }
 	| { channel: "words-ex:db"; op: "notePeek"; peek: NewPeek }
 	| { channel: "words-ex:db"; op: "peeksOf"; videoKey: string }
 	| {
@@ -81,6 +83,40 @@ export type DbRequest =
 			wordIds: string[];
 			peekKeys: string[];
 	  };
+
+/** Клип в сообщении: байты идут base64 (сообщения `runtime` сериализуются в JSON). */
+export interface WireClip {
+	data: string;
+	ext: "m4a" | "wav";
+	seconds?: number;
+}
+
+export const clipToWire = (clip: ExportClip): WireClip => ({
+	data: toBase64(clip.bytes),
+	ext: clip.ext,
+	...(clip.seconds !== undefined && { seconds: clip.seconds }),
+});
+
+export const clipFromWire = (wire: WireClip): ExportClip => ({
+	bytes: fromBase64(wire.data),
+	ext: wire.ext,
+	...(wire.seconds !== undefined && { seconds: wire.seconds }),
+});
+
+export const clipsToWire = (clips: Record<string, ExportClip>) =>
+	Object.fromEntries(
+		Object.entries(clips).map(([key, clip]) => [key, clipToWire(clip)]),
+	);
+
+export const clipsFromWire = (clips: Record<string, WireClip>) =>
+	Object.fromEntries(
+		Object.entries(clips).map(([key, clip]) => [key, clipFromWire(clip)]),
+	);
+
+/** Черновик экспорта по сети: клипы base64. */
+export type WireDraft = Omit<ExportDraft, "clips"> & {
+	clips: Record<string, WireClip>;
+};
 
 export type DbResponse =
 	| { ok: true; value: unknown }
@@ -106,6 +142,7 @@ export interface LibraryReader {
 	deleteWord(id: string): Promise<void>;
 	recentVideos(limit: number): Promise<VideoRow[]>;
 	peeksOf(videoKey: string): Promise<PeekRow[]>;
+	audioClip(key: string): Promise<ExportClip | null>;
 	setPeekSelected(key: string, selected: boolean): Promise<void>;
 }
 
@@ -119,13 +156,23 @@ export function createDbClient(): VideoStore &
 	DiaryStore &
 	ExportStore {
 	return {
-		exportDraft: async (videoKey, all) =>
-			(await call({
+		exportDraft: async (videoKey, all) => {
+			const draft = (await call({
 				channel: CHANNEL,
 				op: "exportDraft",
 				videoKey,
 				all,
-			})) as ExportDraft | null,
+			})) as WireDraft | null;
+			return draft && { ...draft, clips: clipsFromWire(draft.clips) };
+		},
+		audioClip: async (key) => {
+			const wire = (await call({
+				channel: CHANNEL,
+				op: "audioClip",
+				key,
+			})) as WireClip | null;
+			return wire && clipFromWire(wire);
+		},
 		markExported: async (wordIds, peekKeys) => {
 			await call({ channel: CHANNEL, op: "markExported", wordIds, peekKeys });
 		},

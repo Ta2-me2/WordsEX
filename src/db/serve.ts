@@ -5,6 +5,7 @@ import {
 	addWord,
 	collectExport,
 	deleteWord,
+	getAudio,
 	getExplanation,
 	getLookup,
 	getTrack,
@@ -27,7 +28,13 @@ import {
 	usageOf,
 	wordsOf,
 } from "./library";
-import { CHANNEL, type DbRequest, type DbResponse } from "./messages";
+import {
+	CHANNEL,
+	clipsToWire,
+	clipToWire,
+	type DbRequest,
+	type DbResponse,
+} from "./messages";
 import type { WordsDb } from "./schema";
 
 /** Статьи словаря для слов реплики одним запросом (F5): `{ ran: [run] }`. */
@@ -96,7 +103,14 @@ async function handle(
 		await setPeekSelected(db, req.key, req.selected);
 		return peeksChanged();
 	}
-	if (req.op === "exportDraft") return collectExport(db, req.videoKey, req.all);
+	if (req.op === "exportDraft") {
+		const draft = await collectExport(db, req.videoKey, req.all);
+		return draft && { ...draft, clips: clipsToWire(draft.clips) };
+	}
+	if (req.op === "audioClip") {
+		const row = await getAudio(db, req.key);
+		return row && clipToWire(row);
+	}
 	if (req.op === "markExported") {
 		await markExported(db, req.wordIds, req.peekKeys);
 		await Promise.all([wordsChanged(), peeksChanged()]);

@@ -113,6 +113,8 @@ export interface ExportDraft {
 	words: WordRow[];
 	phrases: ExportPhrase[];
 	peekKeys: string[];
+	/** Клипы слов и фраз черновика по `audioKey`; нет клипа — записи нет. */
+	clips: Record<string, ExportClip>;
 }
 
 /** Хранилище экспорта; БД живёт в фоне. */
@@ -137,8 +139,7 @@ export async function exportEpisode(
 		video: draft.video,
 		words: draft.words,
 		phrases: draft.phrases,
-		// Клипов пока нет (этап 23).
-		clips: new Map(),
+		clips: new Map(Object.entries(draft.clips)),
 	});
 	await deps.save(file);
 	await deps.store.markExported(

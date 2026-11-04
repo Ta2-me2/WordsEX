@@ -1,7 +1,12 @@
 import { type AudioRow, audioPlan } from "../core/audio-plan";
 import type { SavedWord, WordRefine, WordRow } from "../core/collection";
 import type { NewPeek, PeekRow } from "../core/diary";
-import { type ExportDraft, pickExport, toPhrase } from "../core/export";
+import {
+	type ExportClip,
+	type ExportDraft,
+	pickExport,
+	toPhrase,
+} from "../core/export";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
@@ -204,8 +209,34 @@ export async function refineWord(
 		});
 }
 
-export async function deleteWord(db: WordsDb, id: string) {
-	await db.words.delete(id);
+/** Удаляет слово и его клип, если им больше никто не пользуется (слово или фраза серии). */
+export function deleteWord(db: WordsDb, id: string): Promise<void> {
+	return db.transaction("rw", db.words, db.peeks, db.audio, async () => {
+		const row = await db.words.get(id);
+		await db.words.delete(id);
+		const key = row?.audioKey;
+		if (!key || !row) return;
+		const used =
+			(await db.words
+				.where("videoKey")
+				.equals(row.videoKey)
+				.filter((other) => other.audioKey === key)
+				.count()) +
+			(await db.peeks
+				.where("videoKey")
+				.equals(row.videoKey)
+				.filter((other) => other.audioKey === key)
+				.count());
+		if (!used) await db.audio.delete(key);
+	});
+}
+
+/** Клип по ключу (F7: «Проиграть»). */
+export async function getAudio(
+	db: WordsDb,
+	key: string,
+): Promise<AudioRow | null> {
+	return (await db.audio.get(key)) ?? null;
 }
 
 /** Все слова для вкладок: подсветка и ✓ в попапе. */
@@ -230,6 +261,21 @@ export async function collectExport(
 	const records = new Map<string, TranslationRecord[]>();
 	for (const trackKey of new Set(pick.peeks.map((peek) => peek.trackKey)))
 		records.set(trackKey, await translationsOf(db, trackKey));
+	const audioKeys = [
+		...new Set(
+			[...pick.words, ...pick.peeks].flatMap((row) =>
+				row.audioKey ? [row.audioKey] : [],
+			),
+		),
+	];
+	const clips: Record<string, ExportClip> = {};
+	for (const row of await db.audio.bulkGet(audioKeys))
+		if (row)
+			clips[row.id] = {
+				bytes: row.bytes,
+				ext: row.ext,
+				...(row.seconds !== undefined && { seconds: row.seconds }),
+			};
 	return {
 		video,
 		words: pick.words,
@@ -237,6 +283,7 @@ export async function collectExport(
 			toPhrase(peek, records.get(peek.trackKey) ?? []),
 		),
 		peekKeys: pick.peeks.map((peek) => peek.key),
+		clips,
 	};
 }
 

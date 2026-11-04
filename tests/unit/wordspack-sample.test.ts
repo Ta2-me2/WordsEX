@@ -14,7 +14,7 @@ import {
 import type { VideoMeta } from "../../src/core/video";
 import { collectExport, markExported, openVideo } from "../../src/db/library";
 import { openDb } from "../../src/db/schema";
-import { seedSeries, wordRow } from "./series-data";
+import { seedClips, seedSeries, wordRow } from "./series-data";
 
 // Образцы для ручной проверки в Words (ROADMAP, этап 19): `npm run wordspack:sample` пишет три
 // пакета в `.output/wordspack/`, `npm run wordspack:probe` читает их кодом Words. Обычный
@@ -192,6 +192,8 @@ it.runIf(process.env.WORDSPACK_SAMPLE)(
 			const key = "netflix:777";
 			await openVideo(db, severance);
 			await seedSeries(db, key, `${key}:en.human`);
+			// Клип из эталона на каждую реплику: `wordspack:probe` проверяет, что звук играет.
+			await seedClips(db, key, () => clip().bytes);
 			const store: ExportStore = {
 				exportDraft: (k, all) => collectExport(db, k, all),
 				markExported: (words, peeks) => markExported(db, words, peeks),

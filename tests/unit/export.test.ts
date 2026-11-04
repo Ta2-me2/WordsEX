@@ -228,6 +228,7 @@ describe("exportEpisode", () => {
 		words: [word({ id: "a" }), word({ id: "b" })],
 		phrases: [],
 		peekKeys: ["v:7"],
+		clips: {},
 	};
 	const file: WordsFile = { name: "T.wordspack", bytes: new Uint8Array([1]) };
 
