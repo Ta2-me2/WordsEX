@@ -1,4 +1,6 @@
 import * as v from "valibot";
+import type { BridgeHello, BridgeResult, WordsBridge } from "../../core/ports";
+import { knownPackSchema } from "./wordspack-reader";
 
 // Клиент моста к Words (docs/BRIDGE.md). Браузерные функции передаёт вызывающий: модуль не знает
 // `#imports` и проверяется модульными тестами без подделки браузера.
@@ -153,4 +155,56 @@ export function bytesToBase64(bytes: Uint8Array): string {
 	for (let i = 0; i < bytes.length; i += 0x8000)
 		text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
 	return btoa(text);
+}
+
+const helloSchema = v.object({
+	bridge: v.string(),
+	words: v.string(),
+	libraryID: v.string(),
+	changedAt: v.string(),
+});
+
+const snapshotSchema = v.object({
+	...knownPackSchema.entries,
+	changedAt: v.string(),
+});
+
+function checked<T>(
+	reply: BridgeReply,
+	parse: (value: unknown) => T | undefined,
+	what: string,
+): BridgeResult<T> {
+	if (!reply.ok) return { ok: false, code: reply.code, error: reply.error };
+	const value = parse(reply.value);
+	if (value === undefined)
+		return {
+			ok: false,
+			code: "bad-reply",
+			error: `Посредник ответил не по контракту: ${what}`,
+		};
+	return { ok: true, value };
+}
+
+/** Порт `WordsBridge` поверх Native Messaging: ответы проверяются схемой. */
+export function createNativeBridge(transport: BridgeTransport): WordsBridge {
+	return {
+		hello: async () =>
+			checked<BridgeHello>(
+				await callBridge(transport, "hello"),
+				(value) => {
+					const r = v.safeParse(helloSchema, value);
+					return r.success ? r.output : undefined;
+				},
+				"hello",
+			),
+		snapshot: async () =>
+			checked(
+				await callBridge(transport, "snapshot"),
+				(value) => {
+					const r = v.safeParse(snapshotSchema, value);
+					return r.success ? r.output : undefined;
+				},
+				"snapshot",
+			),
+	};
 }

@@ -7,6 +7,7 @@ import { tokenize } from "../../src/core/cues";
 import type { DictEntry } from "../../src/core/dictionary";
 import {
 	createKnown,
+	isKnownSummary,
 	type KnownPack,
 	knownLemmas,
 	knownRows,
@@ -190,5 +191,46 @@ describe("createKnown", () => {
 			{ lemmas: ["run"] },
 			{ lemmas: ["see"] },
 		]);
+	});
+});
+
+describe("мост: пустой список и сводка", () => {
+	const pack = (entries: KnownPack["entries"], profiles = ruProfile()) => ({
+		profiles,
+		decks: [],
+		entries,
+	});
+	function ruProfile() {
+		return [{ id: "p", learningCode: "en", nativeCode: "ru" }];
+	}
+
+	it("allowEmpty: библиотека без слов — пустые списки", () => {
+		expect(knownTerms(pack([]), { allowEmpty: true })).toEqual({
+			words: [],
+			expressions: [],
+		});
+		// Только служебные слова — тоже пусто, не ошибка.
+		expect(
+			knownTerms(pack([{ profileID: "p", term: "the" }]), { allowEmpty: true }),
+		).toEqual({ words: [], expressions: [] });
+	});
+	it("без allowEmpty пустой список по-прежнему ошибка", () => {
+		expect(() => knownTerms(pack([]))).toThrow("нет слов для подсветки");
+	});
+	it("нет профиля en→ru — ошибка и с allowEmpty", () => {
+		const de = [{ id: "d", learningCode: "en", nativeCode: "de" }];
+		expect(() => knownTerms(pack([], de), { allowEmpty: true })).toThrow(
+			"нет профиля",
+		);
+	});
+	it("isKnownSummary: годная, со changedAt, мусор", () => {
+		const ok = { words: 1, expressions: 0, file: "a", at: 1 };
+		expect(isKnownSummary(ok)).toBe(true);
+		expect(isKnownSummary({ ...ok, changedAt: "2026-11-04T10:00:00Z" })).toBe(
+			true,
+		);
+		expect(isKnownSummary(null)).toBe(false);
+		expect(isKnownSummary("x")).toBe(false);
+		expect(isKnownSummary({ file: "a" })).toBe(false);
 	});
 });

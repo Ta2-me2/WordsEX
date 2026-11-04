@@ -1,6 +1,6 @@
 import { browser } from "#imports";
 import { KNOWN_KEY, PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
-import type { KnownSummary } from "../core/known";
+import type { KnownSummary, KnownTerms } from "../core/known";
 import { lookupWord } from "./dictionary";
 import {
 	addWord,
@@ -59,6 +59,7 @@ async function handle(
 	db: WordsDb,
 	req: DbRequest,
 	dictionary: Promise<unknown>,
+	onVideoOpen?: () => void,
 ): Promise<unknown> {
 	// Словарь ещё грузится при первом запуске — ждём его, а не отвечаем «нет в словаре».
 	if (req.op === "lookupWords") {
@@ -66,19 +67,13 @@ async function handle(
 		return lookupWords(db, req.words);
 	}
 	if (req.op === "knownLemmas") return knownLemmas(db);
-	if (req.op === "importKnown") {
-		await dictionary;
-		await importKnown(db, req.terms);
-		const summary: KnownSummary = {
-			words: req.terms.words.length,
-			expressions: req.terms.expressions.length,
-			file: req.file,
-			at: Date.now(),
-		};
-		await browser.storage.local.set({ [KNOWN_KEY]: summary });
-		return summary;
+	if (req.op === "importKnown")
+		return saveKnown(db, dictionary, req.terms, req.file);
+	if (req.op === "openVideo") {
+		await openVideo(db, req.meta);
+		onVideoOpen?.();
+		return undefined;
 	}
-	if (req.op === "openVideo") return void (await openVideo(db, req.meta));
 	if (req.op === "getVideo") return getVideo(db, req.key);
 	if (req.op === "usageOf") return usageOf(db, req.videoKey);
 	if (req.op === "getTrack") return getTrack(db, req.key);
@@ -138,12 +133,40 @@ async function handle(
 	);
 }
 
+/**
+ * Список известных слов целиком (F10): из файла или из Words через мост. Сводка в `KNOWN_KEY` —
+ * сигнал вкладкам перечитать леммы; `changedAt` — только у списка из Words.
+ */
+export async function saveKnown(
+	db: WordsDb,
+	dictionary: Promise<unknown>,
+	terms: KnownTerms,
+	file: string,
+	changedAt?: string,
+): Promise<KnownSummary> {
+	await dictionary;
+	await importKnown(db, terms);
+	const summary: KnownSummary = {
+		words: terms.words.length,
+		expressions: terms.expressions.length,
+		file,
+		at: Date.now(),
+		...(changedAt && { changedAt }),
+	};
+	await browser.storage.local.set({ [KNOWN_KEY]: summary });
+	return summary;
+}
+
 /** В фоне: отвечает на запросы контент-скриптов. `dictionary` — загрузка словаря в IndexedDB. */
-export function serveDb(db: WordsDb, dictionary: Promise<unknown>) {
+export function serveDb(
+	db: WordsDb,
+	dictionary: Promise<unknown>,
+	onVideoOpen?: () => void,
+) {
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const req = msg as DbRequest | undefined;
 		if (req?.channel !== CHANNEL) return;
-		handle(db, req, dictionary).then(
+		handle(db, req, dictionary, onVideoOpen).then(
 			(value) => sendResponse({ ok: true, value } satisfies DbResponse),
 			(error: unknown) =>
 				sendResponse({ ok: false, error: String(error) } satisfies DbResponse),

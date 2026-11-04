@@ -1,8 +1,10 @@
+import { writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { deckPath, type VideoMeta } from "../../src/core/video";
+import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
 	AUTOPLAY,
 	chooseDisplay,
@@ -31,6 +33,7 @@ import {
 	translatedLines,
 	translatorStatus,
 	useTone,
+	withBridge,
 	withExtension,
 	wordsPack,
 } from "./helpers";
@@ -3445,4 +3448,138 @@ test("импорт из Words: не пакет — ошибка, прежний 
 		);
 		expect((await readKnown(context)).map((row) => row.lemma)).toEqual(["run"]);
 	});
+});
+
+// Мост к Words (этап М3): поддельный посредник из tools/fake-bridge, настоящий Native Messaging.
+// Слова приходят из `snapshot.json` посредника; вкладка перечитывает их при возврате.
+const bridgeSnapshot = (terms: string[], changedAt: string) => ({
+	changedAt,
+	profiles: [{ id: "P", learningCode: "en", nativeCode: "ru" }],
+	decks: [{ id: "D", name: "Friends" }],
+	entries: terms.map((term) => ({ profileID: "P", deckID: "D", term })),
+});
+
+/** Вкладка «вернулась»: контент-скрипт слушает `visibilitychange` на документе. */
+const returnToTab = (page: Page) =>
+	page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+test("мост к Words: слова горят без файла, новое слово — после возврата на вкладку, тот же changedAt — без snapshot", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const panel = await context.newPage();
+			await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+			await panel.getByRole("tab", { name: "Настройки" }).click();
+			await expect(panel.getByTestId("known-status")).toContainText(
+				"Связано с Words",
+				{ timeout: 30_000 },
+			);
+			await expect(panel.getByTestId("known-button")).toHaveCount(0);
+
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 1);
+			await expect(savedWords(page)).toHaveText(["run"], DICT_LOAD);
+			const snapshots = () =>
+				bridge.log().filter((l) => l.op === "snapshot").length;
+			expect(snapshots()).toBe(1);
+
+			// Тот же changedAt: возвращаемся на вкладку, hello идёт, snapshot — нет.
+			const hellos = () => bridge.log().filter((l) => l.op === "hello").length;
+			const before = hellos();
+			await returnToTab(page);
+			await expect.poll(hellos).toBeGreaterThan(before);
+			expect(snapshots()).toBe(1);
+
+			// В Words появилось другое слово.
+			writeFileSync(
+				join(bridge.dataDir, "snapshot.json"),
+				JSON.stringify(bridgeSnapshot(["every"], "2026-11-04T11:00:00Z")),
+			);
+			await returnToTab(page);
+			await expect(savedWords(page)).toHaveText(["every"], DICT_LOAD);
+			expect((await readKnown(context)).map((row) => row.lemma)).toEqual([
+				"every",
+			]);
+			expect(snapshots()).toBe(2);
+		},
+		{ snapshot: bridgeSnapshot(["run"], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("мост к Words: моста нет — выбор файла и подсказка, файл работает как раньше", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id) => {
+			const panel = await context.newPage();
+			await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+			await panel.getByRole("tab", { name: "Настройки" }).click();
+			await expect(panel.getByTestId("bridge-hint")).toContainText(
+				"Connect Browser",
+			);
+			await expect(panel.getByTestId("known-button")).toBeVisible();
+			await importKnownPack(panel, wordsPack([{ term: "run" }]));
+			await expect(panel.getByTestId("known-status")).toContainText(
+				"Слов: 1, выражений: 0",
+			);
+			expect((await readKnown(context)).map((row) => row.lemma)).toEqual([
+				"run",
+			]);
+		},
+		{ install: false },
+	);
+});
+
+test("мост к Words: Words ответил ошибкой — прежний список цел, в панели причина", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const panel = await context.newPage();
+			await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+			await panel.getByRole("tab", { name: "Настройки" }).click();
+			await expect(panel.getByTestId("known-status")).toContainText(
+				"Связано с Words",
+				{ timeout: 30_000 },
+			);
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 1);
+			await expect(savedWords(page)).toHaveText(["run"], DICT_LOAD);
+
+			// Библиотека выросла сверх лимита Chrome: ответ больше 1 МБ.
+			writeFileSync(
+				join(bridge.dataDir, "snapshot.json"),
+				JSON.stringify({
+					...syntheticSnapshot(15_000),
+					changedAt: "2026-11-04T12:00:00Z",
+				}),
+			);
+			await returnToTab(page);
+			await expect(panel.getByTestId("bridge-error")).toBeVisible({
+				timeout: 30_000,
+			});
+			expect((await readKnown(context)).map((row) => row.lemma)).toEqual([
+				"run",
+			]);
+			await expect(savedWords(page)).toHaveText(["run"]);
+		},
+		{ snapshot: bridgeSnapshot(["run"], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("мост к Words: удалил все слова в Words — подсветка гаснет", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 1);
+			await expect(savedWords(page)).toHaveText(["run"], DICT_LOAD);
+			writeFileSync(
+				join(bridge.dataDir, "snapshot.json"),
+				JSON.stringify(bridgeSnapshot([], "2026-11-04T11:00:00Z")),
+			);
+			await returnToTab(page);
+			await expect(savedWords(page)).toHaveCount(0);
+			expect(await readKnown(context)).toEqual([]);
+		},
+		{ snapshot: bridgeSnapshot(["run"], "2026-11-04T10:00:00Z") },
+	);
 });

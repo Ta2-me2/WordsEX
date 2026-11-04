@@ -1,0 +1,48 @@
+import { browser } from "#imports";
+import { isKnownSummary } from "../../core/known";
+import { type BridgeLink, createKnownSync } from "../../core/known-sync";
+import type { WordsDb } from "../../db/schema";
+import { saveKnown } from "../../db/serve";
+import { BRIDGE_KEY, extensionSettings, KNOWN_KEY } from "../settings";
+import { BRIDGE_SYNC } from "./bridge-client";
+import { createNativeBridge, sendTransport } from "./native-bridge";
+
+const settings = extensionSettings();
+
+/**
+ * В фоне: известные слова из Words через мост. Возвращает «сверить сейчас» для поводов фона
+ * (открыли видео); вкладки и панель просят сообщением `BRIDGE_SYNC`.
+ */
+export function serveBridgeSync(
+	db: WordsDb,
+	dictionary: Promise<unknown>,
+): () => void {
+	const bridge = createNativeBridge(
+		sendTransport((host, message) =>
+			browser.runtime.sendNativeMessage(host, message as object),
+		),
+	);
+	const { sync } = createKnownSync({
+		bridge,
+		summary: async () => {
+			const value = await settings.get(KNOWN_KEY);
+			return isKnownSummary(value) ? value : undefined;
+		},
+		apply: async (terms, changedAt) => {
+			await saveKnown(db, dictionary, terms, "Words", changedAt);
+		},
+		// Пишем, только если состояние изменилось: ключ слушает панель.
+		setLink: async (link: BridgeLink) => {
+			const old = await settings.get(BRIDGE_KEY);
+			if (JSON.stringify(old) !== JSON.stringify(link))
+				await settings.set(BRIDGE_KEY, link);
+		},
+	});
+	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+		if ((msg as { channel?: string } | undefined)?.channel !== BRIDGE_SYNC)
+			return;
+		sync().then(sendResponse);
+		return true;
+	});
+	return () => void sync();
+}

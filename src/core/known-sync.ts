@@ -1,0 +1,79 @@
+import { type KnownSummary, type KnownTerms, knownTerms } from "./known";
+import type { WordsBridge } from "./ports";
+
+// Известные слова из Words через мост (этап М3, docs/BRIDGE.md): `hello` → при новом
+// `changedAt` `snapshot` → тот же `knownTerms`, что у файла. Ядро не знает о браузере.
+
+export type BridgeLink =
+	| { link: "linked" }
+	| { link: "absent" }
+	| { link: "no-library" }
+	| { link: "error"; code: string; error: string };
+
+/** Посредника нет или Words не пускает — `absent`; Words не запускали — `no-library`. */
+export function linkOf(code: string, error: string): BridgeLink {
+	if (code === "no-host" || code === "forbidden") return { link: "absent" };
+	if (code === "no-library") return { link: "no-library" };
+	return { link: "error", code, error };
+}
+
+export function createKnownSync(deps: {
+	bridge: WordsBridge;
+	/** Сводка текущего списка `known`. */
+	summary(): Promise<KnownSummary | undefined>;
+	/** Заменить список словами из Words; пишет сводку с `changedAt`. */
+	apply(terms: KnownTerms, changedAt: string): Promise<void>;
+	setLink(link: BridgeLink): Promise<void>;
+}): { sync(): Promise<BridgeLink> } {
+	const finish = async (link: BridgeLink) => {
+		await deps.setLink(link);
+		return link;
+	};
+
+	async function once(): Promise<BridgeLink> {
+		try {
+			const hello = await deps.bridge.hello();
+			if (!hello.ok) return finish(linkOf(hello.code, hello.error));
+			const known = await deps.summary();
+			if (known?.changedAt === hello.value.changedAt)
+				return finish({ link: "linked" });
+			const snap = await deps.bridge.snapshot();
+			if (!snap.ok) return finish(linkOf(snap.code, snap.error));
+			let terms: KnownTerms;
+			try {
+				terms = knownTerms(snap.value, { allowEmpty: true });
+			} catch (e) {
+				return finish({
+					link: "error",
+					code: "no-profile",
+					error: e instanceof Error ? e.message : String(e),
+				});
+			}
+			await deps.apply(terms, snap.value.changedAt);
+			return finish({ link: "linked" });
+		} catch (e) {
+			return finish({ link: "error", code: "unknown", error: String(e) });
+		}
+	}
+
+	// Один проход за раз; просьбы, пришедшие во время прохода, сливаются в один следующий.
+	let running: Promise<BridgeLink> | null = null;
+	let queued: Promise<BridgeLink> | null = null;
+	const start = () => {
+		running = once().finally(() => {
+			running = null;
+		});
+		return running;
+	};
+	return {
+		sync() {
+			if (!running) return start();
+			if (!queued)
+				queued = running.then(() => {
+					queued = null;
+					return start();
+				});
+			return queued;
+		},
+	};
+}

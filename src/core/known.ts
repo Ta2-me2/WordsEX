@@ -25,7 +25,12 @@ export interface KnownSummary {
 	expressions: number;
 	file: string;
 	at: number;
+	/** Время `Library.json` у списка из Words через мост; у списка из файла его нет. */
+	changedAt?: string;
 }
+
+export const isKnownSummary = (v: unknown): v is KnownSummary =>
+	typeof v === "object" && v !== null && "file" in v && "words" in v;
 
 /** Минимум из words.json, нужный для импорта. */
 export interface KnownPack {
@@ -65,7 +70,10 @@ export function knownTerm(term: string): string {
 }
 
 /** Слова и выражения профиля en→ru, как их подсвечивать. */
-export function knownTerms(pack: KnownPack): KnownTerms {
+export function knownTerms(
+	pack: KnownPack,
+	options: { allowEmpty?: boolean } = {},
+): KnownTerms {
 	const profiles = new Set(
 		pack.profiles
 			.filter((p) => p.learningCode === "en" && p.nativeCode === "ru")
@@ -92,7 +100,7 @@ export function knownTerms(pack: KnownPack): KnownTerms {
 		seen.add(key);
 		(count === 1 ? out.words : out.expressions).push(term);
 	}
-	if (!out.words.length && !out.expressions.length)
+	if (!options.allowEmpty && !out.words.length && !out.expressions.length)
 		throw new Error("В пакете нет слов для подсветки");
 	return out;
 }

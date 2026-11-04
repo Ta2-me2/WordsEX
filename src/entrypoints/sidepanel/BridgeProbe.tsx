@@ -75,7 +75,6 @@ export function BridgeProbe() {
 			<pre data-testid="bridge-out">{out}</pre>
 			<ol data-testid="bridge-log">
 				{log.map((line, i) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: журнал только растёт
 					<li key={i}>{line}</li>
 				))}
 			</ol>

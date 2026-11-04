@@ -9,6 +9,7 @@ import { createClaudeTranslator } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
 import { createGeminiTranslator } from "../adapters/translators/gemini";
 import { serveBridgeProbe } from "../adapters/words/bridge-probe";
+import { serveBridgeSync } from "../adapters/words/bridge-sync";
 import type { DictBundle, DictMeta } from "../core/dictionary";
 import type { UsageMeta } from "../core/llm/translator";
 import type { Translator } from "../core/ports";
@@ -134,12 +135,11 @@ export default defineBackground(() => {
 		.setPanelBehavior({ openPanelOnActionClick: true })
 		.catch(console.error);
 	db = openDb();
-	serveDb(
-		db,
-		loadDictionary(db).catch((error: unknown) =>
-			console.warn("[Words EX] словарь не загрузился", error),
-		),
+	const dictionary = loadDictionary(db).catch((error: unknown) =>
+		console.warn("[Words EX] словарь не загрузился", error),
 	);
+	// Мост к Words (этап М3): известные слова. Открытие видео — повод сверить их с Words.
+	serveDb(db, dictionary, serveBridgeSync(db, dictionary));
 	serveTabStatus();
 	serveAudioCollect(db);
 	if (import.meta.env.DEV || import.meta.env.WXT_E2E) serveBridgeProbe();

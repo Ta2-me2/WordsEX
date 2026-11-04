@@ -1,9 +1,10 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
 	type BridgeRequest,
 	bridgeRequest,
 	bytesToBase64,
 	callBridge,
+	createNativeBridge,
 	type PortLike,
 	parseReply,
 	portTransport,
@@ -132,4 +133,75 @@ it("bytesToBase64 совпадает с Buffer на 200 000 байт", () => {
 	const bytes = new Uint8Array(200_000);
 	for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + 7) % 256;
 	expect(bytesToBase64(bytes)).toBe(Buffer.from(bytes).toString("base64"));
+});
+
+describe("createNativeBridge", () => {
+	const reply = (value: unknown, id: string) => ({ v: 1, id, ok: true, value });
+	/** Транспорт, который отвечает на любой запрос заданным `value` или ошибкой посредника. */
+	const transportOf = (
+		answer: (req: BridgeRequest) => Record<string, unknown>,
+	) => ({
+		call: async (req: BridgeRequest) => ({ v: 1, id: req.id, ...answer(req) }),
+		close: () => undefined,
+	});
+	const HELLO = {
+		bridge: "1.0",
+		words: "1.1.0",
+		libraryID: "lib",
+		changedAt: "2026-11-04T10:00:00Z",
+	};
+	const SNAPSHOT = {
+		changedAt: "2026-11-04T10:00:00Z",
+		profiles: [{ id: "p", learningCode: "en", nativeCode: "ru" }],
+		decks: [{ id: "d", name: "A2" }],
+		entries: [{ profileID: "p", deckID: "d", term: "run" }],
+	};
+
+	it("hello разобран", async () => {
+		const bridge = createNativeBridge(
+			transportOf(() => ({ ok: true, value: HELLO })),
+		);
+		expect(await bridge.hello()).toEqual({ ok: true, value: HELLO });
+		expect(reply(HELLO, "x")).toBeTruthy();
+	});
+	it("hello без changedAt — bad-reply", async () => {
+		const { changedAt: _, ...bad } = HELLO;
+		const bridge = createNativeBridge(
+			transportOf(() => ({ ok: true, value: bad })),
+		);
+		expect(await bridge.hello()).toMatchObject({
+			ok: false,
+			code: "bad-reply",
+		});
+	});
+	it("snapshot с changedAt и пакетом разобран", async () => {
+		const bridge = createNativeBridge(
+			transportOf(() => ({ ok: true, value: SNAPSHOT })),
+		);
+		expect(await bridge.snapshot()).toEqual({ ok: true, value: SNAPSHOT });
+	});
+	it("snapshot без entries — bad-reply", async () => {
+		const { entries: _, ...bad } = SNAPSHOT;
+		const bridge = createNativeBridge(
+			transportOf(() => ({ ok: true, value: bad })),
+		);
+		expect(await bridge.snapshot()).toMatchObject({
+			ok: false,
+			code: "bad-reply",
+		});
+	});
+	it("ошибка посредника no-library проходит как есть", async () => {
+		const bridge = createNativeBridge(
+			transportOf(() => ({
+				ok: false,
+				code: "no-library",
+				error: "Words ещё не запускали",
+			})),
+		);
+		expect(await bridge.hello()).toEqual({
+			ok: false,
+			code: "no-library",
+			error: "Words ещё не запускали",
+		});
+	});
 });

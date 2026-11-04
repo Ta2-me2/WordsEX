@@ -1144,3 +1144,14 @@ tests/           unit/, e2e/, fixtures/
 - **Страницы `snapshot`:** лимит Chrome 1 МБ — около 8 000 записей. Нужны в Мост 2 (`cursor`); до этого посредник отвечает `too-big`, расширение должно показать это текстом.
 - **Не проверено:** Gatekeeper для копии из DMG, `push` настоящего посредника из браузера (пакет пришёл в `Inbox` и был удалён руками), фон MV3 при долгом `connectNative`. Уходит в М5.
 
+## Этап М3 (04.11.2026)
+
+### 170. Известные слова из Words через мост
+- **Транспорт — `sendNativeMessage`** (п. 169): процесс на запрос, ~40 мс. `portTransport` остаётся для dev-пробы.
+- **`nativeMessaging` — постоянное право** выпускной сборки (раньше только dev и E2E).
+- **Мост главнее файла.** Удачный `snapshot` заменяет список `known` целиком. Нет моста или ошибка — список не трогаем: остаётся прежний, от моста или от файла. Пустая библиотека Words — пустой список (`knownTerms(…, { allowEmpty: true })`), иначе удалённые в Words слова не гасли бы; нет профиля en→ru — ошибка.
+- **`changedAt` хранится в сводке `KnownSummary`** (`KNOWN_KEY`), только у списка из Words. `snapshot` пропускается, если `hello.changedAt` совпал. Файл пишет сводку без `changedAt`, поэтому следующая сверка с мостом снова перечитывает Words.
+- **Состояние моста — `BRIDGE_KEY` в `storage.local`** (`linked`, `absent`, `no-library`, `error`): пишется, только если изменилось; читает панель. `no-host` и `forbidden` — `absent`; `too-big`, `comm` и прочее — `error`.
+- **Повод сверки:** открытие видео (фон, после `openVideo`), `visibilitychange` вкладки, открытие панели. Просьбы во время идущей сверки сливаются в одну следующую (`createKnownSync` в `core/known-sync.ts`), таймеров нет.
+- **Код:** порт `WordsBridge` в `core/ports.ts`, `createNativeBridge` в `adapters/words/native-bridge.ts`, фон `adapters/words/bridge-sync.ts`, запрос из вкладки и панели `bridge-client.ts`.
+

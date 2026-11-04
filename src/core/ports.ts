@@ -2,6 +2,7 @@ import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
 import type { DictEntry } from "./dictionary";
 import type { ExportPack, WordsFile } from "./export";
+import type { KnownPack } from "./known";
 import type {
 	BatchContext,
 	BatchMark,
@@ -140,4 +141,21 @@ export interface WordLookup {
 /** Приёмник слов (F9): куда уходит серия. Ядро не знает о формате файла. */
 export interface WordsSink {
 	write(pack: ExportPack): WordsFile;
+}
+
+export type BridgeResult<T> =
+	| { ok: true; value: T }
+	| { ok: false; code: string; error: string };
+
+export interface BridgeHello {
+	bridge: string;
+	words: string;
+	libraryID: string;
+	changedAt: string;
+}
+
+/** Мост к Words (docs/BRIDGE.md): чтение известных слов. Ошибки — значением, не исключением. */
+export interface WordsBridge {
+	hello(): Promise<BridgeResult<BridgeHello>>;
+	snapshot(): Promise<BridgeResult<KnownPack & { changedAt: string }>>;
 }

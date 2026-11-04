@@ -18,6 +18,7 @@ import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
+import { requestBridgeSync } from "../adapters/words/bridge-client";
 import { createCollection } from "../core/collection";
 import type { Cue } from "../core/cues";
 import {
@@ -92,6 +93,10 @@ export default defineContentScript({
 		// Слова из Words (F10): только подсветка. Фон пишет KNOWN_KEY после импорта.
 		const known = createKnown({ store: db });
 		onSettingsChange([KNOWN_KEY], () => void known.refresh());
+		// Мост к Words (М3): вернулся на вкладку — фон спросит Words, не изменились ли слова.
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "visible") void requestBridgeSync();
+		});
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
