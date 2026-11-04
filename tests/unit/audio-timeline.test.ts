@@ -24,7 +24,7 @@ function play(
 	return epoch;
 }
 
-const phrase = { startMs: 1000, endMs: 3000 };
+const phrase = { startMs: 1000, endMs: 3000, fromMs: 750, toMs: 3250 };
 
 describe("locate", () => {
 	it("сплошное воспроизведение: клип целиком, ±250 мс", () => {
@@ -60,6 +60,21 @@ describe("locate", () => {
 		expect(Math.abs(got.toMs - 3100)).toBeLessThan(STEP);
 	});
 
+	it("границы уже обрезаны по соседям: режем ровно их", () => {
+		const tl = createTimeline();
+		const end = play(tl, 0, 5000, T0);
+		const got = locate(
+			tl.segments(),
+			{ startMs: 1000, endMs: 3000, fromMs: 900, toMs: 3100 },
+			end,
+		);
+		if (got.kind !== "cut") throw new Error(got.kind);
+		expect(got.full).toBe(true);
+		expect(got.fromMs).toBe(900);
+		expect(got.toMs).toBe(3100);
+		expect(Math.abs(got.toEpoch - got.fromEpoch - 2200)).toBeLessThanOrEqual(1);
+	});
+
 	it("не 1×: кусков нет — отказ", () => {
 		const tl = createTimeline();
 		const end = play(tl, 0, 5000, T0, { playing: false });
@@ -85,7 +100,11 @@ describe("locate", () => {
 		const tl = createTimeline();
 		// Видео уходит на 10 мс вперёд за каждые 10 000 мс часов.
 		const end = play(tl, 0, 10_000, T0, { drift: 0.001 });
-		const got = locate(tl.segments(), { startMs: 9000, endMs: 9500 }, end);
+		const got = locate(
+			tl.segments(),
+			{ startMs: 9000, endMs: 9500, fromMs: 8750, toMs: 9750 },
+			end,
+		);
 		if (got.kind !== "cut") throw new Error(got.kind);
 		// Клип начинается с метки 8750: она показана на ~9 мс часов раньше: ближайшая точка это учитывает.
 		const real = T0 + 8750 / 1.001;

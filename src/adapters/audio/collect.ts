@@ -1,0 +1,150 @@
+import { browser } from "#imports";
+import { type AudioLine, clipBounds } from "../../core/audio-plan";
+import type { Cue } from "../../core/cues";
+
+// «Собрать аудио» (F8): общее для фона, offscreen, панели и страницы.
+export const AUDIO_CHANNEL = "words-ex:audio";
+export const COLLECT_STATE_KEY = "words-ex:audio-collect";
+/** Только в сборке E2E: `"tone"` вместо звука вкладки. */
+export const AUDIO_SOURCE_KEY = "words-ex:audio-source";
+/** Имя команды в манифесте (`wxt.config.ts`). */
+export const COLLECT_COMMAND = "collect-audio";
+
+export const RING_S = 30;
+/** Перемотка раньше начала клипа: кусок успевает начаться, Netflix — долететь. */
+export const PREROLL_MS = 500;
+/** После конца клипа — запас до паузы. */
+export const TAIL_MS = 150;
+/**
+ * Звук в кольце позже видео: начало клипа берём на столько позже. Конец без сдвига: сдвинутый
+ * конец захватывал бы те же миллисекунды следующей фразы (проверка этапа 22).
+ */
+export const START_SHIFT_MS = 100;
+export const END_SHIFT_MS = 0;
+/** Звук есть, если пик не ниже этого. */
+export const HEARD_PEAK = 0.01;
+
+/** Ответ offscreen на `ring-cut`. */
+export interface CutResult {
+	ok: boolean;
+	error?: string;
+	sampleRate?: number;
+	seconds?: number;
+	peak?: number;
+	rms?: number;
+	codec?: "m4a" | "wav";
+	bytes?: number;
+	/** Клип в base64. */
+	clip?: string;
+}
+
+/** Шаг сбора: куда перемотать и до какого места играть. */
+export interface CollectStep extends AudioLine {
+	fromMs: number;
+	toMs: number;
+	seekMs: number;
+	untilMs: number;
+}
+
+/** Шаги по времени; границы клипа — по соседним фразам сессии. */
+export function toSteps(
+	lines: readonly AudioLine[],
+	cues: readonly Cue[],
+): CollectStep[] {
+	return lines
+		.map((line) => {
+			const { fromMs, toMs } = clipBounds(line, cues);
+			return {
+				...line,
+				fromMs,
+				toMs,
+				seekMs: Math.max(0, fromMs - PREROLL_MS),
+				untilMs: toMs + TAIL_MS,
+			};
+		})
+		.sort((a, b) => a.startMs - b.startMs);
+}
+
+export interface CollectState {
+	tabId: number;
+	videoKey: string;
+	total: number;
+	done: number;
+	failed: number;
+	startedAt: number;
+	finishedAt?: number;
+	error?: string;
+}
+
+/** Ошибка `getMediaStreamId`: расширение не «вызвано» на странице (SPEC F8). */
+export const noRight = (error: string) =>
+	error.includes("activeTab") || error.includes("has not been invoked");
+
+export type CollectRequest =
+	| {
+			channel: typeof AUDIO_CHANNEL;
+			op: "collect";
+			tabId: number;
+			streamId?: string;
+	  }
+	| {
+			channel: typeof AUDIO_CHANNEL;
+			op: "collect-run";
+			videoKey: string;
+			lines: AudioLine[];
+	  }
+	| { channel: typeof AUDIO_CHANNEL; op: "collect-stop"; tabId?: number }
+	| {
+			channel: typeof AUDIO_CHANNEL;
+			op: "progress";
+			done: number;
+			failed: number;
+			total: number;
+			error?: string;
+	  }
+	| ({
+			channel: typeof AUDIO_CHANNEL;
+			op: "clip";
+			line: AudioLine;
+	  } & ({ fromEpoch: number; toEpoch: number } | { error: string }))
+	| {
+			channel: typeof AUDIO_CHANNEL;
+			op: "ring-open";
+			source: "tab" | "tone";
+			streamId?: string;
+	  }
+	| { channel: typeof AUDIO_CHANNEL; op: "ring-close" }
+	| {
+			channel: typeof AUDIO_CHANNEL;
+			op: "ring-cut";
+			fromEpoch: number;
+			toEpoch: number;
+			fromShiftMs: number;
+			toShiftMs: number;
+	  }
+	| { channel: typeof AUDIO_CHANNEL; op: "ring-ended"; error?: string };
+
+export type RingOpenResult = {
+	ok: boolean;
+	error?: string;
+	sampleRate?: number;
+};
+
+const sessionGet = async <T>(key: string): Promise<T | undefined> =>
+	(await browser.storage.session.get(key))[key] as T | undefined;
+
+export const readCollectState = () =>
+	sessionGet<CollectState>(COLLECT_STATE_KEY);
+
+export async function writeCollectState(state: CollectState | null) {
+	if (state) await browser.storage.session.set({ [COLLECT_STATE_KEY]: state });
+	else await browser.storage.session.remove(COLLECT_STATE_KEY);
+}
+
+/** Звук вкладки; тон — только в сборке E2E, где `tabCapture` без вызова расширения недоступен. */
+export async function readAudioSource(): Promise<"tab" | "tone"> {
+	if (!import.meta.env.WXT_E2E) return "tab";
+	return (await sessionGet<string>(AUDIO_SOURCE_KEY)) === "tone"
+		? "tone"
+		: "tab";
+}

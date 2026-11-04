@@ -1,18 +1,18 @@
 import { browser } from "#imports";
-import { encodeClip } from "./encode";
-import { downmix, epochToFrame, levels, PcmRing, toBase64 } from "./pcm";
 import {
-	PROTO_CHANNEL,
-	type ProtoRequest,
+	AUDIO_CHANNEL,
+	type CollectRequest,
+	type CutResult,
 	RING_S,
 	type RingOpenResult,
-} from "./proto";
-import type { RecordResult } from "./spike";
+} from "./collect";
+import { encodeClip } from "./encode";
+import { downmix, epochToFrame, levels, PcmRing, toBase64 } from "./pcm";
 
 // Offscreen (F8, этап 22): кольцо PCM на 30 с — звук вкладки или тон → ворклет → кольцо.
 
-type Open = Extract<ProtoRequest, { op: "ring-open" }>;
-type Cut = Extract<ProtoRequest, { op: "ring-cut" }>;
+type Open = Extract<CollectRequest, { op: "ring-open" }>;
+type Cut = Extract<CollectRequest, { op: "ring-cut" }>;
 
 interface Held {
 	ctx: AudioContext;
@@ -64,9 +64,9 @@ async function open(req: Open): Promise<RingOpenResult> {
 					void close().then(() =>
 						browser.runtime
 							.sendMessage({
-								channel: PROTO_CHANNEL,
+								channel: AUDIO_CHANNEL,
 								op: "ring-ended",
-							} satisfies ProtoRequest)
+							} satisfies CollectRequest)
 							.catch(() => undefined),
 					);
 				});
@@ -102,7 +102,7 @@ async function open(req: Open): Promise<RingOpenResult> {
 	}
 }
 
-async function cut(req: Cut): Promise<RecordResult> {
+async function cut(req: Cut): Promise<CutResult> {
 	const current = held;
 	if (!current) return { ok: false, error: "кольцо не открыто" };
 	try {
@@ -112,9 +112,9 @@ async function cut(req: Cut): Promise<RecordResult> {
 			anchor,
 			req.fromEpoch,
 			ctx.sampleRate,
-			req.shiftMs,
+			req.fromShiftMs,
 		);
-		const to = epochToFrame(anchor, req.toEpoch, ctx.sampleRate, req.shiftMs);
+		const to = epochToFrame(anchor, req.toEpoch, ctx.sampleRate, req.toShiftMs);
 		// Конец клипа может быть в ближайшем будущем: ворклет присылает кванты с задержкой.
 		const deadline = Date.now() + 2000;
 		while (ring.end < to && Date.now() < deadline) await sleep(50);
@@ -133,9 +133,7 @@ async function cut(req: Cut): Promise<RecordResult> {
 			seconds: encoded.clip.seconds,
 			peak,
 			rms,
-			aacSupported: encoded.aacSupported,
 			codec: encoded.clip.ext,
-			encodeMs: encoded.encodeMs,
 			bytes: encoded.clip.bytes.length,
 			clip: toBase64(encoded.clip.bytes),
 		};
@@ -146,8 +144,8 @@ async function cut(req: Cut): Promise<RecordResult> {
 
 export function serveRing() {
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-		const req = msg as ProtoRequest | undefined;
-		if (req?.channel !== PROTO_CHANNEL) return;
+		const req = msg as CollectRequest | undefined;
+		if (req?.channel !== AUDIO_CHANNEL) return;
 		if (req.op === "ring-open") void open(req).then(sendResponse);
 		else if (req.op === "ring-close")
 			void close().then(() => sendResponse({ ok: true }));

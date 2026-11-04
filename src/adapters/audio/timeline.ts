@@ -1,8 +1,6 @@
 // Таймлайн (F8): что из видео сыграно на 1× и когда — по контрольным точкам кадров.
 // Время — абсолютное (`performance.timeOrigin + performance.now()`): его же понимает offscreen.
 
-/** Клип = `[startMs − 250, endMs + 250]`. */
-export const CLIP_PAD_MS = 250;
 /** Кольцо 30 с минус запас. */
 export const WINDOW_MS = 29_000;
 /** Расхождение хода видео и часов, которое ещё «тот же кусок». */
@@ -66,9 +64,12 @@ export function createTimeline() {
 
 export type Timeline = ReturnType<typeof createTimeline>;
 
+/** Фраза и границы клипа вокруг неё (`clipBounds`): целиком режем `[fromMs, toMs]`. */
 export interface ClipAsk {
 	startMs: number;
 	endMs: number;
+	fromMs: number;
+	toMs: number;
 }
 
 export type Located =
@@ -97,8 +98,8 @@ export function locate(
 	ask: ClipAsk,
 	nowEpoch: number,
 ): Located {
-	const s = Math.max(0, ask.startMs - CLIP_PAD_MS);
-	const e = ask.endMs + CLIP_PAD_MS;
+	const s = ask.fromMs;
+	const e = ask.toMs;
 	const minEpoch = nowEpoch - WINDOW_MS;
 	const pieces = segments
 		.map((seg) => {

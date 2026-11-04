@@ -9,16 +9,16 @@ import {
 	fixture,
 	isOn,
 	openEpisodePanel,
-	openProtoPanel,
+	readAudio,
 	readDb,
 	readPacks,
 	readPeeks,
-	readProtoClips,
 	readWords,
 	serveVideo,
 	setPower,
 	spyDownloads,
 	translatedLines,
+	useTone,
 	withExtension,
 } from "./helpers";
 
@@ -1125,17 +1125,18 @@ test("запись звука на двойнике Netflix: перемотки 
 				await page.keyboard.press("ArrowLeft");
 				await expectPausedAtEnd(page, i);
 			}
-			const panel = await openProtoPanel(context, id, "netflix:1001");
-			await expect(panel.getByTestId("proto-b")).toBeEnabled({
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "netflix:1001");
+			await expect(panel.getByTestId("collect-button")).toBeEnabled({
 				timeout: 10_000,
 			});
-			await panel.getByTestId("proto-b").click();
+			await panel.getByTestId("collect-button").click();
 			await page.bringToFront();
-			const clips = () => readProtoClips(context);
 			await expect
-				.poll(async () => (await clips()).length, { timeout: 60_000 })
+				.poll(async () => (await readAudio(context)).length, {
+					timeout: 60_000,
+				})
 				.toBe(2);
-			for (const clip of await clips()) expect(clip.ok).toBe(true);
 			expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 		},
 		"",

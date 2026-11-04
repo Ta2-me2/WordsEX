@@ -38,11 +38,11 @@ export async function lookupWords(db: WordsDb, words: string[]) {
 }
 
 // Слова изменились: вкладки и панель видят ключ в `storage.local` и перечитывают их.
-const wordsChanged = () =>
+export const wordsChanged = () =>
 	browser.storage.local.set({ [WORDS_AT_KEY]: Date.now() });
 
 // Дневник изменился: панель видит ключ в `storage.local` и перечитывает его.
-const peeksChanged = () =>
+export const peeksChanged = () =>
 	browser.storage.local.set({ [PEEKS_AT_KEY]: Date.now() });
 
 async function handle(

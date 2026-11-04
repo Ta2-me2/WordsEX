@@ -15,31 +15,6 @@ export function downmix(channels: readonly Float32Array[]): Float32Array {
 	return out;
 }
 
-/** Копит до `frames` кадров, лишнее отбрасывает. */
-export class PcmCollector {
-	private readonly buffer: Float32Array;
-	private length = 0;
-
-	constructor(frames: number) {
-		this.buffer = new Float32Array(frames);
-	}
-
-	push(chunk: Float32Array) {
-		const room = this.buffer.length - this.length;
-		if (room <= 0) return;
-		this.buffer.set(chunk.subarray(0, room), this.length);
-		this.length += Math.min(chunk.length, room);
-	}
-
-	get full(): boolean {
-		return this.length >= this.buffer.length;
-	}
-
-	take(): Float32Array {
-		return this.buffer.slice(0, this.length);
-	}
-}
-
 export function levels(pcm: Float32Array): { peak: number; rms: number } {
 	if (!pcm.length) return { peak: 0, rms: 0 };
 	let peak = 0;

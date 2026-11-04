@@ -1,3 +1,4 @@
+import { type AudioRow, audioPlan } from "../core/audio-plan";
 import type { SavedWord, WordRefine, WordRow } from "../core/collection";
 import type { NewPeek, PeekRow } from "../core/diary";
 import { type ExportDraft, pickExport, toPhrase } from "../core/export";
@@ -279,4 +280,23 @@ export async function setPeekSelected(
 	selected: boolean,
 ) {
 	await db.peeks.update(key, { selected });
+}
+
+/** Клип записан: одна транзакция кладёт его и ставит `audioKey` перечисленным словам и фразам. */
+export function saveClip(
+	db: WordsDb,
+	row: AudioRow,
+	wordIds: string[],
+	peekKeys: string[],
+): Promise<void> {
+	return db.transaction("rw", db.audio, db.words, db.peeks, async () => {
+		await db.audio.add(row);
+		await db.words.where("id").anyOf(wordIds).modify({ audioKey: row.id });
+		await db.peeks.where("key").anyOf(peekKeys).modify({ audioKey: row.id });
+	});
+}
+
+/** Реплики серии без клипа (F8). */
+export async function audioPlanOf(db: WordsDb, videoKey: string) {
+	return audioPlan(await wordsOf(db, videoKey), await peeksOf(db, videoKey));
 }

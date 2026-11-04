@@ -72,4 +72,11 @@ describe("epochToFrame", () => {
 	it("сдвиг звука 100 мс — ещё 4800 кадров", () => {
 		expect(epochToFrame(anchor, 1_000_000, 48_000, 100)).toBe(484_800);
 	});
+	it("сдвиг только у начала: конец клипа остаётся, клип короче на 100 мс", () => {
+		const from = epochToFrame(anchor, 1_001_000, 48_000, 100);
+		const to = epochToFrame(anchor, 1_003_000, 48_000, 0);
+		expect(from).toBe(epochToFrame(anchor, 1_001_000, 48_000, 0) + 4800);
+		expect(to).toBe(epochToFrame(anchor, 1_003_000, 48_000, 0));
+		expect(to - from).toBe(2 * 48_000 - 4800);
+	});
 });

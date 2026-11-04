@@ -11,6 +11,7 @@ import {
 import type { UsageTotal } from "../../core/usage";
 import { createDbClient } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
+import { CollectAudio } from "./CollectAudio";
 import { Export } from "./Export";
 import { Peeks } from "./Peeks";
 import { Words } from "./Words";
@@ -129,6 +130,11 @@ export function Episode() {
 						key={`peeks-${videoKey}`}
 						videoKey={videoKey}
 						replayTab={replayTab}
+					/>
+					<CollectAudio
+						key={`audio-${videoKey}`}
+						videoKey={videoKey}
+						tabId={live ? tabId : null}
 					/>
 					<Export key={`export-${videoKey}`} videoKey={videoKey} />
 				</>

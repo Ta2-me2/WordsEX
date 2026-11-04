@@ -14,14 +14,12 @@ import {
 	fixture,
 	isOn,
 	openEpisodePanel,
-	openProtoPanel,
 	peekCounts,
 	powerMode,
+	readAudio,
 	readDb,
 	readPacks,
 	readPeeks,
-	readProtoClips,
-	readProtoState,
 	readUsage,
 	readWords,
 	serveVideo,
@@ -30,6 +28,7 @@ import {
 	storePower,
 	translatedLines,
 	translatorStatus,
+	useTone,
 	withExtension,
 } from "./helpers";
 
@@ -3210,39 +3209,9 @@ test("экспорт: счётчик обновляется без переза�
 	});
 });
 
-test("спайк звука: Alt+клик по кнопке в плеере — захват отклонён, режим не меняется", async () => {
-	await withExtension(BUILD_DIR, async (context) => {
-		const { page } = await openFakeYoutube(context);
-		const before = await powerMode(page);
-		await page.click("#words-ex-button", { modifiers: ["Alt"] });
-		const worker =
-			context.serviceWorkers()[0] ??
-			(await context.waitForEvent("serviceworker"));
-		const first = () =>
-			worker.evaluate(async () => {
-				const { chrome } = globalThis as unknown as {
-					chrome: {
-						storage: {
-							session: { get(k: string): Promise<Record<string, unknown>> };
-						};
-					};
-				};
-				const got = await chrome.storage.session.get("words-ex:audio-spike");
-				return (
-					got["words-ex:audio-spike"] as
-						| { gesture: string; ok: boolean; error?: string }[]
-						| undefined
-				)?.[0];
-			});
-		await expect.poll(async () => (await first())?.gesture).toBe("player");
-		const run = await first();
-		expect(run?.ok).toBe(false);
-		expect(run?.error).toBeTruthy();
-		expect(await powerMode(page)).toBe(before);
-	});
-});
+const collectButton = (panel: Page) => panel.getByTestId("collect-button");
 
-test("запись звука: собрать аудио для 5 фраз", async () => {
+test("собрать аудио: 5 фраз — клипы в БД, ключи у фраз, видео на месте", async () => {
 	// Подсмотр пяти фраз и сбор на 1×: ~3,4 с на фразу.
 	test.setTimeout(90_000);
 	await withExtension(
@@ -3251,54 +3220,100 @@ test("запись звука: собрать аудио для 5 фраз", asy
 			const { page } = await openFakeYoutube(context);
 			for (let i = 0; i < CUES.length; i++) await peekIdiomCue(page, i);
 			const origin = (await state(page)).ms;
-			const panel = await openProtoPanel(context, id, "youtube:e2e");
-			await expect(panel.getByTestId("proto-b")).toBeEnabled({
-				timeout: 10_000,
-			});
-			await panel.getByTestId("proto-b").click();
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2e");
+			await expect(panel.getByTestId("collect-missing")).toHaveText(
+				"Без звука: 5",
+			);
+			await expect(collectButton(panel)).toBeEnabled({ timeout: 10_000 });
+			await collectButton(panel).click();
 			await page.bringToFront();
 
 			await expect
-				.poll(async () => (await readProtoClips(context)).length, {
+				.poll(async () => (await readAudio(context)).length, {
 					timeout: 60_000,
 				})
 				.toBe(5);
-			const clips = (await readProtoClips(context)).sort(
-				(a, b) => a.startMs - b.startMs,
-			);
-			const peeks = (await readPeeks(context)).sort(
-				(a, b) => Number(a.startMs) - Number(b.startMs),
-			);
-			expect(clips.map((c) => c.cueId)).toEqual(peeks.map((p) => p.cueId));
+			const clips = await readAudio(context);
 			for (const clip of clips) {
-				expect(clip.ok).toBe(true);
-				expect(clip.full).toBe(true);
-				expect(clip.seconds).toBeGreaterThan(2.3);
-				expect(clip.seconds).toBeLessThan(2.7);
-				expect(clip.peak).toBeGreaterThan(0.3);
-				expect(clip.peak).toBeLessThan(0.6);
+				expect(clip.seconds).toBeGreaterThan(2.2);
+				expect(clip.seconds).toBeLessThan(2.6);
+				expect(clip.bytes.byteLength).toBeGreaterThan(1000);
 			}
-			await panel.bringToFront();
-			await expect(panel.getByTestId("proto-collect")).toContainText(
-				"5 из 5, сбоев 0",
+			const peeks = await readPeeks(context);
+			const keys = peeks.map((p) => String(p.audioKey));
+			expect(new Set(keys).size).toBe(5);
+			expect(keys.every((key) => clips.some((clip) => clip.id === key))).toBe(
+				true,
 			);
-			expect((await readProtoState(context)).ring).toBeNull();
+
+			await panel.bringToFront();
+			await expect(panel.getByTestId("collect-progress")).toContainText(
+				"Собрано 5 из 5, сбоев 0",
+			);
+			await expect(panel.getByTestId("collect-missing")).toHaveText(
+				"У всех фраз есть звук",
+			);
+			await expect(collectButton(panel)).toBeDisabled();
 			await page.bringToFront();
 			await expect.poll(async () => (await state(page)).paused).toBe(true);
 			expect(Math.abs((await state(page)).ms - origin)).toBeLessThan(300);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
 
+test("собрать аудио: слово и фраза-карточка получают свои клипы", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openSavedWithClaude(context, id);
+			await saveRanAndPeekNext(page);
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2s");
+			await expect(panel.getByTestId("collect-missing")).toHaveText(
+				"Без звука: 2",
+			);
+			await collectButton(panel).click();
+			await page.bringToFront();
+			await expect
+				.poll(async () => (await readAudio(context)).length, {
+					timeout: 60_000,
+				})
+				.toBe(2);
+			const [word] = await readWords(context);
+			const peek = (await readPeeks(context)).find(
+				(p) => p.cueId !== word?.cueId,
+			);
+			expect(word?.audioKey).toBeTruthy();
+			expect(peek?.audioKey).toBeTruthy();
+			expect(word?.audioKey).not.toBe(peek?.audioKey);
 			await panel.bringToFront();
-			await spyDownloads(panel);
-			await panel.getByTestId("proto-pack").click();
-			await expect.poll(async () => (await readPacks(panel)).length).toBe(1);
-			const [pack] = await readPacks(panel);
-			const entries = pack?.manifest.entries ?? [];
-			expect(entries).toHaveLength(5);
-			for (const entry of entries) {
-				expect(String(entry.term)).toBeTruthy();
-				const file = (entry.audio as { file: string } | undefined)?.file ?? "";
-				expect(file).toMatch(/^Media\//);
-			}
+			await expect(panel.getByTestId("collect-missing")).toHaveText(
+				"У всех фраз есть звук",
+			);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+test("собрать аудио без права: подсказка про клавишу, клипов нет", async () => {
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openFakeYoutube(context);
+			await peekIdiomCue(page, 0);
+			const panel = await openEpisodePanel(context, id, "youtube:e2e");
+			await expect(collectButton(panel)).toBeEnabled({ timeout: 10_000 });
+			await collectButton(panel).click();
+			const hint = panel.getByTestId("collect-error");
+			// Chrome на macOS отдаёт сочетание значками: ⌥⇧A.
+			await expect(hint).toContainText(/Alt\+Shift\+A|⌥⇧A/);
+			await expect(hint).toContainText("на странице с видео");
+			expect(await readAudio(context)).toHaveLength(0);
 		},
 		"",
 		AUTOPLAY,

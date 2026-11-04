@@ -1,16 +1,12 @@
 import { useState } from "preact/hooks";
-import { AUDIO_SPIKE } from "../../adapters/audio/spike";
-import { AudioSpike } from "./AudioSpike";
 import { Episode } from "./Episode";
 import { Settings } from "./Settings";
 
-type Tab = "episode" | "settings" | "audio";
+type Tab = "episode" | "settings";
 
 const TABS: { id: Tab; label: string }[] = [
 	{ id: "episode", label: "Серия" },
 	{ id: "settings", label: "Настройки" },
-	// Этап 21: спайк звука, нет в выпускной сборке.
-	...(AUDIO_SPIKE ? [{ id: "audio" as const, label: "Звук" }] : []),
 ];
 
 export function App() {
@@ -33,7 +29,6 @@ export function App() {
 			</div>
 			{tab === "episode" && <Episode />}
 			{tab === "settings" && <Settings />}
-			{tab === "audio" && <AudioSpike />}
 		</main>
 	);
 }

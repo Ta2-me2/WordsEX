@@ -86,6 +86,8 @@ export function startSession(deps: {
 	replay(videoKey: string, startMs: number): void;
 	/** Чужое управление плеером (сбор аудио, этап 22): подсмотр и его пауза отменяются. */
 	release(): void;
+	/** Серия и фразы вкладки сейчас: сбор аудио режет клипы по соседним фразам. */
+	context(): { videoKey?: string; cues: readonly Cue[] };
 } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
@@ -288,5 +290,6 @@ export function startSession(deps: {
 			hover = hoverExternal();
 			run(onExternal(state));
 		},
+		context: () => ({ ...(videoKey && { videoKey }), cues }),
 	};
 }

@@ -3,7 +3,6 @@ import {
 	downmix,
 	fromBase64,
 	levels,
-	PcmCollector,
 	resample,
 	toBase64,
 	WAV_RATE,
@@ -29,22 +28,6 @@ describe("downmix", () => {
 	});
 	it("пусто — длина 0", () => {
 		expect(downmix([]).length).toBe(0);
-	});
-});
-
-describe("PcmCollector", () => {
-	const chunk = (from: number) =>
-		Float32Array.from({ length: 128 }, (_, i) => from + i);
-	it("три куска по 128 заполняют 300 кадров", () => {
-		const c = new PcmCollector(300);
-		c.push(chunk(0));
-		c.push(chunk(128));
-		expect(c.full).toBe(false);
-		c.push(chunk(256));
-		expect(c.full).toBe(true);
-		const out = c.take();
-		expect(out.length).toBe(300);
-		expect(out[299]).toBe(299);
 	});
 });
 

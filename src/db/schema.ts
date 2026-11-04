@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import type { AudioRow } from "../core/audio-plan";
 import type { WordRow } from "../core/collection";
 import type { PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
@@ -25,6 +26,7 @@ export type WordsDb = Dexie & {
 	explanations: EntityTable<ExplanationRow, "key">;
 	words: EntityTable<WordRow, "id">;
 	peeks: EntityTable<PeekRow, "key">;
+	audio: EntityTable<AudioRow, "id">;
 };
 
 /** Словоформа и её леммы: `left → [leave]`. */
@@ -63,5 +65,7 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(6).stores({ words: "id, videoKey, createdAt" });
 	// Этап 18: дневник «не расслышал» (F7).
 	db.version(7).stores({ peeks: "key, videoKey" });
+	// Этап 23: клипы фраз (F8).
+	db.version(8).stores({ audio: "id" });
 	return db;
 }

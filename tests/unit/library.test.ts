@@ -8,6 +8,7 @@ import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import {
 	addUsage,
 	addWord,
+	audioPlanOf,
 	collectExport,
 	deleteWord,
 	getExplanation,
@@ -26,6 +27,7 @@ import {
 	putTranslated,
 	recentVideos,
 	refineWord,
+	saveClip,
 	savedWords,
 	setPeekSelected,
 	tracksOf,
@@ -260,7 +262,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(7);
+		expect(v2.verno).toBe(8);
 		await v2.delete();
 	});
 
@@ -278,7 +280,7 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(7);
+		expect(v3.verno).toBe(8);
 		await v3.delete();
 	});
 
@@ -298,7 +300,7 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(7);
+		expect(v4.verno).toBe(8);
 		await v4.delete();
 	});
 });
@@ -321,7 +323,7 @@ describe("схема 4 → 5", () => {
 		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v5.lookups.count()).toBe(0);
 		expect(await v5.explanations.count()).toBe(0);
-		expect(v5.verno).toBe(7);
+		expect(v5.verno).toBe(8);
 		await v5.delete();
 	});
 });
@@ -477,7 +479,7 @@ describe("схема 5 → 6", () => {
 		const v6 = openDb(name);
 		expect(await v6.explanations.get("e")).toMatchObject({ text: "Т." });
 		expect(await v6.words.count()).toBe(0);
-		expect(v6.verno).toBe(7);
+		expect(v6.verno).toBe(8);
 		await v6.delete();
 	});
 });
@@ -501,7 +503,7 @@ describe("схема 6 → 7", () => {
 		const v7 = openDb(name);
 		expect(await v7.words.get("w")).toMatchObject({ videoKey: "v" });
 		expect(await v7.peeks.count()).toBe(0);
-		expect(v7.verno).toBe(7);
+		expect(v7.verno).toBe(8);
 		await v7.delete();
 	});
 });
@@ -727,5 +729,99 @@ describe("экспорт серии (F6, F7)", () => {
 		await addWord(db, word({ id: "a" }));
 		await markExported(db, ["a", "gone"], ["nope"], 7);
 		expect((await db.words.get("a"))?.exportedAt).toBe(7);
+	});
+});
+
+describe("схема 7 → 8", () => {
+	it("БД версии 7 открывается как версия 8: дневник на месте, клипов нет", async () => {
+		const name = `upgrade-${n++}`;
+		const v7 = new Dexie(name);
+		v7.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v7.version(2).stores({ translations: "key, trackKey" });
+		v7.version(3).stores({ usage: "++id, videoKey, at" });
+		v7.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
+		v7.version(5).stores({ lookups: "key, createdAt", explanations: "key" });
+		v7.version(6).stores({ words: "id, videoKey, createdAt" });
+		v7.version(7).stores({ peeks: "key, videoKey" });
+		await v7.table("peeks").put({ key: "v:1", videoKey: "v" });
+		v7.close();
+
+		const v8 = openDb(name);
+		expect(await v8.peeks.get("v:1")).toMatchObject({ videoKey: "v" });
+		expect(await v8.audio.count()).toBe(0);
+		expect(v8.verno).toBe(8);
+		await v8.delete();
+	});
+});
+
+describe("клипы фраз (F8)", () => {
+	const VIDEO = "netflix:81946364";
+	const word = (patch: Partial<WordRow>): WordRow => ({
+		id: "w",
+		videoKey: VIDEO,
+		cueId: "1",
+		startMs: 1000,
+		endMs: 3000,
+		term: "run",
+		lemmas: ["run"],
+		meaning: "бегать",
+		generalMeanings: [],
+		example: "Tyler ran away.",
+		createdAt: 1,
+		...patch,
+	});
+	const peek = (cueId: string, startMs: number): NewPeek => ({
+		videoKey: VIDEO,
+		cueId,
+		trackKey: `${VIDEO}:en.human`,
+		text: `Line ${cueId}.`,
+		startMs,
+		endMs: startMs + 2000,
+	});
+	const clip = (id: string, bytes = [1, 2, 3]) => ({
+		id,
+		bytes: Uint8Array.from(bytes),
+		ext: "m4a" as const,
+		seconds: 2.4,
+		createdAt: 5,
+	});
+
+	it("saveClip: клип в audio, audioKey только у перечисленных", async () => {
+		await addWord(db, word({ id: "a" }));
+		await addWord(
+			db,
+			word({ id: "b", cueId: "8", startMs: 8000, endMs: 9000 }),
+		);
+		await notePeek(db, peek("5", 5000));
+		await notePeek(db, peek("6", 9000));
+		await saveClip(db, clip("c1"), ["a"], [`${VIDEO}:5`]);
+		expect((await db.audio.get("c1"))?.bytes).toEqual(Uint8Array.of(1, 2, 3));
+		expect((await db.words.get("a"))?.audioKey).toBe("c1");
+		expect((await db.words.get("b"))?.audioKey).toBeUndefined();
+		expect((await db.peeks.get(`${VIDEO}:5`))?.audioKey).toBe("c1");
+		expect((await db.peeks.get(`${VIDEO}:6`))?.audioKey).toBeUndefined();
+	});
+
+	it("новое нажатие дневника audioKey не стирает", async () => {
+		await notePeek(db, peek("5", 5000));
+		await saveClip(db, clip("c1"), [], [`${VIDEO}:5`]);
+		await notePeek(db, peek("5", 5000));
+		const row = await db.peeks.get(`${VIDEO}:5`);
+		expect(row?.audioKey).toBe("c1");
+		expect(row?.count).toBe(2);
+	});
+
+	it("audioPlanOf: после saveClip строка пропадает из плана", async () => {
+		await addWord(db, word({ id: "a" }));
+		await notePeek(db, peek("5", 5000));
+		expect((await audioPlanOf(db, VIDEO)).map((l) => l.cueId)).toEqual([
+			"1",
+			"5",
+		]);
+		await saveClip(db, clip("c1"), ["a"], []);
+		expect((await audioPlanOf(db, VIDEO)).map((l) => l.cueId)).toEqual(["5"]);
 	});
 });

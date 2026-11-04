@@ -1,7 +1,5 @@
 import { defineContentScript } from "#imports";
-import { attachAudioProto } from "../adapters/audio/proto-page";
-import { AUDIO_SPIKE } from "../adapters/audio/spike";
-import { attachSpikeGestures } from "../adapters/audio/spike-page";
+import { attachAudioCollect } from "../adapters/audio/collect-page";
 import { BRIDGE } from "../adapters/platforms/bridge";
 import { post } from "../adapters/platforms/netflix/bridge";
 import { createNetflixChrome } from "../adapters/platforms/netflix/controls";
@@ -22,6 +20,7 @@ import {
 	createTranslatorPack,
 } from "../adapters/translators/pack";
 import { createCollection } from "../core/collection";
+import type { Cue } from "../core/cues";
 import {
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
@@ -113,7 +112,6 @@ export default defineContentScript({
 			"max(22%, 190px)",
 		);
 		const chrome = createNetflixChrome(container);
-		if (AUDIO_SPIKE) attachSpikeGestures(controls.button);
 		chrome.placeButton(controls.button);
 		chrome.onControls(overlay.setControls);
 		setInterval(() => {
@@ -137,12 +135,15 @@ export default defineContentScript({
 			player.setVideo(next);
 		}, POLL_MS);
 		let release = () => {};
-		if (AUDIO_SPIKE)
-			attachAudioProto({
-				player,
-				video: () => video,
-				release: () => release(),
-			});
+		let context: () => { videoKey?: string; cues: readonly Cue[] } = () => ({
+			cues: [],
+		});
+		attachAudioCollect({
+			player,
+			video: () => video,
+			release: () => release(),
+			context: () => context(),
+		});
 		const session = startSession({
 			player,
 			overlay,
@@ -154,6 +155,7 @@ export default defineContentScript({
 			diary: db,
 		});
 		release = session.release;
+		context = session.context;
 		const { subtitles, replay } = session;
 		listenReplay(replay);
 		watchEpisode(
