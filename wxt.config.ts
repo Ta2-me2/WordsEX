@@ -14,7 +14,8 @@ export default defineConfig({
 	srcDir: "src",
 	// Всё импортируем явно из `#imports`: так видно, откуда что берётся.
 	imports: false,
-	manifest: {
+	// `nativeMessaging` нужен только пробе моста (этап М1a): выпускная сборка права не просит.
+	manifest: ({ mode }) => ({
 		name: "Words EX",
 		description:
 			"Смотреть сериалы на английском на слух и уносить слова в Words",
@@ -28,6 +29,9 @@ export default defineConfig({
 			"downloads",
 			"tabCapture",
 			"offscreen",
+			...(mode === "development" || process.env.WXT_E2E
+				? ["nativeMessaging"]
+				: []),
 		],
 		// Тот же `COLLECT_COMMAND`: конфиг не может импортировать модуль с `#imports`. Нажатие на
 		// странице видео даёт право на захват вкладки и сразу запускает «Собрать аудио».
@@ -37,7 +41,7 @@ export default defineConfig({
 				description: "Собрать аудио фраз для Words",
 			},
 		},
-	},
+	}),
 	hooks: {
 		// Dev-страницы слепого сравнения (этап 12) и покрытия словаря (13b): только в `npm run dev`
 		// и сборке E2E.

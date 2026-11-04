@@ -44,7 +44,7 @@
   `path` — абсолютный путь к посреднику в той копии Words, что поставила файл.
 - Куда кладёт Words (кнопка «Подключить браузер» в настройках и при каждом запуске, если файл уже был поставлен и путь изменился):
   - Chrome: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`;
-  - Chromium (E2E на Playwright): `~/Library/Application Support/Chromium/NativeMessagingHosts/` — спайк: видит ли его Chromium с `--user-data-dir`;
+  - Chromium (E2E на Playwright): `<user-data-dir>/NativeMessagingHosts/` — подтверждено в М1a, отдельная папка Chromium не нужна;
   - Dia: путь неизвестен — спайк.
 - Words без песочницы (README Words), поэтому писать в папки браузеров ему можно. Песочница (Mac App Store) этот путь ломает — помнить до такого решения.
 
@@ -64,6 +64,8 @@
 → { "bridge": "1.0", "words": "1.2.0", "libraryID": "<uuid>", "changedAt": "2026-11-04T19:01:47Z" }
 ```
 `changedAt` — время изменения `Library.json`. Расширение сравнивает его со своим и решает, нужен ли `snapshot`.
+
+Нет `Library.json` (Words ещё не запускали) — `hello` и `snapshot` отвечают ошибкой `no-library` (уточнено в М1a, поддельный посредник ведёт себя так же).
 
 ### `snapshot`
 Известные слова для подсветки.

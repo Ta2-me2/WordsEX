@@ -1,0 +1,156 @@
+import * as v from "valibot";
+
+// Клиент моста к Words (docs/BRIDGE.md). Браузерные функции передаёт вызывающий: модуль не знает
+// `#imports` и проверяется модульными тестами без подделки браузера.
+
+export const BRIDGE_HOST = "com.words.bridge";
+
+export type BridgeOp = "hello" | "snapshot" | "push";
+
+export interface BridgeRequest {
+	v: 1;
+	id: string;
+	op: BridgeOp;
+	[key: string]: unknown;
+}
+
+export type BridgeReply =
+	| { ok: true; value: unknown }
+	| { ok: false; error: string; code: string };
+
+export interface BridgeTransport {
+	call(req: BridgeRequest): Promise<unknown>;
+	close(): void;
+}
+
+/** То, что нужно от `runtime.Port`. */
+export interface PortLike {
+	postMessage(message: unknown): void;
+	disconnect(): void;
+	onMessage: { addListener(cb: (message: unknown) => void): void };
+	onDisconnect: { addListener(cb: () => void): void };
+}
+
+export function bridgeRequest(
+	op: BridgeOp,
+	extra: Record<string, unknown> = {},
+	newId: () => string = () => crypto.randomUUID(),
+): BridgeRequest {
+	return { v: 1, id: newId(), op, ...extra };
+}
+
+const replySchema = v.object({
+	v: v.number(),
+	id: v.string(),
+	ok: v.boolean(),
+	value: v.optional(v.unknown()),
+	error: v.optional(v.string()),
+	code: v.optional(v.string()),
+});
+
+export function parseReply(raw: unknown, id: string): BridgeReply {
+	const parsed = v.safeParse(replySchema, raw);
+	if (!parsed.success)
+		return {
+			ok: false,
+			code: "bad-reply",
+			error: "Посредник ответил не по контракту",
+		};
+	const reply = parsed.output;
+	if (reply.v !== 1)
+		return { ok: false, code: "version", error: `Версия протокола ${reply.v}` };
+	if (reply.id !== id)
+		return { ok: false, code: "bad-reply", error: "Ответ на другой запрос" };
+	if (reply.ok) return { ok: true, value: reply.value };
+	return {
+		ok: false,
+		code: reply.code ?? "unknown",
+		error: reply.error ?? "Ошибка без текста",
+	};
+}
+
+/** Код ошибки транспорта по тексту Chrome. */
+export function transportCode(message: string): string {
+	if (message.includes("not found")) return "no-host";
+	if (message.includes("forbidden")) return "forbidden";
+	if (message.includes("exited")) return "exited";
+	if (message.includes("communicating")) return "comm";
+	return "unknown";
+}
+
+/** `runtime.sendNativeMessage`: новый процесс посредника на каждый запрос. */
+export function sendTransport(
+	send: (host: string, message: unknown) => Promise<unknown>,
+): BridgeTransport {
+	return { call: (req) => send(BRIDGE_HOST, req), close: () => undefined };
+}
+
+/** `runtime.connectNative`: один процесс на много запросов, ответы разбираются по `id`. */
+export function portTransport(
+	connect: () => PortLike,
+	lastError: () => string | undefined,
+): BridgeTransport {
+	type Pending = { resolve(v: unknown): void; reject(e: Error): void };
+	const pending = new Map<string, Pending>();
+	let port: PortLike | null = null;
+
+	const open = (): PortLike => {
+		if (port) return port;
+		const next = connect();
+		port = next;
+		next.onMessage.addListener((message) => {
+			const id = (message as { id?: unknown } | null)?.id;
+			if (typeof id !== "string") return;
+			const waiting = pending.get(id);
+			if (!waiting) return;
+			pending.delete(id);
+			waiting.resolve(message);
+		});
+		next.onDisconnect.addListener(() => {
+			const error = new Error(lastError() ?? "Native host has exited.");
+			if (port === next) port = null;
+			for (const waiting of pending.values()) waiting.reject(error);
+			pending.clear();
+		});
+		return next;
+	};
+
+	return {
+		call: (req) =>
+			new Promise((resolve, reject) => {
+				pending.set(req.id, { resolve, reject });
+				try {
+					open().postMessage(req);
+				} catch (e) {
+					pending.delete(req.id);
+					reject(e instanceof Error ? e : new Error(String(e)));
+				}
+			}),
+		close: () => {
+			port?.disconnect();
+			port = null;
+		},
+	};
+}
+
+/** Никогда не бросает: ошибка транспорта — `ok: false` с кодом. */
+export async function callBridge(
+	transport: BridgeTransport,
+	op: BridgeOp,
+	extra?: Record<string, unknown>,
+): Promise<BridgeReply> {
+	const req = bridgeRequest(op, extra);
+	try {
+		return parseReply(await transport.call(req), req.id);
+	} catch (e) {
+		const error = e instanceof Error ? e.message : String(e);
+		return { ok: false, error, code: transportCode(error) };
+	}
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+	let text = "";
+	for (let i = 0; i < bytes.length; i += 0x8000)
+		text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return btoa(text);
+}

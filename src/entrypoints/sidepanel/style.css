@@ -206,3 +206,9 @@ button[type="submit"],
 	border-left: 3px solid var(--accent);
 	font-size: 12px;
 }
+
+.bridge-probe pre {
+	white-space: pre-wrap;
+	max-height: 20em;
+	overflow: auto;
+}

@@ -34,6 +34,7 @@ npm run e2e        # wxt build + Playwright
 npm run dictionary # словарь с нуля: дамп kaikki в ~/.words-ex/cache → public/dictionary.json.gz
 npm run wordspack:sample # три образца .wordspack в .output/wordspack/ (для ручной проверки в Words)
 npm run wordspack:probe  # читает эталон и образцы настоящим кодом Words из ../Words (нужен Xcode, ~40 с)
+npm run bridge:fake      # поддельный посредник моста для npm run dev (--remove, --words N); для E2E ставится сам
 ```
 
 - Один модульный тест: `npx vitest run tests/unit/<файл>.test.ts` или `npx vitest run -t "часть названия"`.

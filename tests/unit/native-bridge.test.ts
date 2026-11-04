@@ -1,0 +1,135 @@
+import { expect, it } from "vitest";
+import {
+	type BridgeRequest,
+	bridgeRequest,
+	bytesToBase64,
+	callBridge,
+	type PortLike,
+	parseReply,
+	portTransport,
+	sendTransport,
+	transportCode,
+} from "../../src/adapters/words/native-bridge";
+
+it("bridgeRequest: версия, id, операция и поля", () => {
+	expect(bridgeRequest("push", { name: "x" }, () => "id1")).toEqual({
+		v: 1,
+		id: "id1",
+		op: "push",
+		name: "x",
+	});
+});
+
+it("parseReply: удачный ответ, ошибка с кодом и без, чужой id, версия, мусор", () => {
+	expect(parseReply({ v: 1, id: "a", ok: true, value: { n: 1 } }, "a")).toEqual(
+		{
+			ok: true,
+			value: { n: 1 },
+		},
+	);
+	expect(
+		parseReply({ v: 1, id: "a", ok: false, error: "нет", code: "io" }, "a"),
+	).toEqual({ ok: false, error: "нет", code: "io" });
+	expect(
+		parseReply({ v: 1, id: "a", ok: false, error: "нет" }, "a"),
+	).toMatchObject({ ok: false, code: "unknown" });
+	expect(parseReply({ v: 1, id: "b", ok: true }, "a")).toMatchObject({
+		code: "bad-reply",
+	});
+	expect(parseReply({ v: 2, id: "a", ok: true }, "a")).toMatchObject({
+		code: "version",
+	});
+	expect(parseReply(null, "a")).toMatchObject({ code: "bad-reply" });
+	expect(parseReply("text", "a")).toMatchObject({ code: "bad-reply" });
+});
+
+it("transportCode: настоящие тексты Chrome", () => {
+	expect(transportCode("Specified native messaging host not found.")).toBe(
+		"no-host",
+	);
+	expect(
+		transportCode(
+			"Access to the specified native messaging host is forbidden.",
+		),
+	).toBe("forbidden");
+	expect(transportCode("Native host has exited.")).toBe("exited");
+	expect(
+		transportCode("Error when communicating with the native messaging host."),
+	).toBe("comm");
+	expect(transportCode("что-то другое")).toBe("unknown");
+});
+
+function fakePort() {
+	const messages: ((m: unknown) => void)[] = [];
+	const disconnects: (() => void)[] = [];
+	const posted: BridgeRequest[] = [];
+	const port: PortLike = {
+		postMessage: (m) => void posted.push(m as BridgeRequest),
+		disconnect: () => undefined,
+		onMessage: { addListener: (cb) => void messages.push(cb) },
+		onDisconnect: { addListener: (cb) => void disconnects.push(cb) },
+	};
+	return {
+		port,
+		posted,
+		reply: (m: unknown) => messages.forEach((cb) => void cb(m)),
+		drop: () => disconnects.forEach((cb) => void cb()),
+	};
+}
+
+const req = (id: string): BridgeRequest => ({ v: 1, id, op: "hello" });
+
+it("portTransport: два запроса, ответы вперемешку — каждый получил свой; порт один", async () => {
+	const fake = fakePort();
+	let connects = 0;
+	const t = portTransport(
+		() => {
+			connects++;
+			return fake.port;
+		},
+		() => undefined,
+	);
+	const a = t.call(req("a"));
+	const b = t.call(req("b"));
+	fake.reply({ id: "zzz" });
+	fake.reply({ v: 1, id: "b", ok: true, value: "B" });
+	fake.reply({ v: 1, id: "a", ok: true, value: "A" });
+	expect(await a).toMatchObject({ value: "A" });
+	expect(await b).toMatchObject({ value: "B" });
+	expect(connects).toBe(1);
+});
+
+it("portTransport: обрыв отвергает ожидающих текстом Chrome, следующий вызов подключается заново", async () => {
+	const fake = fakePort();
+	let connects = 0;
+	const t = portTransport(
+		() => {
+			connects++;
+			return fake.port;
+		},
+		() => "Native host has exited.",
+	);
+	const a = t.call(req("a"));
+	const b = t.call(req("b"));
+	fake.drop();
+	await expect(a).rejects.toThrow("Native host has exited.");
+	await expect(b).rejects.toThrow("Native host has exited.");
+	void t.call(req("c"));
+	expect(connects).toBe(2);
+});
+
+it("callBridge не бросает: отказ транспорта — ok:false с кодом", async () => {
+	const t = sendTransport(() =>
+		Promise.reject(new Error("Specified native messaging host not found.")),
+	);
+	expect(await callBridge(t, "hello")).toMatchObject({
+		ok: false,
+		code: "no-host",
+	});
+});
+
+it("bytesToBase64 совпадает с Buffer на 200 000 байт", () => {
+	const bytes = new Uint8Array(200_000);
+	for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + 7) % 256;
+	expect(bytesToBase64(bytes)).toBe(Buffer.from(bytes).toString("base64"));
+});

@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { BridgeProbe } from "./BridgeProbe";
 import { Episode } from "./Episode";
 import { Settings } from "./Settings";
 import { WordsImport } from "./WordsImport";
@@ -33,6 +34,7 @@ export function App() {
 				<>
 					<Settings />
 					<WordsImport />
+					{(import.meta.env.DEV || import.meta.env.WXT_E2E) && <BridgeProbe />}
 				</>
 			)}
 		</main>

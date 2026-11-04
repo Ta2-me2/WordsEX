@@ -1,5 +1,12 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
 	type BrowserContext,
 	chromium,
@@ -818,4 +825,63 @@ export async function importKnownPack(
 	await expect(
 		panel.getByTestId("known-note").or(panel.getByTestId("known-error")),
 	).toBeVisible({ timeout: 30_000 });
+}
+
+/** Папки поддельного посредника для E2E моста (этап М1a). */
+export interface BridgePaths {
+	dataDir: string;
+	/** Строки `log.jsonl` посредника: `start` — запуск процесса, остальное — запросы. */
+	log(): { op: string }[];
+}
+
+/**
+ * Браузер с расширением и поддельным посредником: файл-разрешение лежит в профиле,
+ * `snapshot.json` — в папке данных. `install: false` — посредника нет.
+ */
+export async function withBridge(
+	dir: string,
+	run: (
+		context: BrowserContext,
+		id: string,
+		bridge: BridgePaths,
+	) => Promise<void>,
+	options: { snapshot?: object; install?: boolean } = {},
+) {
+	const { installFakeBridge } = await import("../../tools/fake-bridge/install");
+	const profile = mkdtempSync(join(tmpdir(), "bridge-profile-"));
+	const dataDir = mkdtempSync(join(tmpdir(), "bridge-data-"));
+	mkdirSync(dataDir, { recursive: true });
+	if (options.snapshot)
+		writeFileSync(
+			join(dataDir, "snapshot.json"),
+			JSON.stringify(options.snapshot),
+		);
+	if (options.install !== false)
+		installFakeBridge({
+			manifestDir: join(profile, "NativeMessagingHosts"),
+			dataDir,
+		});
+	try {
+		await withExtension(
+			dir,
+			(context, id) =>
+				run(context, id, {
+					dataDir,
+					log: () => {
+						try {
+							return readFileSync(join(dataDir, "log.jsonl"), "utf8")
+								.split("\n")
+								.filter(Boolean)
+								.map((line) => JSON.parse(line) as { op: string });
+						} catch {
+							return [];
+						}
+					},
+				}),
+			profile,
+		);
+	} finally {
+		rmSync(profile, { recursive: true, force: true });
+		rmSync(dataDir, { recursive: true, force: true });
+	}
 }

@@ -8,6 +8,7 @@ import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
 import { createClaudeTranslator } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
 import { createGeminiTranslator } from "../adapters/translators/gemini";
+import { serveBridgeProbe } from "../adapters/words/bridge-probe";
 import type { DictBundle, DictMeta } from "../core/dictionary";
 import type { UsageMeta } from "../core/llm/translator";
 import type { Translator } from "../core/ports";
@@ -141,6 +142,7 @@ export default defineBackground(() => {
 	);
 	serveTabStatus();
 	serveAudioCollect(db);
+	if (import.meta.env.DEV || import.meta.env.WXT_E2E) serveBridgeProbe();
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === LLM_PORT) serveLlmPort(port, translatorFor);
 	});

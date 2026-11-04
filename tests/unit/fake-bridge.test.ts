@@ -1,0 +1,176 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { unzipSync } from "fflate";
+import { afterEach, expect, it } from "vitest";
+import { bytesToBase64 } from "../../src/adapters/words/native-bridge";
+import { createWordspackSink } from "../../src/adapters/words/wordspack-writer";
+import { type KnownPack, knownTerms } from "../../src/core/known";
+import { createFrameReader, encodeFrame } from "../../tools/fake-bridge/frame";
+import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
+
+const HOST = "tools/fake-bridge/host.ts";
+const live: ChildProcess[] = [];
+afterEach(() => {
+	for (const p of live.splice(0)) p.kill();
+});
+
+const tmp = () => mkdtempSync(join(tmpdir(), "fake-bridge-"));
+
+/** Запускает посредника; `ask` шлёт один кадр и ждёт один ответ. */
+function start(dataDir: string) {
+	const child = spawn(process.execPath, [HOST, dataDir]);
+	live.push(child);
+	const waiting: ((value: Record<string, unknown>) => void)[] = [];
+	child.stdout.on(
+		"data",
+		createFrameReader((m) => waiting.shift()?.(m as Record<string, unknown>)),
+	);
+	const exited = new Promise<number | null>((r) => child.on("exit", r));
+	return {
+		child,
+		exited,
+		ask: (message: unknown) =>
+			new Promise<Record<string, unknown>>((resolve) => {
+				waiting.push(resolve);
+				child.stdin.write(encodeFrame(message));
+			}),
+	};
+}
+
+const packBase64 = () =>
+	bytesToBase64(
+		createWordspackSink({ version: "0.0.0" }).write({
+			video: {
+				platform: "youtube",
+				videoId: "x",
+				title: "T",
+				channel: "C",
+				durationMs: 0,
+			},
+			words: [
+				{
+					id: "1",
+					videoKey: "k",
+					cueId: "1",
+					startMs: 0,
+					endMs: 1,
+					term: "bamboozle",
+					lemmas: ["bamboozle"],
+					meaning: "одурачить",
+					generalMeanings: [],
+					example: "",
+					createdAt: 0,
+				},
+			],
+			phrases: [],
+			clips: new Map(),
+		}).bytes,
+	);
+
+it("кадры: по одному байту и два сообщения одним куском", () => {
+	const got: unknown[] = [];
+	const read = createFrameReader((m) => got.push(m));
+	for (const byte of encodeFrame({ a: "ж" })) read(Buffer.from([byte]));
+	read(Buffer.concat([encodeFrame(1), encodeFrame(2)]));
+	expect(got).toEqual([{ a: "ж" }, 1, 2]);
+});
+
+it("hello: без snapshot.json — no-library, с ним — changedAt из файла", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	expect(await host.ask({ v: 1, id: "1", op: "hello" })).toMatchObject({
+		id: "1",
+		ok: false,
+		code: "no-library",
+	});
+	writeFileSync(
+		join(dir, "snapshot.json"),
+		JSON.stringify(syntheticSnapshot(10, "2026-01-02T03:04:05Z")),
+	);
+	expect(await host.ask({ v: 1, id: "2", op: "hello" })).toMatchObject({
+		id: "2",
+		ok: true,
+		value: { changedAt: "2026-01-02T03:04:05Z" },
+	});
+});
+
+it("snapshot: форма подходит knownTerms, лишний профиль, «на слух» и фразы отсеяны", async () => {
+	const dir = tmp();
+	writeFileSync(
+		join(dir, "snapshot.json"),
+		JSON.stringify(syntheticSnapshot(100)),
+	);
+	const reply = await start(dir).ask({ v: 1, id: "1", op: "snapshot" });
+	const terms = knownTerms(reply.value as KnownPack);
+	// 100 записей: «на слух» — 0 и 50 (0 ещё и фраза), выражения — каждая 10-я без этих двух.
+	expect(terms.words.length + terms.expressions.length).toBe(98);
+	expect(terms.expressions.length).toBe(8);
+	expect(terms.words).not.toContain("word0");
+	expect(terms.words).not.toContain("word50");
+});
+
+it("push: пакет ложится в Inbox атомарно; не zip, версия и операция отвергаются", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const ok = await host.ask({
+		v: 1,
+		id: "1",
+		op: "push",
+		name: "T",
+		pack: packBase64(),
+	});
+	expect(ok).toMatchObject({ ok: true });
+	const files = readdirSync(join(dir, "Inbox"));
+	expect(files).toHaveLength(1);
+	expect(files[0]).toMatch(/\.wordspack$/);
+	expect(
+		unzipSync(new Uint8Array(readFileSync(join(dir, "Inbox", files[0] ?? "")))),
+	).toHaveProperty("words.json");
+
+	const bad = await host.ask({
+		v: 1,
+		id: "2",
+		op: "push",
+		name: "T",
+		pack: Buffer.from("not zip").toString("base64"),
+	});
+	expect(bad).toMatchObject({ ok: false, code: "bad-request" });
+	expect(readdirSync(join(dir, "Inbox"))).toHaveLength(1);
+	expect(await host.ask({ v: 2, id: "3", op: "hello" })).toMatchObject({
+		code: "version",
+	});
+	expect(await host.ask({ v: 1, id: "4", op: "nope" })).toMatchObject({
+		code: "bad-request",
+	});
+});
+
+it("connect: три запроса в одном процессе, выход по закрытию stdin", async () => {
+	const dir = tmp();
+	writeFileSync(
+		join(dir, "snapshot.json"),
+		JSON.stringify(syntheticSnapshot(5)),
+	);
+	const host = start(dir);
+	for (const id of ["1", "2", "3"])
+		expect(await host.ask({ v: 1, id, op: "hello" })).toMatchObject({
+			id,
+			ok: true,
+		});
+	host.child.stdin.end();
+	expect(await host.exited).toBe(0);
+	expect(existsSync(join(dir, "log.jsonl"))).toBe(true);
+});
+
+it("размер snapshot на 5000 записей", () => {
+	const size = JSON.stringify(syntheticSnapshot(5000)).length;
+	console.info(`snapshot на 5000 записей: ${size} байт`);
+	expect(size).toBeGreaterThan(0);
+});
