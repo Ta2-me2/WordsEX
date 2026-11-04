@@ -21,6 +21,11 @@ export const TAIL_MS = 150;
  */
 export const START_SHIFT_MS = 100;
 export const END_SHIFT_MS = 0;
+/**
+ * Пауза между открытием кольца и первой перемоткой: клип первой фразы не должен начинаться
+ * раньше, чем кольцо начало писать (фраза с 0:00 падала «вышло из буфера»).
+ */
+export const RING_WARMUP_MS = 1000;
 /** Звук есть, если пик не ниже этого. */
 export const HEARD_PEAK = 0.01;
 

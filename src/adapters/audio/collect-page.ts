@@ -1,4 +1,5 @@
 import { browser } from "#imports";
+import { timeCode } from "../../core/collection";
 import type { Cue } from "../../core/cues";
 import type { PlayerControl } from "../../core/ports";
 import {
@@ -7,7 +8,7 @@ import {
 	type CollectStep,
 	toSteps,
 } from "./collect";
-import { createTimeline, LIVE_GAP_MS, locate } from "./timeline";
+import { createTimeline, EDGE_MS, LIVE_GAP_MS, locate } from "./timeline";
 
 // «Собрать аудио», контент-скрипт (F8): таймлайн кадров, перемотка к фразам и запросы клипов.
 
@@ -59,7 +60,8 @@ export function attachAudioCollect(deps: {
 			!!last &&
 			last.epoch >= startedAt &&
 			epoch() - last.epoch <= LIVE_GAP_MS &&
-			first <= step.fromMs &&
+			// Фраза с начала видео: первый кадр после перемотки бывает чуть позже 0 (как в `locate`).
+			first <= step.fromMs + EDGE_MS &&
 			last.media >= step.untilMs
 		);
 	};
@@ -89,9 +91,14 @@ export function attachAudioCollect(deps: {
 		let done = 0;
 		let failed = 0;
 		let lastError: string | undefined;
-		const fail = (error: string) => {
+		// Причина с временем фразы: панель показывает, какая именно не записалась.
+		const fail = (error: string, step?: CollectStep) => {
 			failed++;
-			lastError = error;
+			lastError = step ? `${timeCode(step.startMs)} ${error}` : error;
+		};
+		const where = (step: CollectStep) => {
+			const seg = timeline.segments().at(-1);
+			return `видео на ${Math.round(deps.player.currentMs())} мс, нужно ${step.untilMs}, кусок ${seg?.points[0]?.media ?? "—"}–${seg?.points.at(-1)?.media ?? "—"}, клип ${step.fromMs}–${step.toMs}`;
 		};
 		for (const [i, step] of steps.entries()) {
 			if (stopped) break;
@@ -112,7 +119,7 @@ export function attachAudioCollect(deps: {
 			deps.player.pause();
 			if (stopped) break;
 			if (!arrived(step, startedAt)) {
-				fail("не доиграла до конца фразы");
+				fail(`не доиграла до конца фразы (${where(step)})`, step);
 				progress(done, failed, lastError);
 				continue;
 			}
@@ -135,7 +142,7 @@ export function attachAudioCollect(deps: {
 				peekKeys: step.peekKeys,
 			};
 			if (found.kind === "fail") {
-				fail(found.reason);
+				fail(found.reason, step);
 			} else {
 				const answer = await send({
 					channel: AUDIO_CHANNEL,
@@ -145,7 +152,7 @@ export function attachAudioCollect(deps: {
 					toEpoch: found.toEpoch,
 				});
 				if (answer?.ok) done++;
-				else fail(answer?.error ?? "фон не ответил");
+				else fail(answer?.error ?? "фон не ответил", step);
 			}
 			progress(done, failed, lastError);
 		}

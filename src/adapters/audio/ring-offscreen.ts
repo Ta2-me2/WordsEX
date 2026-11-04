@@ -123,7 +123,9 @@ async function cut(req: Cut): Promise<CutResult> {
 			return {
 				ok: false,
 				error:
-					from < ring.start ? "вышло из буфера" : "нет звука до конца фразы",
+					from < ring.start
+						? `вышло из буфера: начало клипа на ${Math.round(((ring.start - from) / ctx.sampleRate) * 1000)} мс раньше начала кольца (в кольце ${(ring.end / ctx.sampleRate).toFixed(1)} с)`
+						: `нет звука до конца фразы (не хватает ${Math.round(((to - ring.end) / ctx.sampleRate) * 1000)} мс)`,
 			};
 		const { peak, rms } = levels(pcm);
 		const encoded = await encodeClip(pcm, ctx.sampleRate, false);

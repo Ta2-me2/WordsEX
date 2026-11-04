@@ -12,6 +12,7 @@ import {
 	type CutResult,
 	END_SHIFT_MS,
 	HEARD_PEAK,
+	RING_WARMUP_MS,
 	type RingOpenResult,
 	readAudioSource,
 	readCollectState,
@@ -150,6 +151,7 @@ async function onCollect(req: {
 	);
 	let result: { done: number; failed: number } | undefined;
 	try {
+		await new Promise((resolve) => setTimeout(resolve, RING_WARMUP_MS));
 		result = (await browser.tabs.sendMessage(tabId, {
 			channel: AUDIO_CHANNEL,
 			op: "collect-run",
