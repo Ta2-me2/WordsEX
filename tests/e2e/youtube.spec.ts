@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { deckPath, type VideoMeta } from "../../src/core/video";
 import {
+	AUTOPLAY,
 	chooseDisplay,
 	chooseProvider,
 	type FakeCloudOptions,
@@ -13,11 +14,14 @@ import {
 	fixture,
 	isOn,
 	openEpisodePanel,
+	openProtoPanel,
 	peekCounts,
 	powerMode,
 	readDb,
 	readPacks,
 	readPeeks,
+	readProtoClips,
+	readProtoState,
 	readUsage,
 	readWords,
 	serveVideo,
@@ -106,7 +110,10 @@ const ruText = (page: Page) => page.getByTestId("translation");
 
 async function expectPausedAtEnd(page: Page, index: number) {
 	const [start, end] = CUES[index] ?? [0, 0];
-	await expect.poll(async () => (await state(page)).paused).toBe(true);
+	// Запас по времени: в полном прогоне машина занята, пятый подсмотр подряд опаздывал.
+	await expect
+		.poll(async () => (await state(page)).paused, { timeout: 15_000 })
+		.toBe(true);
 	const { ms } = await state(page);
 	expect(ms).toBeGreaterThanOrEqual(start);
 	expect(ms).toBeLessThanOrEqual(end + 150);
@@ -3233,4 +3240,67 @@ test("спайк звука: Alt+клик по кнопке в плеере — 
 		expect(run?.error).toBeTruthy();
 		expect(await powerMode(page)).toBe(before);
 	});
+});
+
+test("запись звука: собрать аудио для 5 фраз", async () => {
+	// Подсмотр пяти фраз и сбор на 1×: ~3,4 с на фразу.
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openFakeYoutube(context);
+			for (let i = 0; i < CUES.length; i++) await peekIdiomCue(page, i);
+			const origin = (await state(page)).ms;
+			const panel = await openProtoPanel(context, id, "youtube:e2e");
+			await expect(panel.getByTestId("proto-b")).toBeEnabled({
+				timeout: 10_000,
+			});
+			await panel.getByTestId("proto-b").click();
+			await page.bringToFront();
+
+			await expect
+				.poll(async () => (await readProtoClips(context)).length, {
+					timeout: 60_000,
+				})
+				.toBe(5);
+			const clips = (await readProtoClips(context)).sort(
+				(a, b) => a.startMs - b.startMs,
+			);
+			const peeks = (await readPeeks(context)).sort(
+				(a, b) => Number(a.startMs) - Number(b.startMs),
+			);
+			expect(clips.map((c) => c.cueId)).toEqual(peeks.map((p) => p.cueId));
+			for (const clip of clips) {
+				expect(clip.ok).toBe(true);
+				expect(clip.full).toBe(true);
+				expect(clip.seconds).toBeGreaterThan(2.3);
+				expect(clip.seconds).toBeLessThan(2.7);
+				expect(clip.peak).toBeGreaterThan(0.3);
+				expect(clip.peak).toBeLessThan(0.6);
+			}
+			await panel.bringToFront();
+			await expect(panel.getByTestId("proto-collect")).toContainText(
+				"5 из 5, сбоев 0",
+			);
+			expect((await readProtoState(context)).ring).toBeNull();
+			await page.bringToFront();
+			await expect.poll(async () => (await state(page)).paused).toBe(true);
+			expect(Math.abs((await state(page)).ms - origin)).toBeLessThan(300);
+
+			await panel.bringToFront();
+			await spyDownloads(panel);
+			await panel.getByTestId("proto-pack").click();
+			await expect.poll(async () => (await readPacks(panel)).length).toBe(1);
+			const [pack] = await readPacks(panel);
+			const entries = pack?.manifest.entries ?? [];
+			expect(entries).toHaveLength(5);
+			for (const entry of entries) {
+				expect(String(entry.term)).toBeTruthy();
+				const file = (entry.audio as { file: string } | undefined)?.file ?? "";
+				expect(file).toMatch(/^Media\//);
+			}
+		},
+		"",
+		AUTOPLAY,
+	);
 });

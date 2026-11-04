@@ -730,3 +730,70 @@ export async function readPacks(panel: Page): Promise<SavedPack[]> {
 		return { name, manifest: JSON.parse(strFromU8(json)), files };
 	});
 }
+
+// Прототипы записи (этап 22): тон вместо звука вкладки — `tabCapture` без вызова расширения
+// в автотесте недоступен.
+export const AUTOPLAY = ["--autoplay-policy=no-user-gesture-required"];
+
+export interface ProtoRun {
+	ok: boolean;
+	cueId: string;
+	text: string;
+	startMs: number;
+	error?: string;
+	full?: boolean;
+	seconds?: number;
+	peak?: number;
+	codec?: string;
+	clip?: string;
+}
+
+async function sessionValue<T>(
+	context: BrowserContext,
+	key: string,
+): Promise<T | undefined> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async (k) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					session: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		return (await chrome.storage.session.get(k))[k] as T | undefined;
+	}, key);
+}
+
+export async function readProtoClips(
+	context: BrowserContext,
+): Promise<ProtoRun[]> {
+	return (
+		(await sessionValue<ProtoRun[]>(context, "words-ex:audio-proto")) ?? []
+	);
+}
+
+export async function readProtoState(
+	context: BrowserContext,
+): Promise<{ ring: object | null }> {
+	return (
+		(await sessionValue<{ ring: object | null }>(
+			context,
+			"words-ex:audio-proto-state",
+		)) ?? { ring: null }
+	);
+}
+
+/** Панель на вкладке «Звук» с тоном вместо звука вкладки. */
+export async function openProtoPanel(
+	context: BrowserContext,
+	id: string,
+	videoKey: string,
+) {
+	const panel = await openEpisodePanel(context, id, videoKey);
+	await panel.getByRole("tab", { name: "Звук" }).click();
+	await panel.getByTestId("proto-source").selectOption("tone");
+	return panel;
+}

@@ -84,6 +84,8 @@ export function startSession(deps: {
 }): {
 	subtitles: ReadonlySignal<Subtitles>;
 	replay(videoKey: string, startMs: number): void;
+	/** Чужое управление плеером (сбор аудио, этап 22): подсмотр и его пауза отменяются. */
+	release(): void;
 } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
@@ -281,6 +283,10 @@ export function startSession(deps: {
 			if (key !== videoKey) return;
 			hover = hoverExternal();
 			run(onReplay(state, startMs, cues));
+		},
+		release() {
+			hover = hoverExternal();
+			run(onExternal(state));
 		},
 	};
 }

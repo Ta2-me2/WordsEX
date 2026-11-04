@@ -1,4 +1,5 @@
 import { defineContentScript } from "#imports";
+import { attachAudioProto } from "../adapters/audio/proto-page";
 import { AUDIO_SPIKE } from "../adapters/audio/spike";
 import { attachSpikeGestures } from "../adapters/audio/spike-page";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
@@ -109,7 +110,14 @@ export default defineContentScript({
 		if (AUDIO_SPIKE) attachSpikeGestures(button);
 		chrome.placeButton(button);
 		chrome.onControls(overlay.setControls);
-		const { subtitles, replay } = startSession({
+		let release = () => {};
+		if (AUDIO_SPIKE)
+			attachAudioProto({
+				player,
+				video: () => video,
+				release: () => release(),
+			});
+		const session = startSession({
 			player,
 			overlay,
 			tab,
@@ -119,6 +127,8 @@ export default defineContentScript({
 			hoverPause,
 			diary: db,
 		});
+		release = session.release;
+		const { subtitles, replay } = session;
 		listenReplay(replay);
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },

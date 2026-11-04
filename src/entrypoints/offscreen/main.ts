@@ -6,6 +6,7 @@ import {
 	PcmCollector,
 	toBase64,
 } from "../../adapters/audio/pcm";
+import { serveRing } from "../../adapters/audio/ring-offscreen";
 import {
 	type RecordResult,
 	SPIKE_CHANNEL,
@@ -104,3 +105,5 @@ browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 	void record(req).then(sendResponse);
 	return true;
 });
+
+serveRing();

@@ -118,3 +118,69 @@ export function fromBase64(text: string): Uint8Array {
 	for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
 	return out;
 }
+
+/** Кольцо моно-PCM (F8, стратегия A): последние `capacity` кадров по абсолютным номерам кадров. */
+export class PcmRing {
+	private readonly data: Float32Array;
+	private written = 0;
+
+	constructor(private readonly capacity: number) {
+		this.data = new Float32Array(capacity);
+	}
+
+	/** Номер кадра после последнего записанного; 0 — пусто. */
+	get end(): number {
+		return this.written;
+	}
+
+	/** Самый старый кадр, который ещё в кольце. */
+	get start(): number {
+		return Math.max(0, this.written - this.capacity);
+	}
+
+	/** Кусок с кадра `frame`. Дыра до него — тишина, перекрытие с записанным отбрасывается. */
+	write(frame: number, chunk: Float32Array): void {
+		let at = frame;
+		let from = 0;
+		if (at < this.written) {
+			from = this.written - at;
+			at = this.written;
+		}
+		if (from >= chunk.length) return;
+		if (at - this.written >= this.capacity) {
+			this.data.fill(0);
+		} else {
+			for (let f = this.written; f < at; f++) this.data[f % this.capacity] = 0;
+		}
+		for (let i = from; i < chunk.length; i++)
+			this.data[(at + i - from) % this.capacity] = chunk[i] ?? 0;
+		this.written = at + chunk.length - from;
+	}
+
+	/** Кадры [from, to); `null`, если их нет в кольце. Всегда новый массив. */
+	read(from: number, to: number): Float32Array | null {
+		if (from >= to || from < this.start || to > this.written) return null;
+		const out = new Float32Array(to - from);
+		for (let f = from; f < to; f++)
+			out[f - from] = this.data[f % this.capacity] ?? 0;
+		return out;
+	}
+}
+
+/** Опорная точка часов offscreen: `ctx.currentTime` и абсолютное время в один момент. */
+export interface ClockAnchor {
+	ctxS: number;
+	epochMs: number;
+}
+
+/** Абсолютное время (мс) → номер кадра кольца; `shiftMs > 0` — звук позже видео. */
+export function epochToFrame(
+	anchor: ClockAnchor,
+	epochMs: number,
+	sampleRate: number,
+	shiftMs: number,
+): number {
+	return Math.round(
+		(anchor.ctxS + (epochMs - anchor.epochMs + shiftMs) / 1000) * sampleRate,
+	);
+}

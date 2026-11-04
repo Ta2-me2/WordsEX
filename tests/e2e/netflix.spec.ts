@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
+	AUTOPLAY,
 	chooseProvider,
 	type FakeCloudOptions,
 	fakeClaudeApi,
@@ -8,9 +9,11 @@ import {
 	fixture,
 	isOn,
 	openEpisodePanel,
+	openProtoPanel,
 	readDb,
 	readPacks,
 	readPeeks,
+	readProtoClips,
 	readWords,
 	serveVideo,
 	setPower,
@@ -1109,4 +1112,33 @@ test("Netflix: экспорт прошлой серии после автопе�
 		expect(pack?.manifest.entries).toHaveLength(2);
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
+});
+
+test("запись звука на двойнике Netflix: перемотки — командами плеера", async () => {
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openFakeNetflix(context);
+			for (const i of [0, 1]) {
+				const [start, end] = CUES[i] ?? [0, 0];
+				await userSeek(page, (start + end) / 2 + 400);
+				await page.keyboard.press("ArrowLeft");
+				await expectPausedAtEnd(page, i);
+			}
+			const panel = await openProtoPanel(context, id, "netflix:1001");
+			await expect(panel.getByTestId("proto-b")).toBeEnabled({
+				timeout: 10_000,
+			});
+			await panel.getByTestId("proto-b").click();
+			await page.bringToFront();
+			const clips = () => readProtoClips(context);
+			await expect
+				.poll(async () => (await clips()).length, { timeout: 60_000 })
+				.toBe(2);
+			for (const clip of await clips()) expect(clip.ok).toBe(true);
+			expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+		},
+		"",
+		AUTOPLAY,
+	);
 });

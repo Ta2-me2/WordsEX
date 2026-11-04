@@ -17,7 +17,7 @@ import {
 
 let creating: Promise<void> | null = null;
 
-async function ensureOffscreen() {
+export async function ensureOffscreen() {
 	const contexts = await browser.runtime.getContexts({
 		contextTypes: ["OFFSCREEN_DOCUMENT"],
 	});

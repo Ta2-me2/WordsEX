@@ -1,4 +1,5 @@
 import { defineContentScript } from "#imports";
+import { attachAudioProto } from "../adapters/audio/proto-page";
 import { AUDIO_SPIKE } from "../adapters/audio/spike";
 import { attachSpikeGestures } from "../adapters/audio/spike-page";
 import { BRIDGE } from "../adapters/platforms/bridge";
@@ -135,7 +136,14 @@ export default defineContentScript({
 				console.info("[Words EX] новый <video> на странице");
 			player.setVideo(next);
 		}, POLL_MS);
-		const { subtitles, replay } = startSession({
+		let release = () => {};
+		if (AUDIO_SPIKE)
+			attachAudioProto({
+				player,
+				video: () => video,
+				release: () => release(),
+			});
+		const session = startSession({
 			player,
 			overlay,
 			tab,
@@ -145,6 +153,8 @@ export default defineContentScript({
 			hoverPause,
 			diary: db,
 		});
+		release = session.release;
+		const { subtitles, replay } = session;
 		listenReplay(replay);
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },

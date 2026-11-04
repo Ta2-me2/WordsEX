@@ -16,6 +16,7 @@ import {
 } from "../../adapters/audio/spike";
 import { saveFile } from "../../adapters/words/download";
 import { createWordspackSink } from "../../adapters/words/wordspack-writer";
+import { AudioProto } from "./AudioProto";
 import { activeTabId } from "./Episode";
 
 const sink = createWordspackSink({
@@ -266,6 +267,7 @@ export function AudioSpike() {
 					</li>
 				))}
 			</ul>
+			<AudioProto />
 		</div>
 	);
 }
