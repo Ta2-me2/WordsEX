@@ -3,6 +3,7 @@ import type { Cue } from "./cues";
 import type { DictEntry } from "./dictionary";
 import type { ExportPack, WordsFile } from "./export";
 import type { KnownPack } from "./known";
+import type { RemoveItem } from "./outbox";
 import type {
 	BatchContext,
 	BatchMark,
@@ -158,4 +159,13 @@ export interface BridgeHello {
 export interface WordsBridge {
 	hello(): Promise<BridgeResult<BridgeHello>>;
 	snapshot(): Promise<BridgeResult<KnownPack & { changedAt: string }>>;
+}
+
+/** Запись в Words через мост (docs/BRIDGE.md): `push` и `remove`. Ошибки — значением. */
+export interface WordsOutbound {
+	push(
+		name: string,
+		bytes: Uint8Array,
+	): Promise<BridgeResult<{ queued: string }>>;
+	remove(items: RemoveItem[]): Promise<BridgeResult<{ queued: string }>>;
 }

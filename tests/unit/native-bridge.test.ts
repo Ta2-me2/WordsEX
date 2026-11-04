@@ -5,6 +5,7 @@ import {
 	bytesToBase64,
 	callBridge,
 	createNativeBridge,
+	createNativeOutbound,
 	type PortLike,
 	parseReply,
 	portTransport,
@@ -203,5 +204,60 @@ describe("createNativeBridge", () => {
 			code: "no-library",
 			error: "Words ещё не запускали",
 		});
+	});
+});
+
+describe("createNativeOutbound", () => {
+	const seen: BridgeRequest[] = [];
+	const transport = (answer: Record<string, unknown>) => ({
+		call: async (req: BridgeRequest) => {
+			seen.push(req);
+			return { v: 1, id: req.id, ...answer };
+		},
+		close: () => undefined,
+	});
+	const ITEM = {
+		learningCode: "en" as const,
+		nativeCode: "ru" as const,
+		deck: "К › В",
+		term: "run",
+	};
+
+	it("push шлёт name и base64, ответ разобран", async () => {
+		seen.length = 0;
+		const out = createNativeOutbound(
+			transport({ ok: true, value: { queued: "1-x.wordspack" } }),
+		);
+		expect(await out.push("p.wordspack", new Uint8Array([1, 2, 3]))).toEqual({
+			ok: true,
+			value: { queued: "1-x.wordspack" },
+		});
+		expect(seen[0]).toMatchObject({
+			op: "push",
+			name: "p.wordspack",
+			pack: "AQID",
+		});
+	});
+
+	it("remove шлёт items", async () => {
+		seen.length = 0;
+		const out = createNativeOutbound(
+			transport({ ok: true, value: { queued: "1-x.wordsremove" } }),
+		);
+		expect(await out.remove([ITEM])).toMatchObject({ ok: true });
+		expect(seen[0]).toMatchObject({ op: "remove", items: [ITEM] });
+	});
+
+	it("ответ без queued — bad-reply; ошибка посредника проходит как есть", async () => {
+		expect(
+			await createNativeOutbound(transport({ ok: true, value: {} })).remove([
+				ITEM,
+			]),
+		).toMatchObject({ ok: false, code: "bad-reply" });
+		expect(
+			await createNativeOutbound(
+				transport({ ok: false, code: "bad-request", error: "плохо" }),
+			).push("p", new Uint8Array()),
+		).toEqual({ ok: false, code: "bad-request", error: "плохо" });
 	});
 });

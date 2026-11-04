@@ -150,7 +150,10 @@ export interface OverlayOptions {
 		/** Объяснение реплики по клику по слову (F13); нет — только словарь. */
 		scene?: Scene;
 		/** Коллекция слов (F6): подсветка сохранённого, кнопка «+» и ✓. */
-		collection?: Pick<Collection, "saved" | "add" | "refine" | "remove">;
+		collection?: Pick<
+			Collection,
+			"saved" | "add" | "refine" | "remove" | "ready"
+		>;
 		/** Слова из импорта Words (F10): только подсветка. */
 		known?: ReadonlySignal<readonly Pick<SavedWord, "lemmas">[]>;
 	};
@@ -683,19 +686,28 @@ function createPopup(
 					flashed.value = new Set(
 						[...marked.peek()].filter((n) => !before.has(n)),
 					);
-					// Значение выражения уже пришло с идиомой от LLM: второй запрос не нужен.
-					if (idiom || !words.scene) return;
-					const answer = await words.scene.meaning(
-						{
-							cue,
-							term,
-							...neighborsOf(ctx.cues, [cue], LOOKUP_CONTEXT),
-							videoKey,
-						},
-						lemma,
-					);
-					if (answer.kind === "word")
-						await collection.refine(id, { term, meaning }, answer);
+					try {
+						// Значение выражения уже пришло с идиомой от LLM: второй запрос не нужен.
+						if (idiom || !words.scene) return;
+						const answer = await words.scene.meaning(
+							{
+								cue,
+								term,
+								...neighborsOf(ctx.cues, [cue], LOOKUP_CONTEXT),
+								videoKey,
+							},
+							lemma,
+						);
+						if (answer.kind === "word")
+							await collection.refine(id, { term, meaning }, answer);
+					} finally {
+						// Значение уточнено (или уточнять нечего, или не вышло): слово уходит в Words (М4).
+						collection
+							.ready(id)
+							.catch((error: unknown) =>
+								console.warn("[Words EX] слово не поставлено в очередь", error),
+							);
+					}
 				},
 				(error: unknown) => {
 					saving = false;

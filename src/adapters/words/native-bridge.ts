@@ -1,5 +1,11 @@
 import * as v from "valibot";
-import type { BridgeHello, BridgeResult, WordsBridge } from "../../core/ports";
+import type { RemoveItem } from "../../core/outbox";
+import type {
+	BridgeHello,
+	BridgeResult,
+	WordsBridge,
+	WordsOutbound,
+} from "../../core/ports";
 import { knownPackSchema } from "./wordspack-reader";
 
 // Клиент моста к Words (docs/BRIDGE.md). Браузерные функции передаёт вызывающий: модуль не знает
@@ -7,7 +13,7 @@ import { knownPackSchema } from "./wordspack-reader";
 
 export const BRIDGE_HOST = "com.words.bridge";
 
-export type BridgeOp = "hello" | "snapshot" | "push";
+export type BridgeOp = "hello" | "snapshot" | "push" | "remove";
 
 export interface BridgeRequest {
 	v: 1;
@@ -205,6 +211,35 @@ export function createNativeBridge(transport: BridgeTransport): WordsBridge {
 					return r.success ? r.output : undefined;
 				},
 				"snapshot",
+			),
+	};
+}
+
+const queuedSchema = v.object({ queued: v.string() });
+
+/** Порт `WordsOutbound` поверх Native Messaging. */
+export function createNativeOutbound(
+	transport: BridgeTransport,
+): WordsOutbound {
+	const parse = (value: unknown) => {
+		const r = v.safeParse(queuedSchema, value);
+		return r.success ? r.output : undefined;
+	};
+	return {
+		push: async (name, bytes) =>
+			checked(
+				await callBridge(transport, "push", {
+					name,
+					pack: bytesToBase64(bytes),
+				}),
+				parse,
+				"push",
+			),
+		remove: async (items: RemoveItem[]) =>
+			checked(
+				await callBridge(transport, "remove", { items }),
+				parse,
+				"remove",
 			),
 	};
 }

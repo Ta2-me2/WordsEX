@@ -38,6 +38,7 @@ import {
 	type DbRequest,
 	type DbResponse,
 } from "./messages";
+import { markReady } from "./outbox";
 import type { WordsDb } from "./schema";
 
 /** Статьи словаря для слов реплики одним запросом (F5): `{ ran: [run] }`. */
@@ -60,6 +61,7 @@ async function handle(
 	req: DbRequest,
 	dictionary: Promise<unknown>,
 	onVideoOpen?: () => void,
+	onOutbox?: () => void,
 ): Promise<unknown> {
 	// Словарь ещё грузится при первом запуске — ждём его, а не отвечаем «нет в словаре».
 	if (req.op === "lookupWords") {
@@ -103,7 +105,13 @@ async function handle(
 	}
 	if (req.op === "deleteWord") {
 		await deleteWord(db, req.id);
+		onOutbox?.();
 		return wordsChanged();
+	}
+	if (req.op === "wordReady") {
+		await markReady(db, req.id, Date.now());
+		onOutbox?.();
+		return undefined;
 	}
 	if (req.op === "peeksOf") return peeksOf(db, req.videoKey);
 	if (req.op === "notePeek") {
@@ -162,11 +170,12 @@ export function serveDb(
 	db: WordsDb,
 	dictionary: Promise<unknown>,
 	onVideoOpen?: () => void,
+	onOutbox?: () => void,
 ) {
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const req = msg as DbRequest | undefined;
 		if (req?.channel !== CHANNEL) return;
-		handle(db, req, dictionary, onVideoOpen).then(
+		handle(db, req, dictionary, onVideoOpen, onOutbox).then(
 			(value) => sendResponse({ ok: true, value } satisfies DbResponse),
 			(error: unknown) =>
 				sendResponse({ ok: false, error: String(error) } satisfies DbResponse),

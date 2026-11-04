@@ -1,8 +1,10 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { unzipSync } from "fflate";
+import { deckFullName } from "../../src/core/outbox";
 import { deckPath, type VideoMeta } from "../../src/core/video";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
@@ -3599,5 +3601,142 @@ test("мост к Words: удалил все слова в Words — подсв�
 			expect(await readKnown(context)).toEqual([]);
 		},
 		{ snapshot: bridgeSnapshot(["run"], "2026-11-04T10:00:00Z") },
+	);
+});
+
+// Запись в Words (этап М4): «+» кладёт пакет из одного слова в `Inbox` поддельного посредника, ✓ —
+// команду `.wordsremove` за ним; нет связи — очередь ждёт.
+const inboxFiles = (dataDir: string) => {
+	const inbox = join(dataDir, "Inbox");
+	return existsSync(inbox)
+		? readdirSync(inbox)
+				.filter((name) => !name.endsWith(".tmp"))
+				.sort()
+		: [];
+};
+const packOf = (dataDir: string, name: string) => {
+	const files = unzipSync(
+		new Uint8Array(readFileSync(join(dataDir, "Inbox", name))),
+	);
+	return JSON.parse(new TextDecoder().decode(files["words.json"])) as {
+		decks: { id: string; name: string; parentID?: string }[];
+		entries: { term: string; deckID: string }[];
+	};
+};
+const e2sDeck = async (context: BrowserContext) =>
+	deckFullName((await readDb(context, "videos", "youtube:e2s")) as never);
+const hello = (bridge: { log(): { op: string }[] }) =>
+	bridge.log().filter((l) => l.op === "hello").length;
+
+test("запись в Words: «+» — слово сразу в Inbox, «в Words» в панели", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 0);
+			await saveWord(page, "ran");
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			const [name] = inboxFiles(bridge.dataDir);
+			expect(name).toMatch(/^\d{13}-[0-9a-f-]{36}\.wordspack$/);
+			const pack = packOf(bridge.dataDir, name ?? "");
+			const [row] = await readWords(context);
+			expect(pack.entries.map((e) => e.term)).toEqual([row?.term]);
+			const deck = await e2sDeck(context);
+			const wordsDeck = pack.decks.find(
+				(d) => d.name === deck.split(" › ").pop(),
+			);
+			expect(wordsDeck).toBeTruthy();
+			await expect
+				.poll(async () => (await readWords(context))[0])
+				.toMatchObject({ sentDeck: deck, sentTerm: row?.term });
+			expect((await readWords(context))[0]?.exportedAt).toBeGreaterThan(0);
+
+			const panel = await openEpisodePanel(context, id, "youtube:e2s");
+			await expect(panel.getByText("в Words")).toBeVisible();
+		},
+		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("запись в Words: ✓ — слово убирается, команда remove идёт после пакета", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 0);
+			await saveWord(page, "ran");
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			const [row] = await readWords(context);
+			await added(page).click();
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(2);
+			const [first, second] = inboxFiles(bridge.dataDir);
+			expect(first).toMatch(/\.wordspack$/);
+			expect(second).toMatch(/\.wordsremove$/);
+			const body = JSON.parse(
+				readFileSync(join(bridge.dataDir, "Inbox", second ?? ""), "utf8"),
+			);
+			expect(body).toEqual({
+				v: 1,
+				items: [
+					{
+						learningCode: "en",
+						nativeCode: "ru",
+						deck: await e2sDeck(context),
+						term: row?.term,
+					},
+				],
+			});
+			expect(await readWords(context)).toEqual([]);
+		},
+		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("запись в Words: моста нет — слово ждёт, мост появился — ушло", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 0);
+			await saveWord(page, "ran");
+			// Попытка была и не удалась: в слове нет следов отправки, Inbox пуст.
+			await page.waitForTimeout(1500);
+			expect(inboxFiles(bridge.dataDir)).toEqual([]);
+			expect((await readWords(context))[0]?.sentDeck).toBeUndefined();
+
+			bridge.install();
+			await returnToTab(page);
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+		},
+		{ install: false, snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("запись в Words: добавил и отменил, пока моста нет — в Words ничего", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 0);
+			await saveWord(page, "ran");
+			await added(page).click();
+			await expect.poll(async () => (await readWords(context)).length).toBe(0);
+
+			bridge.install();
+			const before = hello(bridge);
+			await returnToTab(page);
+			await expect.poll(() => hello(bridge)).toBeGreaterThan(before);
+			await page.waitForTimeout(1500);
+			expect(inboxFiles(bridge.dataDir)).toEqual([]);
+		},
+		{ install: false, snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
 	);
 });

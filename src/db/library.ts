@@ -8,6 +8,7 @@ import {
 	toPhrase,
 } from "../core/export";
 import { type KnownTerms, knownRows } from "../core/known";
+import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
@@ -179,7 +180,15 @@ export async function putExplanation(db: WordsDb, row: ExplanationRow) {
 }
 
 export async function addWord(db: WordsDb, row: WordRow) {
-	await db.words.add(row);
+	// Слово и его место в очереди отправки — вместе (М4); `readyAt` — страховка, см. READY_DELAY_MS.
+	await db.transaction("rw", db.words, db.outbox, async () => {
+		await db.words.add(row);
+		await db.outbox.add({
+			kind: "add",
+			wordId: row.id,
+			readyAt: Date.now() + READY_DELAY_MS,
+		});
+	});
 }
 
 /** Слова серии по ходу серии (F12). */
@@ -213,24 +222,43 @@ export async function refineWord(
 
 /** Удаляет слово и его клип, если им больше никто не пользуется (слово или фраза серии). */
 export function deleteWord(db: WordsDb, id: string): Promise<void> {
-	return db.transaction("rw", db.words, db.peeks, db.audio, async () => {
-		const row = await db.words.get(id);
-		await db.words.delete(id);
-		const key = row?.audioKey;
-		if (!key || !row) return;
-		const used =
-			(await db.words
-				.where("videoKey")
-				.equals(row.videoKey)
-				.filter((other) => other.audioKey === key)
-				.count()) +
-			(await db.peeks
-				.where("videoKey")
-				.equals(row.videoKey)
-				.filter((other) => other.audioKey === key)
-				.count());
-		if (!used) await db.audio.delete(key);
-	});
+	return db.transaction(
+		"rw",
+		db.words,
+		db.peeks,
+		db.audio,
+		db.outbox,
+		async () => {
+			const row = await db.words.get(id);
+			await db.words.delete(id);
+			// Отмена в Words (М4): неотправленное слово гасит свой `add`; ушедшее — ставит `remove`.
+			await db.outbox
+				.where("wordId")
+				.equals(id)
+				.filter((task) => task.kind === "add" && !task.sending)
+				.delete();
+			if (row?.sentDeck && row.sentTerm)
+				await db.outbox.add({
+					kind: "remove",
+					wordId: id,
+					item: removeItemOf(row.sentDeck, row.sentTerm),
+				});
+			const key = row?.audioKey;
+			if (!key || !row) return;
+			const used =
+				(await db.words
+					.where("videoKey")
+					.equals(row.videoKey)
+					.filter((other) => other.audioKey === key)
+					.count()) +
+				(await db.peeks
+					.where("videoKey")
+					.equals(row.videoKey)
+					.filter((other) => other.audioKey === key)
+					.count());
+			if (!used) await db.audio.delete(key);
+		},
+	);
 }
 
 /** Клип по ключу (F7: «Проиграть»). */

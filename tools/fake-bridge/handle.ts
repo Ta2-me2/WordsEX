@@ -30,10 +30,14 @@ const done = (id: string, value: unknown): Reply => ({
 	value,
 });
 
+/** Имя файла `Inbox`: время записи (13 цифр) и uuid — Words берёт файлы по порядку имени. */
+export const inboxName = () =>
+	`${String(Date.now()).padStart(13, "0")}-${randomUUID()}`;
+
 export function handle(
 	raw: unknown,
 	dataDir: string,
-	newId: () => string = randomUUID,
+	newName: () => string = inboxName,
 ): Reply {
 	const req = (typeof raw === "object" && raw !== null ? raw : {}) as Record<
 		string,
@@ -80,8 +84,33 @@ export function handle(
 		}
 		const inbox = join(dataDir, "Inbox");
 		mkdirSync(inbox, { recursive: true });
-		const name = `${newId()}.wordspack`;
+		const name = `${newName()}.wordspack`;
 		writeFileSync(join(inbox, `${name}.tmp`), bytes);
+		renameSync(join(inbox, `${name}.tmp`), join(inbox, name));
+		return done(id, { queued: name });
+	}
+
+	if (op === "remove") {
+		const items = req.items;
+		const text = (v: unknown) => typeof v === "string" && v !== "";
+		const ok =
+			Array.isArray(items) &&
+			items.length > 0 &&
+			items.length <= 200 &&
+			items.every(
+				(item) =>
+					typeof item === "object" &&
+					item !== null &&
+					text((item as Record<string, unknown>).learningCode) &&
+					text((item as Record<string, unknown>).nativeCode) &&
+					text((item as Record<string, unknown>).deck) &&
+					text((item as Record<string, unknown>).term),
+			);
+		if (!ok) return fail(id, "bad-request", "Нужен items: 1–200 записей");
+		const inbox = join(dataDir, "Inbox");
+		mkdirSync(inbox, { recursive: true });
+		const name = `${newName()}.wordsremove`;
+		writeFileSync(join(inbox, `${name}.tmp`), JSON.stringify({ v: 1, items }));
 		renameSync(join(inbox, `${name}.tmp`), join(inbox, name));
 		return done(id, { queued: name });
 	}

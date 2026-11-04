@@ -207,6 +207,7 @@ describe("timeCode и статус", () => {
 	it("сохранено → экспортировано", () => {
 		expect(wordStatus({})).toBe("сохранено");
 		expect(wordStatus({ exportedAt: 1 })).toBe("экспортировано");
+		expect(wordStatus({ exportedAt: 1, sentDeck: "A › B" })).toBe("в Words");
 	});
 });
 
@@ -238,6 +239,7 @@ describe("createCollection", () => {
 				rows.push(row);
 			}),
 			refineWord: vi.fn(async () => {}),
+			wordReady: vi.fn(async () => {}),
 			deleteWord: vi.fn(async (id: string) => {
 				rows.splice(
 					rows.findIndex((r) => r.id === id),
@@ -370,6 +372,7 @@ describe("createCollection", () => {
 				addWord: async () => {},
 				refineWord: async () => {},
 				deleteWord: async () => {},
+				wordReady: async () => {},
 			},
 			lookup: { lookupWords: async () => ({}) },
 		});

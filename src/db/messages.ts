@@ -67,6 +67,7 @@ export type DbRequest =
 			patch: WordRefine;
 	  }
 	| { channel: "words-ex:db"; op: "deleteWord"; id: string }
+	| { channel: "words-ex:db"; op: "wordReady"; id: string }
 	| { channel: "words-ex:db"; op: "recentVideos"; limit: number }
 	| { channel: "words-ex:db"; op: "audioClip"; key: string }
 	| { channel: "words-ex:db"; op: "notePeek"; peek: NewPeek }
@@ -220,6 +221,9 @@ export function createDbClient(): VideoStore &
 		},
 		refineWord: async (id, from, patch) => {
 			await call({ channel: CHANNEL, op: "refineWord", id, from, patch });
+		},
+		wordReady: async (id) => {
+			await call({ channel: CHANNEL, op: "wordReady", id });
 		},
 		deleteWord: async (id) => {
 			await call({ channel: CHANNEL, op: "deleteWord", id });

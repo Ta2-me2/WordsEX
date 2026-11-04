@@ -1,9 +1,10 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
 import type { AudioRow } from "../core/audio-plan";
 import type { WordRow } from "../core/collection";
 import type { PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
 import type { KnownRow } from "../core/known";
+import type { OutboxRow } from "../core/outbox";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type { TranslationRecord } from "../core/translation";
 import type { UsageRow } from "../core/usage";
@@ -29,6 +30,8 @@ export type WordsDb = Dexie & {
 	peeks: EntityTable<PeekRow, "key">;
 	audio: EntityTable<AudioRow, "id">;
 	known: EntityTable<KnownRow, "lemma">;
+	/** Не `EntityTable`: запись — объединение, у `EntityTable` оно не вставляется. */
+	outbox: Table<OutboxRow, number, OutboxRow>;
 };
 
 /** Словоформа и её леммы: `left → [leave]`. */
@@ -71,5 +74,7 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(8).stores({ audio: "id" });
 	// Этап 24: известные слова из Words (F10).
 	db.version(9).stores({ known: "lemma" });
+	// Этап М4: очередь отправки в Words.
+	db.version(10).stores({ outbox: "++seq, wordId" });
 	return db;
 }

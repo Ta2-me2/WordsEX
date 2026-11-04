@@ -130,7 +130,7 @@ it("push: пакет ложится в Inbox атомарно; не zip, вер�
 	expect(ok).toMatchObject({ ok: true });
 	const files = readdirSync(join(dir, "Inbox"));
 	expect(files).toHaveLength(1);
-	expect(files[0]).toMatch(/\.wordspack$/);
+	expect(files[0]).toMatch(/^\d{13}-[0-9a-f-]{36}\.wordspack$/);
 	expect(
 		unzipSync(new Uint8Array(readFileSync(join(dir, "Inbox", files[0] ?? "")))),
 	).toHaveProperty("words.json");
@@ -150,6 +150,44 @@ it("push: пакет ложится в Inbox атомарно; не zip, вер�
 	expect(await host.ask({ v: 1, id: "4", op: "nope" })).toMatchObject({
 		code: "bad-request",
 	});
+});
+
+const REMOVE = {
+	learningCode: "en",
+	nativeCode: "ru",
+	deck: "Сериал › S01E01",
+	term: "run",
+};
+
+it("remove: файл .wordsremove в Inbox с телом по контракту, имя — время и uuid", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const ok = await host.ask({ v: 1, id: "1", op: "remove", items: [REMOVE] });
+	expect(ok).toMatchObject({ ok: true });
+	const files = readdirSync(join(dir, "Inbox"));
+	expect(files).toHaveLength(1);
+	expect(files[0]).toMatch(/^\d{13}-[0-9a-f-]{36}\.wordsremove$/);
+	expect(
+		JSON.parse(readFileSync(join(dir, "Inbox", files[0] ?? ""), "utf8")),
+	).toEqual({ v: 1, items: [REMOVE] });
+});
+
+it("remove: пустой список, 201 запись, нет поля, не строка — bad-request, Inbox пуст", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const bad: unknown[] = [
+		[],
+		Array.from({ length: 201 }, () => REMOVE),
+		[{ ...REMOVE, term: undefined }],
+		[{ ...REMOVE, deck: "" }],
+		[{ ...REMOVE, learningCode: 1 }],
+		"x",
+	];
+	for (const items of bad)
+		expect(
+			await host.ask({ v: 1, id: "1", op: "remove", items }),
+		).toMatchObject({ ok: false, code: "bad-request" });
+	expect(existsSync(join(dir, "Inbox"))).toBe(false);
 });
 
 it("connect: три запроса в одном процессе, выход по закрытию stdin", async () => {

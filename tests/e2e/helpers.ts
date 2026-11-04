@@ -832,6 +832,8 @@ export interface BridgePaths {
 	dataDir: string;
 	/** Строки `log.jsonl` посредника: `start` — запуск процесса, остальное — запросы. */
 	log(): { op: string }[];
+	/** Поставить посредника в профиль позже (для `install: false`): «мост появился». */
+	install(): void;
 }
 
 /**
@@ -856,17 +858,19 @@ export async function withBridge(
 			join(dataDir, "snapshot.json"),
 			JSON.stringify(options.snapshot),
 		);
-	if (options.install !== false)
-		installFakeBridge({
+	const install = () =>
+		void installFakeBridge({
 			manifestDir: join(profile, "NativeMessagingHosts"),
 			dataDir,
 		});
+	if (options.install !== false) install();
 	try {
 		await withExtension(
 			dir,
 			(context, id) =>
 				run(context, id, {
 					dataDir,
+					install,
 					log: () => {
 						try {
 							return readFileSync(join(dataDir, "log.jsonl"), "utf8")

@@ -24,6 +24,9 @@ export interface WordRow {
 	audioKey?: string;
 	createdAt: number;
 	exportedAt?: number;
+	/** Написание и колода, с которыми слово ушло в Words (М4): по ним уходит отмена. */
+	sentTerm?: string;
+	sentDeck?: string;
 }
 
 /** Сохранённое слово на вкладке: подсветка и ✓ в попапе. */
@@ -47,6 +50,8 @@ export interface WordStore {
 	addWord(row: WordRow): Promise<void>;
 	deleteWord(id: string): Promise<void>;
 	refineWord(id: string, from: string, patch: WordRefine): Promise<void>;
+	/** Значение уточнено или уточнять нечего: слово можно отправлять в Words (М4). */
+	wordReady(id: string): Promise<void>;
 }
 
 /** Что LLM уточняет после сохранения. `lemma` добавляется к `lemmas`, а не заменяет их. */
@@ -154,8 +159,8 @@ export function firstMeaning(
 }
 
 /** Статус слова (F6). */
-export const wordStatus = (row: Pick<WordRow, "exportedAt">) =>
-	row.exportedAt ? "экспортировано" : "сохранено";
+export const wordStatus = (row: Pick<WordRow, "exportedAt" | "sentDeck">) =>
+	row.sentDeck ? "в Words" : row.exportedAt ? "экспортировано" : "сохранено";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -214,6 +219,8 @@ export function createCollection(deps: {
 			await refresh();
 			return id;
 		},
+		/** Слово готово к отправке в Words: фон отправит его сейчас, а не по страховке через минуту. */
+		ready: (id: string) => deps.store.wordReady(id),
 		/** ✓ в попапе: слово убрано совсем, снова «+». */
 		async remove(ids: readonly string[]) {
 			await Promise.all(ids.map((id) => deps.store.deleteWord(id)));

@@ -16,6 +16,8 @@ const settings = extensionSettings();
 export function serveBridgeSync(
 	db: WordsDb,
 	dictionary: Promise<unknown>,
+	/** После удачной сверки: связь есть, можно разобрать очередь отправки (М4). */
+	afterLinked?: () => void,
 ): () => void {
 	const bridge = createNativeBridge(
 		sendTransport((host, message) =>
@@ -38,11 +40,16 @@ export function serveBridgeSync(
 				await settings.set(BRIDGE_KEY, link);
 		},
 	});
+	const run = () =>
+		sync().then((link) => {
+			if (link.link === "linked") afterLinked?.();
+			return link;
+		});
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		if ((msg as { channel?: string } | undefined)?.channel !== BRIDGE_SYNC)
 			return;
-		sync().then(sendResponse);
+		run().then(sendResponse);
 		return true;
 	});
-	return () => void sync();
+	return () => void run();
 }
