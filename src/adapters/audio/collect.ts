@@ -21,6 +21,12 @@ export const TAIL_MS = 150;
  */
 export const START_SHIFT_MS = 100;
 export const END_SHIFT_MS = 0;
+/** YouTube: конец клипа без поправки захватывал ~100 мс следующей фразы (проверка 23c); Netflix — ровно. */
+export const YOUTUBE_END_SHIFT_MS = -100;
+export const endShiftFor = (url: string | undefined) =>
+	url && /^https?:\/\/([^/]+\.)?youtube\.com\//.test(url)
+		? YOUTUBE_END_SHIFT_MS
+		: END_SHIFT_MS;
 /**
  * Пауза между открытием кольца и первой перемоткой: клип первой фразы не должен начинаться
  * раньше, чем кольцо начало писать (фраза с 0:00 падала «вышло из буфера»).

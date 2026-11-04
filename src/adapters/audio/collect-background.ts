@@ -10,7 +10,7 @@ import {
 	type CollectRequest,
 	type CollectState,
 	type CutResult,
-	END_SHIFT_MS,
+	endShiftFor,
 	HEARD_PEAK,
 	RING_WARMUP_MS,
 	type RingOpenResult,
@@ -186,13 +186,17 @@ async function onClip(
 	if (!state || state.tabId !== tabId || state.finishedAt !== undefined)
 		return { ok: false, error: "сбор не идёт" };
 	if ("error" in req) return { ok: false, error: req.error };
+	const tab =
+		tabId === undefined
+			? undefined
+			: await browser.tabs.get(tabId).catch(() => undefined);
 	const cut = await send<CutResult | undefined>({
 		channel: AUDIO_CHANNEL,
 		op: "ring-cut",
 		fromEpoch: req.fromEpoch,
 		toEpoch: req.toEpoch,
 		fromShiftMs: START_SHIFT_MS,
-		toShiftMs: END_SHIFT_MS,
+		toShiftMs: endShiftFor(tab?.url),
 	});
 	if (!cut?.ok || !cut.clip)
 		return { ok: false, error: cut?.error ?? "offscreen не ответил" };
