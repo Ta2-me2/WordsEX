@@ -3406,7 +3406,9 @@ test("импорт из Words: изучаемые слова зелёные во
 		await expect(savedWords(page)).toHaveText(["ran"]);
 		await word(page, "ran").hover();
 		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
-		await expect(add(page)).toBeVisible();
+		// Слово уже в Words: «+» не предлагаем (М4).
+		await expect(page.getByTestId("word-known")).toBeVisible();
+		await expect(add(page)).toHaveCount(0);
 		await expect(added(page)).toHaveCount(0);
 		await page.mouse.move(5, 5);
 		await page.keyboard.press("Space");
@@ -3416,6 +3418,22 @@ test("импорт из Words: изучаемые слова зелёные во
 		await page.keyboard.press("Space");
 		await peekIdiomCue(page, 2);
 		await expect(savedWords(page)).toHaveText(["runs", "gave", "up"]);
+	});
+});
+
+test("импорт из Words: слово из Words — в попапе неактивная ✓, а не «+»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack([{ term: "run" }]));
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 1);
+		await expect(savedWords(page)).toHaveText(["run"], DICT_LOAD);
+		await word(page, "run").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(page.getByTestId("word-known")).toBeDisabled();
+		await expect(add(page)).toHaveCount(0);
+		await expect(added(page)).toHaveCount(0);
 	});
 });
 

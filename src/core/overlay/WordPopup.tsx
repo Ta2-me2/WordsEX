@@ -26,7 +26,7 @@ export interface PopupView {
 	/** Выделенное мышью словосочетание (этап 16). */
 	phrase?: boolean;
 	/** Можно сохранить (F6): `ids` — записи этого слова, есть — вместо «+» стоит ✓. Нет поля — кнопки нет. */
-	save?: { ids: string[] };
+	save?: { ids: string[]; known?: boolean };
 }
 
 export interface PopupHandlers {
@@ -78,10 +78,13 @@ function Rich({ text }: { text: string }) {
 // уже сохранённом слове, спокоен.
 function Foot({
 	ids,
+	known,
 	onAdd,
 	onRemove,
 }: {
 	ids: string[];
+	/** Слова нет в коллекции, но оно уже в Words (подсветка из `known`): «+» не предлагаем. */
+	known?: boolean;
 	onAdd?: () => void;
 	onRemove?: (ids: string[]) => void;
 }) {
@@ -99,6 +102,20 @@ function Foot({
 					setPressed(false);
 					onRemove?.(ids);
 				}}
+			>
+				✓
+			</button>
+		);
+	if (known)
+		return (
+			<button
+				type="button"
+				class="foot"
+				data-testid="word-known"
+				data-saved=""
+				disabled
+				title="Уже в Words"
+				aria-label="Уже в Words"
 			>
 				✓
 			</button>
@@ -179,6 +196,7 @@ export function WordPopup({
 				<Foot
 					key={current.card.word}
 					ids={current.save.ids}
+					known={current.save.known}
 					onAdd={on.add}
 					onRemove={on.remove}
 				/>

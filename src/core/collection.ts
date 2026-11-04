@@ -134,6 +134,13 @@ export const savedFor = (
 		.filter((word) => word.lemmas.some((lemma) => lemmas.includes(lemma)))
 		.map((word) => word.id);
 
+/** Слово есть среди известных из Words: «+» не нужен, оно уже там. */
+export const knownFor = (
+	lemmas: readonly string[],
+	known: readonly Pick<SavedWord, "lemmas">[],
+): boolean =>
+	known.some((word) => word.lemmas.some((lemma) => lemmas.includes(lemma)));
+
 /** Значение при сохранении: выражение — значение от LLM, слово — переводы попапа. */
 export function firstMeaning(
 	card: WordCard | { kind: "loading"; word: string },

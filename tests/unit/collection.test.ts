@@ -3,6 +3,7 @@ import {
 	baseForm,
 	createCollection,
 	firstMeaning,
+	knownFor,
 	type SavedWord,
 	savedFor,
 	savedTokens,
@@ -137,6 +138,18 @@ describe("savedTokens: подсветка во всех формах", () => {
 	});
 	it("пустая коллекция — ничего", () => {
 		expect(mark("He ran", run, [])).toEqual([]);
+	});
+});
+
+describe("knownFor", () => {
+	it("есть среди известных — да, по любой из лемм", () => {
+		const known = [{ lemmas: ["go"] }, { lemmas: ["run"] }];
+		expect(knownFor(["left", "run"], known)).toBe(true);
+	});
+	it("нет слова или пустые леммы — нет", () => {
+		expect(knownFor(["run"], [{ lemmas: ["go"] }])).toBe(false);
+		expect(knownFor([], [{ lemmas: ["go"] }])).toBe(false);
+		expect(knownFor(["run"], [])).toBe(false);
 	});
 });
 

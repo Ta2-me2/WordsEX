@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import {
 	type Collection,
 	firstMeaning,
+	knownFor,
 	type SavedWord,
 	savedFor,
 	savedTokens,
@@ -119,6 +120,7 @@ const STYLE = `
 	box-shadow: inset 0 0 0 1.5px #39ff8a;
 }
 .pop .foot[data-saved]:hover { background: rgba(57, 255, 138, 0.14); }
+.pop .foot[disabled] { cursor: default; opacity: 0.7; }
 .pop .foot[data-fresh] { animation: saved-glow 0.9s ease-out; }
 @keyframes saved-glow {
 	from { box-shadow: inset 0 0 0 2px #39ff8a, 0 0 18px 3px rgba(57, 255, 138, 0.9); }
@@ -358,7 +360,10 @@ function createPopup(
 	const saveOf = (lemmas: string[]) => {
 		const saved = words.collection?.saved.value;
 		return context.value?.videoKey && saved
-			? { ids: savedFor(lemmas, saved) }
+			? {
+					ids: savedFor(lemmas, saved),
+					...(knownFor(lemmas, words.known?.value ?? []) && { known: true }),
+				}
 			: undefined;
 	};
 	const view = computed((): PopupView | null => {
