@@ -1039,7 +1039,7 @@
 
 **Проверка:** авто + вручную.
 
-- **Сделано в М4a 04.11.2026 (авто):** план — [plans/M4.md](plans/M4.md), DECISIONS п. 171–172, BRIDGE.md (`remove`, имена `Inbox` `<мс>-<uuid>`). Код: `core/outbox.ts`, `core/outbox-drain.ts`, `db/outbox.ts` (схема v10, таблица `outbox`), `adapters/words/bridge-push.ts`, порты `WordsOutbound` и `createNativeOutbound`, `wordReady`, `knownFor` и неактивная «✓» в попапе (слово из Words больше не предлагает «+»), статус «в Words». Подделка `tools/fake-bridge` исполняет `remove` и новые имена. Тесты — см. ниже.
+- **Сделано в М4a 04.11.2026 (авто):** план — [plans/M4.md](plans/M4.md), DECISIONS п. 171–172, BRIDGE.md (`remove`, имена `Inbox` `<мс>-<uuid>`). Код: `core/outbox.ts`, `core/outbox-drain.ts`, `db/outbox.ts` (схема v10, таблица `outbox`), `adapters/words/bridge-push.ts`, порты `WordsOutbound` и `createNativeOutbound`, `wordReady`, `knownFor` и неактивная «✓» в попапе (слово из Words больше не предлагает «+»), статус «в Words». Подделка `tools/fake-bridge` исполняет `remove` и новые имена. `npm run check` — 1134 теста; полный `npm run e2e` — 170 из 174: упали 4 старых теста YouTube (переход на другое видео, Claude с идиомами, «gave up», дневник С1), отдельно все четыре зелёные (нагрузка).
 - **Закрыт 04.11.2026 по подтверждению пользователя (вручную, вместе с «Мост 3b» в Words):** «Все работает». М4b не сделан.
 
 **Проверить вручную (М4a; Chrome `npm run dev`, Words собран с Мост 3b, «Connect Browser» нажат, `Inbox` пуст):**
