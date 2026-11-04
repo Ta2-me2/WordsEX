@@ -7,6 +7,7 @@ import { createYoutubeSource } from "../adapters/platforms/youtube/source";
 import { listenReplay } from "../adapters/replay";
 import {
 	extensionSettings,
+	KNOWN_KEY,
 	onSettingsChange,
 	powerStore,
 	WORDS_AT_KEY,
@@ -26,6 +27,7 @@ import {
 	loadHoverPause,
 } from "../core/display";
 import { watchEpisode } from "../core/episode-status";
+import { createKnown } from "../core/known";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
@@ -87,6 +89,9 @@ export default defineContentScript({
 		// Сохранённые слова: подсветка и ✓. Фон сообщает об изменениях ключом в storage.
 		const collection = createCollection({ store: db, lookup: db });
 		onSettingsChange([WORDS_AT_KEY], () => void collection.refresh());
+		// Слова из Words (F10): только подсветка. Фон пишет KNOWN_KEY после импорта.
+		const known = createKnown({ store: db });
+		onSettingsChange([KNOWN_KEY], () => void known.refresh());
 		const overlay = mountOverlay(container, {
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
@@ -95,6 +100,7 @@ export default defineContentScript({
 				fallback: translateWord(pack),
 				scene: createScene({ translator: () => cloudOf(choice), store: db }),
 				collection,
+				known: known.words,
 			},
 		});
 		const chrome = createYoutubeChrome(container);

@@ -1,0 +1,194 @@
+import { readFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
+import { describe, expect, it, vi } from "vitest";
+import { readKnownPack } from "../../src/adapters/words/wordspack-reader";
+import { savedTokens } from "../../src/core/collection";
+import { tokenize } from "../../src/core/cues";
+import type { DictEntry } from "../../src/core/dictionary";
+import {
+	createKnown,
+	type KnownPack,
+	knownLemmas,
+	knownRows,
+	knownTerm,
+	knownTerms,
+} from "../../src/core/known";
+
+const entry = (lemma: string, ru: string[] = ["слово"]) =>
+	({
+		lemma,
+		pos: ["verb"],
+		senses: [{ pos: "verb", gloss: "", ru }],
+	}) satisfies DictEntry;
+
+const pack = (
+	terms: (string | { term: string; deckID?: string; kind?: string })[],
+	extra: Partial<KnownPack> = {},
+): KnownPack => ({
+	profiles: [{ id: "en", learningCode: "en", nativeCode: "ru" }],
+	decks: [{ id: "hear", name: "Friends › S02E05 · на слух" }],
+	entries: terms.map((t) => ({
+		profileID: "en",
+		...(typeof t === "string" ? { term: t } : t),
+	})),
+	...extra,
+});
+
+describe("эталон Words (этап 19)", () => {
+	it("слово и выражение берутся, фразы и «· на слух» — нет", () => {
+		const bytes = new Uint8Array(
+			readFileSync("tests/fixtures/words-etalon.wordspack"),
+		);
+		expect(knownTerms(readKnownPack(bytes))).toEqual({
+			words: ["cantankerous"],
+			expressions: ["mine has own example"],
+		});
+	});
+});
+
+describe("readKnownPack", () => {
+	it("zip без words.json", () => {
+		const zip = zipSync({ "README.txt": strToU8("x") });
+		expect(() => readKnownPack(zip)).toThrow("нет words.json");
+	});
+	it("не zip", () => {
+		expect(() => readKnownPack(new Uint8Array([1, 2, 3]))).toThrow(
+			"нет words.json",
+		);
+	});
+	it("words.json без entries", () => {
+		const zip = zipSync({ "words.json": strToU8('{"profiles":[]}') });
+		expect(() => readKnownPack(zip)).toThrow(
+			"Пакет Words не читается: entries",
+		);
+	});
+});
+
+describe("knownTerm", () => {
+	it("чистка", () => {
+		expect(knownTerm("to give up")).toBe("give up");
+		expect(knownTerm("a piece of cake")).toBe("piece of cake");
+		expect(knownTerm("run (бегать)")).toBe("run");
+		expect(knownTerm("Hello!")).toBe("Hello");
+		expect(knownTerm("to")).toBe("to");
+	});
+});
+
+describe("knownTerms", () => {
+	it("чужой профиль пропущен", () => {
+		const p = pack(["run"], {
+			profiles: [
+				{ id: "en", learningCode: "en", nativeCode: "ru" },
+				{ id: "de", learningCode: "de", nativeCode: "ru" },
+			],
+		});
+		p.entries.push({ profileID: "de", term: "laufen" });
+		expect(knownTerms(p)).toEqual({ words: ["run"], expressions: [] });
+	});
+	it("нет профиля en→ru", () => {
+		expect(() => knownTerms(pack(["run"], { profiles: [] }))).toThrow(
+			"нет профиля",
+		);
+	});
+	it("длина, служебные, дубли, запись без колоды", () => {
+		const out = knownTerms(
+			pack([
+				"one two three four five",
+				"one two three four",
+				"I",
+				"the",
+				"You",
+				"Run",
+				"run",
+				{ term: "hidden", deckID: "hear" },
+				{ term: "full phrase", kind: "phrase" },
+			]),
+		);
+		expect(out).toEqual({
+			words: ["Run"],
+			expressions: ["one two three four"],
+		});
+	});
+	it("всё отфильтровано", () => {
+		expect(() => knownTerms(pack(["I", "the"]))).toThrow("нет слов");
+	});
+});
+
+describe("knownLemmas", () => {
+	it("форма сводится к лемме", () => {
+		expect(knownLemmas("ran", [entry("run")])).toEqual(["run"]);
+	});
+	it("слово, которое само лемма, остаётся собой", () => {
+		expect(knownLemmas("left", [entry("left"), entry("leave")])).toEqual([
+			"left",
+		]);
+		expect(knownLemmas("saw", [entry("saw"), entry("see")])).toEqual(["saw"]);
+	});
+	it("saw без статьи saw — see", () => {
+		expect(knownLemmas("saw", [entry("see")])).toEqual(["see"]);
+	});
+	it("стяжение — само", () => {
+		expect(knownLemmas("mustn't", [])).toEqual(["mustn't"]);
+	});
+	it("выражение и слово без статей", () => {
+		expect(knownLemmas("give up", [entry("give up")])).toEqual(["give up"]);
+		expect(knownLemmas("Zorp", [])).toEqual(["zorp"]);
+	});
+	it("служебные леммы выкинуты", () => {
+		expect(knownLemmas("wills", [entry("will")])).toEqual([]);
+	});
+});
+
+describe("knownRows", () => {
+	it("дубль леммы — первая строка", () => {
+		const rows = knownRows(
+			{ words: ["ran", "run"], expressions: [] },
+			{ ran: [entry("run")], run: [entry("run")] },
+			5,
+		);
+		expect(rows).toEqual([
+			{ lemma: "run", term: "ran", source: "words", importedAt: 5 },
+		]);
+	});
+});
+
+describe("подсветка известных", () => {
+	const found = (text: string) =>
+		Object.fromEntries(
+			tokenize(text).map((t) => [
+				t.text,
+				t.text === "runs" || t.text === "run" ? [entry("run")] : [],
+			]),
+		);
+	it("run подсвечивает run, не They", () => {
+		const text = "They run every day.";
+		const tokens = tokenize(text);
+		const hit = [...savedTokens(tokens, found(text), [{ lemmas: ["run"] }])];
+		expect(hit.map((i) => tokens[i]?.text)).toEqual(["run"]);
+	});
+	it("выражение give up", () => {
+		const text = "She runs and gave up.";
+		const tokens = tokenize(text);
+		const f = { ...found(text), gave: [entry("give")], up: [] };
+		const hit = [...savedTokens(tokens, f, [{ lemmas: ["give", "up"] }])];
+		expect(hit.length).toBeGreaterThan(0);
+	});
+});
+
+describe("createKnown", () => {
+	it("читает леммы и перечитывает", async () => {
+		const knownLemmas = vi
+			.fn()
+			.mockResolvedValueOnce(["run"])
+			.mockResolvedValueOnce(["run", "see"]);
+		const known = createKnown({ store: { knownLemmas } });
+		await vi.waitFor(() =>
+			expect(known.words.value).toEqual([{ lemmas: ["run"] }]),
+		);
+		await known.refresh();
+		expect(known.words.value).toEqual([
+			{ lemmas: ["run"] },
+			{ lemmas: ["see"] },
+		]);
+	});
+});

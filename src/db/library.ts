@@ -7,6 +7,7 @@ import {
 	pickExport,
 	toPhrase,
 } from "../core/export";
+import { type KnownTerms, knownRows } from "../core/known";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type {
 	BatchMark,
@@ -17,6 +18,7 @@ import type {
 } from "../core/translation";
 import { sumUsage, type UsageRow, type UsageTotal } from "../core/usage";
 import { type TrackRecord, type VideoMeta, videoKey } from "../core/video";
+import { lookupWord } from "./dictionary";
 import type { VideoRow, WordsDb } from "./schema";
 
 // Пустое не затирает заполненное: метаданные Netflix приходят частями (DOM — когда показана панель).
@@ -347,3 +349,27 @@ export function saveClip(
 export async function audioPlanOf(db: WordsDb, videoKey: string) {
 	return audioPlan(await wordsOf(db, videoKey), await peeksOf(db, videoKey));
 }
+
+/** Импорт из Words (F10): леммы по словарю, таблица заменяется целиком. */
+export async function importKnown(
+	db: WordsDb,
+	terms: KnownTerms,
+	now = Date.now(),
+): Promise<number> {
+	const all = [...new Set([...terms.words, ...terms.expressions])];
+	const found = await Promise.all(all.map((term) => lookupWord(db, term)));
+	const rows = knownRows(
+		terms,
+		Object.fromEntries(all.map((term, i) => [term, found[i] ?? []])),
+		now,
+	);
+	await db.transaction("rw", db.known, async () => {
+		await db.known.clear();
+		await db.known.bulkPut(rows);
+	});
+	return rows.length;
+}
+
+/** Леммы известных слов для подсветки на вкладках. */
+export const knownLemmas = (db: WordsDb) =>
+	db.known.toCollection().primaryKeys() as Promise<string[]>;

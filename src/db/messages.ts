@@ -9,6 +9,12 @@ import type {
 import type { DiaryStore, NewPeek, PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
 import type { ExportClip, ExportDraft, ExportStore } from "../core/export";
+import type {
+	KnownImport,
+	KnownStore,
+	KnownSummary,
+	KnownTerms,
+} from "../core/known";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
 import type {
@@ -76,6 +82,13 @@ export type DbRequest =
 			op: "exportDraft";
 			videoKey: string;
 			all: boolean;
+	  }
+	| { channel: "words-ex:db"; op: "knownLemmas" }
+	| {
+			channel: "words-ex:db";
+			op: "importKnown";
+			terms: KnownTerms;
+			file: string;
 	  }
 	| {
 			channel: "words-ex:db";
@@ -154,8 +167,19 @@ export function createDbClient(): VideoStore &
 	WordStore &
 	SceneStore &
 	DiaryStore &
-	ExportStore {
+	ExportStore &
+	KnownStore &
+	KnownImport {
 	return {
+		knownLemmas: async () =>
+			(await call({ channel: CHANNEL, op: "knownLemmas" })) as string[],
+		importKnown: async (terms, file) =>
+			(await call({
+				channel: CHANNEL,
+				op: "importKnown",
+				terms,
+				file,
+			})) as KnownSummary,
 		exportDraft: async (videoKey, all) => {
 			const draft = (await call({
 				channel: CHANNEL,

@@ -1,5 +1,6 @@
 import { browser } from "#imports";
-import { PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
+import { KNOWN_KEY, PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
+import type { KnownSummary } from "../core/known";
 import { lookupWord } from "./dictionary";
 import {
 	addWord,
@@ -11,6 +12,8 @@ import {
 	getTrack,
 	getTranslation,
 	getVideo,
+	importKnown,
+	knownLemmas,
 	markExported,
 	notePeek,
 	openVideo,
@@ -61,6 +64,19 @@ async function handle(
 	if (req.op === "lookupWords") {
 		await dictionary;
 		return lookupWords(db, req.words);
+	}
+	if (req.op === "knownLemmas") return knownLemmas(db);
+	if (req.op === "importKnown") {
+		await dictionary;
+		await importKnown(db, req.terms);
+		const summary: KnownSummary = {
+			words: req.terms.words.length,
+			expressions: req.terms.expressions.length,
+			file: req.file,
+			at: Date.now(),
+		};
+		await browser.storage.local.set({ [KNOWN_KEY]: summary });
+		return summary;
 	}
 	if (req.op === "openVideo") return void (await openVideo(db, req.meta));
 	if (req.op === "getVideo") return getVideo(db, req.key);

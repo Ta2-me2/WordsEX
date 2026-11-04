@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { Episode } from "./Episode";
 import { Settings } from "./Settings";
+import { WordsImport } from "./WordsImport";
 
 type Tab = "episode" | "settings";
 
@@ -28,7 +29,12 @@ export function App() {
 				))}
 			</div>
 			{tab === "episode" && <Episode />}
-			{tab === "settings" && <Settings />}
+			{tab === "settings" && (
+				<>
+					<Settings />
+					<WordsImport />
+				</>
+			)}
 		</main>
 	);
 }

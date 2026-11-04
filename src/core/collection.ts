@@ -104,7 +104,7 @@ function matchAt(
 export function savedTokens(
 	tokens: readonly Token[],
 	found: Record<string, DictEntry[]>,
-	saved: readonly SavedWord[],
+	saved: readonly Pick<SavedWord, "lemmas">[],
 ): Set<number> {
 	const sets = tokens.map(
 		(token) =>

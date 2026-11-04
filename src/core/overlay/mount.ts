@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import {
 	type Collection,
 	firstMeaning,
+	type SavedWord,
 	savedFor,
 	savedTokens,
 	termLemmas,
@@ -148,6 +149,8 @@ export interface OverlayOptions {
 		scene?: Scene;
 		/** Коллекция слов (F6): подсветка сохранённого, кнопка «+» и ✓. */
 		collection?: Pick<Collection, "saved" | "add" | "refine" | "remove">;
+		/** Слова из импорта Words (F10): только подсветка. */
+		known?: ReadonlySignal<readonly Pick<SavedWord, "lemmas">[]>;
 	};
 }
 
@@ -452,9 +455,10 @@ function createPopup(
 	const marked = computed((): ReadonlySet<number> => {
 		const cue = shown.value;
 		const found = articles.value;
-		const saved = words.collection?.saved.value;
-		if (!cue || !found || !saved?.length) return NO_TOKENS;
-		return savedTokens(tokenize(cue.text), found, saved);
+		const saved = words.collection?.saved.value ?? [];
+		const known = words.known?.value ?? [];
+		if (!cue || !found || (!saved.length && !known.length)) return NO_TOKENS;
+		return savedTokens(tokenize(cue.text), found, [...saved, ...known]);
 	});
 
 	// Слова нет в словаре — один запрос переводчику на слово за вкладку.

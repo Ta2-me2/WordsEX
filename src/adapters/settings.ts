@@ -54,6 +54,9 @@ export const extensionSettings = (): SettingsStore => ({
 /** Фон записал изменение в `words`: вкладки и панель перечитывают слова. */
 export const WORDS_AT_KEY = "words-ex:words-at";
 
+/** Импорт из Words (F10): сводка последнего импорта; запись — сигнал вкладкам перечитать леммы. */
+export const KNOWN_KEY = "words-ex:known";
+
 /** Фон записал изменение в `peeks`: панель перечитывает дневник. */
 export const PEEKS_AT_KEY = "words-ex:peeks-at";
 

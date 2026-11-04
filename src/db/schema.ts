@@ -3,6 +3,7 @@ import type { AudioRow } from "../core/audio-plan";
 import type { WordRow } from "../core/collection";
 import type { PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
+import type { KnownRow } from "../core/known";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type { TranslationRecord } from "../core/translation";
 import type { UsageRow } from "../core/usage";
@@ -27,6 +28,7 @@ export type WordsDb = Dexie & {
 	words: EntityTable<WordRow, "id">;
 	peeks: EntityTable<PeekRow, "key">;
 	audio: EntityTable<AudioRow, "id">;
+	known: EntityTable<KnownRow, "lemma">;
 };
 
 /** Словоформа и её леммы: `left → [leave]`. */
@@ -67,5 +69,7 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(7).stores({ peeks: "key, videoKey" });
 	// Этап 23: клипы фраз (F8).
 	db.version(8).stores({ audio: "id" });
+	// Этап 24: известные слова из Words (F10).
+	db.version(9).stores({ known: "lemma" });
 	return db;
 }

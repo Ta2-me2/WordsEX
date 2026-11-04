@@ -7,7 +7,7 @@ import {
 	type Page,
 	type Route,
 } from "@playwright/test";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 export const fixture = (name: string) =>
 	readFileSync(resolve("tests/fixtures", name));
@@ -763,3 +763,59 @@ export async function useTone(context: BrowserContext) {
 /** Строки таблицы `audio` (этап 23). */
 export const readAudio = async (context: BrowserContext) =>
 	(await readAll(context, "audio")) as unknown as AudioRecord[];
+
+/** Строки таблицы `known` (этап 24). */
+export const readKnown = (context: BrowserContext) => readAll(context, "known");
+
+/**
+ * `.wordspack` для импорта (этап 24): профили en→ru и de→ru, колоды «Friends» и
+ * «S02E05 · на слух», лишний файл в Media/.
+ */
+export function wordsPack(
+	entries: {
+		term: string;
+		deck?: "main" | "hear";
+		profile?: "en" | "de";
+		kind?: string;
+	}[],
+): Buffer {
+	const json = {
+		format: 1,
+		profiles: [
+			{ id: "P-EN", learningCode: "en", nativeCode: "ru" },
+			{ id: "P-DE", learningCode: "de", nativeCode: "ru" },
+		],
+		decks: [
+			{ id: "D-MAIN", name: "Friends", profileID: "P-EN" },
+			{ id: "D-HEAR", name: "S02E05 · на слух", profileID: "P-EN" },
+		],
+		entries: entries.map((e) => ({
+			profileID: e.profile === "de" ? "P-DE" : "P-EN",
+			deckID: e.deck === "hear" ? "D-HEAR" : "D-MAIN",
+			term: e.term,
+			...(e.kind && { kind: e.kind }),
+		})),
+	};
+	return Buffer.from(
+		zipSync({
+			"words.json": strToU8(JSON.stringify(json)),
+			"Media/x.m4a": new Uint8Array([1, 2, 3]),
+		}),
+	);
+}
+
+/** Выбирает файл в блоке «Слова из Words» панели и ждёт итог (готово или ошибка). */
+export async function importKnownPack(
+	panel: Page,
+	buffer: Buffer,
+	name = "English.wordspack",
+) {
+	await panel.getByRole("tab", { name: "Настройки" }).click();
+	await panel
+		.getByTestId("known-file")
+		.setInputFiles({ name, mimeType: "application/zip", buffer });
+	// Первая загрузка словаря в IndexedDB — секунды: фон ждёт её перед импортом.
+	await expect(
+		panel.getByTestId("known-note").or(panel.getByTestId("known-error")),
+	).toBeVisible({ timeout: 30_000 });
+}

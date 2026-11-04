@@ -86,7 +86,8 @@ legend {
 	font: inherit;
 }
 button[type="submit"],
-.export button {
+.export button,
+.known button {
 	padding: 6px 14px;
 	border: none;
 	border-radius: 6px;
@@ -98,6 +99,14 @@ button[type="submit"],
 .export {
 	margin-top: 12px;
 }
+.known {
+	margin-top: 16px;
+}
+.known small {
+	display: block;
+	margin-top: 4px;
+}
+.known button:disabled,
 .export button:disabled {
 	cursor: default;
 	opacity: 0.5;

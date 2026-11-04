@@ -7,6 +7,7 @@ import {
 	fakeClaudeApi,
 	fakeGeminiApi,
 	fixture,
+	importKnownPack,
 	isOn,
 	openEpisodePanel,
 	readAudio,
@@ -20,6 +21,7 @@ import {
 	translatedLines,
 	useTone,
 	withExtension,
+	wordsPack,
 } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
@@ -1142,4 +1144,24 @@ test("запись звука на двойнике Netflix: перемотки 
 		"",
 		AUTOPLAY,
 	);
+});
+
+test("Netflix: слово из импорта Words зелёное; плеер не тронут", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack([{ term: "line" }]));
+		const { page } = await openFakeNetflix(context);
+		await expect
+			.poll(() => readDb(context, "videos", "netflix:1001"))
+			.toMatchObject({ show: "Fake Show", season: 1, episode: 1 });
+		await page.bringToFront();
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expect(page.locator("#words-ex-overlay .w[data-saved]")).toHaveText([
+			"line",
+		]);
+		expect(await pageValue<number>(page, "__playerClicks")).toBe(0);
+	});
 });

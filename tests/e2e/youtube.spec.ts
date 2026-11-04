@@ -12,12 +12,14 @@ import {
 	fakeGeminiApi,
 	fakeTranslator,
 	fixture,
+	importKnownPack,
 	isOn,
 	openEpisodePanel,
 	peekCounts,
 	powerMode,
 	readAudio,
 	readDb,
+	readKnown,
 	readPacks,
 	readPeeks,
 	readUsage,
@@ -30,6 +32,7 @@ import {
 	translatorStatus,
 	useTone,
 	withExtension,
+	wordsPack,
 } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
@@ -3371,4 +3374,75 @@ test("собрать аудио без права: подсказка про к�
 		"",
 		AUTOPLAY,
 	);
+});
+
+// Импорт из Words (этап 24): слова из .wordspack горят зелёным, как сохранённые.
+const KNOWN_ENTRIES = [
+	{ term: "run" },
+	{ term: "to give up" },
+	{ term: "they" },
+	{ term: "Tyler", deck: "hear" as const },
+	{ term: "Tyler ran away", kind: "phrase" },
+	{ term: "laufen", profile: "de" as const },
+	{ term: "one two three four five" },
+];
+
+test("импорт из Words: изучаемые слова зелёные во всех формах, служебные и «· на слух» — нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack(KNOWN_ENTRIES));
+		await expect(panel.getByTestId("known-status")).toContainText(
+			"Слов: 1, выражений: 1",
+		);
+		const lemmas = (await readKnown(context)).map((row) => row.lemma);
+		expect(lemmas.sort()).toEqual(["give up", "run"]);
+
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 0);
+		await expect(savedWords(page)).toHaveText(["ran"]);
+		await word(page, "ran").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(add(page)).toBeVisible();
+		await expect(added(page)).toHaveCount(0);
+		await page.mouse.move(5, 5);
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 1);
+		await expect(savedWords(page)).toHaveText(["run"]);
+		await expect(word(page, "They")).not.toHaveAttribute("data-saved", /.*/);
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 2);
+		await expect(savedWords(page)).toHaveText(["runs", "gave", "up"]);
+	});
+});
+
+test("импорт из Words: «Обновить» заменяет список, открытая вкладка перекрашивается сама", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack([{ term: "run" }]));
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 1);
+		await expect(savedWords(page)).toHaveText(["run"]);
+
+		await importKnownPack(panel, wordsPack([{ term: "every" }]));
+		await expect(panel.getByTestId("known-button")).toHaveText("Обновить");
+		await expect(savedWords(page)).toHaveText(["every"]);
+		expect((await readKnown(context)).map((row) => row.lemma)).toEqual([
+			"every",
+		]);
+	});
+});
+
+test("импорт из Words: не пакет — ошибка, прежний список цел", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack([{ term: "run" }]));
+		await importKnownPack(panel, Buffer.from("hello"), "bad.wordspack");
+		await expect(panel.getByTestId("known-error")).toContainText(
+			"нет words.json",
+		);
+		expect((await readKnown(context)).map((row) => row.lemma)).toEqual(["run"]);
+	});
 });

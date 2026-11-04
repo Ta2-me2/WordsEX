@@ -5,6 +5,7 @@ import type { WordRow } from "../../src/core/collection";
 import type { NewPeek } from "../../src/core/diary";
 import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
+import { ensureDictionary } from "../../src/db/dictionary";
 import {
 	addUsage,
 	addWord,
@@ -17,6 +18,8 @@ import {
 	getTrack,
 	getTranslation,
 	getVideo,
+	importKnown,
+	knownLemmas,
 	markExported,
 	notePeek,
 	openVideo,
@@ -263,7 +266,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(8);
+		expect(v2.verno).toBe(9);
 		await v2.delete();
 	});
 
@@ -281,7 +284,7 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(8);
+		expect(v3.verno).toBe(9);
 		await v3.delete();
 	});
 
@@ -301,7 +304,7 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(8);
+		expect(v4.verno).toBe(9);
 		await v4.delete();
 	});
 });
@@ -324,7 +327,7 @@ describe("схема 4 → 5", () => {
 		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v5.lookups.count()).toBe(0);
 		expect(await v5.explanations.count()).toBe(0);
-		expect(v5.verno).toBe(8);
+		expect(v5.verno).toBe(9);
 		await v5.delete();
 	});
 });
@@ -480,7 +483,7 @@ describe("схема 5 → 6", () => {
 		const v6 = openDb(name);
 		expect(await v6.explanations.get("e")).toMatchObject({ text: "Т." });
 		expect(await v6.words.count()).toBe(0);
-		expect(v6.verno).toBe(8);
+		expect(v6.verno).toBe(9);
 		await v6.delete();
 	});
 });
@@ -504,7 +507,7 @@ describe("схема 6 → 7", () => {
 		const v7 = openDb(name);
 		expect(await v7.words.get("w")).toMatchObject({ videoKey: "v" });
 		expect(await v7.peeks.count()).toBe(0);
-		expect(v7.verno).toBe(8);
+		expect(v7.verno).toBe(9);
 		await v7.delete();
 	});
 });
@@ -753,7 +756,7 @@ describe("схема 7 → 8", () => {
 		const v8 = openDb(name);
 		expect(await v8.peeks.get("v:1")).toMatchObject({ videoKey: "v" });
 		expect(await v8.audio.count()).toBe(0);
-		expect(v8.verno).toBe(8);
+		expect(v8.verno).toBe(9);
 		await v8.delete();
 	});
 });
@@ -875,5 +878,57 @@ describe("клипы фраз (F8)", () => {
 		await saveClip(db, clip("c1"), ["a"], [`${VIDEO}:1`]);
 		await deleteWord(db, "a");
 		expect(await db.audio.get("c1")).toBeDefined();
+	});
+});
+
+describe("схема 8 → 9", () => {
+	it("БД версии 8 открывается как версия 9: клипы на месте, known пустая", async () => {
+		const name = `upgrade-${n++}`;
+		const v8 = new Dexie(name);
+		v8.version(1).stores({
+			videos: "key, lastOpenedAt",
+			tracks: "key, videoKey",
+		});
+		v8.version(2).stores({ translations: "key, trackKey" });
+		v8.version(3).stores({ usage: "++id, videoKey, at" });
+		v8.version(4).stores({ dictionary: "lemma", forms: "form", meta: "key" });
+		v8.version(5).stores({ lookups: "key, createdAt", explanations: "key" });
+		v8.version(6).stores({ words: "id, videoKey, createdAt" });
+		v8.version(7).stores({ peeks: "key, videoKey" });
+		v8.version(8).stores({ audio: "id" });
+		await v8.table("audio").put({ id: "a" });
+		v8.close();
+
+		const v9 = openDb(name);
+		expect(await v9.audio.get("a")).toMatchObject({ id: "a" });
+		expect(await v9.known.count()).toBe(0);
+		expect(v9.verno).toBe(9);
+		await v9.delete();
+	});
+});
+
+describe("известные слова (F10)", () => {
+	const sense = { pos: "verb", gloss: "", ru: ["x"] };
+	const seed = () =>
+		ensureDictionary(db, "t", async () => ({
+			lemmas: {
+				run: { pos: ["verb"], senses: [sense] },
+				see: { pos: ["verb"], senses: [sense] },
+				"give up": { pos: ["verb"], senses: [sense] },
+			},
+			forms: { ran: ["run"] },
+		}));
+
+	it("леммы по словарю, повторный импорт заменяет всё", async () => {
+		await seed();
+		await importKnown(db, { words: ["ran"], expressions: ["give up"] }, 5);
+		expect((await knownLemmas(db)).sort()).toEqual(["give up", "run"]);
+		expect(await db.known.get("run")).toMatchObject({
+			term: "ran",
+			source: "words",
+			importedAt: 5,
+		});
+		await importKnown(db, { words: ["see"], expressions: [] }, 6);
+		expect(await knownLemmas(db)).toEqual(["see"]);
 	});
 });
