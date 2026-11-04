@@ -10,6 +10,7 @@ Words EX — расширение Chrome (MV3) для YouTube и Netflix: смо
 - [docs/ROADMAP.md](docs/ROADMAP.md) — этапы и «Статус»: какой этап текущий.
 - [docs/DECISIONS.md](docs/DECISIONS.md) — технические решения с причинами.
 - Формат `.wordspack` — по исходникам Words в `../Words` (`Exchange/WordsPackage.swift`, `Model/Entry.swift`).
+- [docs/BRIDGE.md](docs/BRIDGE.md) — контракт моста с Words (блок «М» в ROADMAP). Единственная копия: Words ссылается сюда. У Words свои SPEC, ROADMAP и DECISIONS в `../Words/docs/`; код Words из этой папки не правим.
 
 ## Правила работы
 
