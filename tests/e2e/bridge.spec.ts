@@ -37,6 +37,18 @@ async function probe(
 	);
 }
 
+/**
+ * Панель при открытии сама сверяет слова с Words (этап М3): `hello` и `snapshot` в журнале.
+ * Ждём этого и считаем запросы пробы от неё.
+ */
+async function afterAutoSync(bridge: { log(): { op: string }[] }) {
+	await expect
+		.poll(() => bridge.log().some((l) => l.op === "snapshot"))
+		.toBe(true);
+	const count = (op: string) => bridge.log().filter((l) => l.op === op).length;
+	return { hello: count("hello"), start: count("start"), count };
+}
+
 const note = (type: string, description: string) =>
 	test.info().annotations.push({ type, description });
 
@@ -45,13 +57,14 @@ test("мост: hello через send и connect", async () => {
 		BUILD_DIR,
 		async (context, id, bridge) => {
 			const panel = await openProbe(context, id);
+			const base = await afterAutoSync(bridge);
 			for (const transport of ["send", "connect"] as const) {
 				const result = await probe(panel, "hello", transport);
 				expect(result.reply.ok).toBe(true);
 				expect(result.reply.value.bridge).toBe("fake-1");
 				note(`hello ${transport}`, `${result.ms} мс`);
 			}
-			expect(bridge.log().filter((l) => l.op === "hello")).toHaveLength(2);
+			expect(base.count("hello")).toBe(base.hello + 2);
 		},
 		{ snapshot: syntheticSnapshot(10) },
 	);
@@ -131,17 +144,16 @@ test("мост: connect держит процесс, send запускает н�
 		BUILD_DIR,
 		async (context, id, bridge) => {
 			const panel = await openProbe(context, id);
+			const base = await afterAutoSync(bridge);
 			await probe(panel, "hello", "connect");
 			await probe(panel, "hello", "connect");
-			let log = bridge.log();
-			expect(log.filter((l) => l.op === "hello")).toHaveLength(2);
-			expect(log.filter((l) => l.op === "start")).toHaveLength(1);
+			expect(base.count("hello")).toBe(base.hello + 2);
+			expect(base.count("start")).toBe(base.start + 1);
 
 			await probe(panel, "hello", "send");
 			await probe(panel, "hello", "send");
-			log = bridge.log();
-			expect(log.filter((l) => l.op === "hello")).toHaveLength(4);
-			expect(log.filter((l) => l.op === "start")).toHaveLength(3);
+			expect(base.count("hello")).toBe(base.hello + 4);
+			expect(base.count("start")).toBe(base.start + 3);
 		},
 		{ snapshot: syntheticSnapshot(10) },
 	);
