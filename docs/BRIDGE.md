@@ -45,7 +45,7 @@
 - Куда кладёт Words (кнопка «Подключить браузер» в настройках и при каждом запуске, если файл уже был поставлен и путь изменился):
   - Chrome: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`;
   - Chromium (E2E на Playwright): `<user-data-dir>/NativeMessagingHosts/` — подтверждено в М1a, отдельная папка Chromium не нужна;
-  - Dia: путь неизвестен — спайк.
+  - Dia: `~/Library/Application Support/Dia/User Data/NativeMessagingHosts/` (папку создаёт установка) — подтверждено в М1b, `hello` отвечает.
 - Words без песочницы (README Words), поэтому писать в папки браузеров ему можно. Песочница (Mac App Store) этот путь ломает — помнить до такого решения.
 
 ## Протокол
