@@ -103,17 +103,26 @@ export async function finishTask(
 	db: WordsDb,
 	row: OutboxRow,
 	at: number,
-	phrases?: { peekKeys: string[]; deck: string },
+	phrases?: { peekKeys: string[]; deck: string; wordIds: string[] },
 ): Promise<void> {
 	await db.transaction("rw", db.outbox, db.words, db.peeks, async () => {
 		if (row.seq !== undefined) await db.outbox.delete(row.seq);
 		if (row.kind === "add")
 			await db.words.where("id").equals(row.wordId).modify({ exportedAt: at });
-		if (row.kind === "pack" && phrases?.peekKeys.length)
-			await db.peeks
-				.where("key")
-				.anyOf(phrases.peekKeys)
-				.modify({ exportedAt: at, sentDeck: phrases.deck });
+		if (row.kind === "pack" && phrases) {
+			if (phrases.peekKeys.length)
+				await db.peeks
+					.where("key")
+					.anyOf(phrases.peekKeys)
+					.modify({ exportedAt: at, sentDeck: phrases.deck });
+			// Голос слова ушёл: запоминаем, какой именно клип.
+			await db.words
+				.where("id")
+				.anyOf(phrases.wordIds)
+				.modify((word) => {
+					word.clipSentKey = word.audioKey;
+				});
+		}
 	});
 }
 
@@ -132,10 +141,10 @@ export async function enqueuePack(
 ): Promise<boolean> {
 	const words = await wordsOf(db, videoKey);
 	const peeks = await peeksOf(db, videoKey);
-	const plannedWords = new Set(lines.flatMap((line) => line.wordIds));
 	const plannedPeeks = new Set(lines.flatMap((line) => line.peekKeys));
+	// Все слова серии, чей клип ещё не уходил: потерянный пакет догоняется следующим сбором.
 	const wordIds = words
-		.filter((word) => plannedWords.has(word.id) && word.audioKey)
+		.filter((word) => word.audioKey && word.audioKey !== word.clipSentKey)
 		.map((word) => word.id);
 	const peekKeys = phraseCards(peeks, words)
 		.filter(

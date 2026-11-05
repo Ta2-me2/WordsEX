@@ -257,16 +257,33 @@ const sentWord = (id: string, over: Partial<WordRow> = {}) =>
 	});
 
 describe("enqueuePack", () => {
-	it("слово из плана с клипом — да; без клипа и не из плана — нет", async () => {
+	it("слово с неотправленным клипом — да, не из плана тоже; без клипа и уже отправленный клип — нет", async () => {
 		await db.words.bulkPut([
 			word("a", { audioKey: "k1", cueId: "1" }),
 			word("b", { cueId: "2", startMs: 20_000, endMs: 21_000 }),
-			word("c", { audioKey: "k3", cueId: "3", startMs: 30_000, endMs: 31_000 }),
+			word("c", {
+				audioKey: "k3",
+				clipSentKey: "k3",
+				cueId: "3",
+				startMs: 30_000,
+				endMs: 31_000,
+			}),
+			word("d", {
+				audioKey: "k4new",
+				clipSentKey: "k4old",
+				cueId: "4",
+				startMs: 40_000,
+				endMs: 41_000,
+			}),
 		]);
-		const lines = [line({ wordIds: ["a", "b"] })];
-		expect(await enqueuePack(db, "youtube:v", lines)).toBe(true);
+		expect(await enqueuePack(db, "youtube:v", [])).toBe(true);
 		expect(await tasks()).toMatchObject([
-			{ kind: "pack", videoKey: "youtube:v", wordIds: ["a"], peekKeys: [] },
+			{
+				kind: "pack",
+				videoKey: "youtube:v",
+				wordIds: ["a", "d"],
+				peekKeys: [],
+			},
 		]);
 	});
 
@@ -367,10 +384,13 @@ describe("finishTask и очередь с pack", () => {
 		await db.outbox.add(pack({ peekKeys: ["youtube:v:1"] }));
 		const [row] = await tasks();
 		if (!row) throw new Error("нужна запись");
+		await db.words.update("a", { audioKey: "k" });
 		await finishTask(db, row, 55, {
 			peekKeys: ["youtube:v:1"],
 			deck: "Канал › Видео · на слух",
+			wordIds: ["a"],
 		});
+		expect((await db.words.get("a"))?.clipSentKey).toBe("k");
 		expect(await db.peeks.get("youtube:v:1")).toMatchObject({
 			exportedAt: 55,
 			sentDeck: "Канал › Видео · на слух",

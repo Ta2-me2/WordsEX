@@ -3654,7 +3654,7 @@ test("запись в Words: «+» — слово сразу в Inbox, «в Word
 			expect((await readWords(context))[0]?.exportedAt).toBeGreaterThan(0);
 
 			const panel = await openEpisodePanel(context, id, "youtube:e2s");
-			await expect(panel.getByText("в Words")).toBeVisible();
+			await expect(panel.getByTestId("word-status")).toHaveText("в Words");
 		},
 		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
 	);

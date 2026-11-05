@@ -98,7 +98,12 @@ async function onCollect(req: {
 	if (!videoKey)
 		return { ok: false, error: "на вкладке нет видео с субтитрами" };
 	const lines = await audioPlanOf(openDbRef(), videoKey);
-	if (!lines.length) return { ok: true, done: 0, failed: 0 };
+	if (!lines.length) {
+		// Звук записывать нечего, но недоставленные голоса слов догоняем (М4b).
+		if (await enqueuePack(openDbRef(), videoKey, lines).catch(() => false))
+			afterCollectRef?.();
+		return { ok: true, done: 0, failed: 0 };
+	}
 	const startedAt = Date.now();
 	const refuse = async (error: string): Promise<Answer> => {
 		await chain(() =>

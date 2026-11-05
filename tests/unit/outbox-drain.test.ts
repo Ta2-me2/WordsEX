@@ -73,7 +73,7 @@ function setup(
 		packDraft: async () => draft,
 		finish: async (row, _at, phrases) => {
 			calls.push(
-				`finish ${idOf(row)}${phrases ? ` ${phrases.peekKeys.join(",")} @ ${phrases.deck}` : ""}`,
+				`finish ${idOf(row)}${phrases ? ` ${phrases.peekKeys.join(",")} @ ${phrases.deck} [${phrases.wordIds.join(",")}]` : ""}`,
 			);
 			queue.shift();
 		},
@@ -270,7 +270,7 @@ describe("createOutboxDrain", () => {
 			expect(await t.drain.drain()).toEqual({ sent: 1 });
 			expect(t.calls).toEqual([
 				"push run.wordspack",
-				"finish pack youtube:v:2 @ Канал › Видео · на слух",
+				"finish pack youtube:v:2 @ Канал › Видео · на слух [run]",
 			]);
 			const [written] = t.written;
 			expect(written?.words).toEqual(draft.words);

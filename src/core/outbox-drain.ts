@@ -24,7 +24,7 @@ export interface OutboxStore {
 	finish(
 		row: OutboxRow,
 		at: number,
-		phrases?: { peekKeys: string[]; deck: string },
+		phrases?: { peekKeys: string[]; deck: string; wordIds: string[] },
 	): Promise<void>;
 	drop(row: OutboxRow): Promise<void>;
 }
@@ -52,7 +52,9 @@ export function createOutboxDrain(deps: {
 			row = await store.next(now())
 		) {
 			let res: Awaited<ReturnType<WordsOutbound["remove"]>>;
-			let phrases: { peekKeys: string[]; deck: string } | undefined;
+			let phrases:
+				| { peekKeys: string[]; deck: string; wordIds: string[] }
+				| undefined;
 			try {
 				if (row.kind === "add") {
 					const data = await store.wordPack(row.wordId);
@@ -86,6 +88,7 @@ export function createOutboxDrain(deps: {
 					phrases = {
 						peekKeys: draft.peekKeys,
 						deck: deckFullName(draft.video, true),
+						wordIds: draft.words.map((word) => word.id),
 					};
 					res = await out.push(file.name, file.bytes);
 				} else res = await out.remove([row.item]);
