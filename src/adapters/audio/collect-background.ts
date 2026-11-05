@@ -175,13 +175,18 @@ async function onCollect(req: {
 			}
 			state.finishedAt = Date.now();
 		});
-		await ringClose();
-		// Клипы, что успели лечь, уходят в Words (М4b), даже если сбор остановлен.
+		// Клипы, что успели лечь, уходят в Words (М4b), даже если сбор остановлен. Раньше
+		// `ringClose`: закрытие записи может зависнуть, а клипам оно не нужно.
 		try {
-			if (await enqueuePack(openDbRef(), videoKey, lines)) afterCollectRef?.();
+			const queued = await enqueuePack(openDbRef(), videoKey, lines);
+			console.info(
+				`[Words EX] пакет сбора ${queued ? "в очереди" : "не нужен"}`,
+			);
+			if (queued) afterCollectRef?.();
 		} catch (error) {
 			console.warn("[Words EX] пакет сбора не встал в очередь", error);
 		}
+		await ringClose();
 	}
 }
 
