@@ -3,7 +3,12 @@ import * as v from "valibot";
 import { timeCode } from "../../core/collection";
 import type { ExportPack, WordsFile } from "../../core/export";
 import type { WordsSink } from "../../core/ports";
-import { deckPath, episodeCode, type VideoMeta } from "../../core/video";
+import {
+	deckPath,
+	episodeCode,
+	fileBase,
+	type VideoMeta,
+} from "../../core/video";
 import { youtubeUrlAt } from "../platforms/video-url";
 import {
 	type AudioClip,
@@ -35,20 +40,6 @@ function sourceOf(video: VideoMeta, ms: number): EntrySource {
 	const code = episodeCode(video);
 	if (video.show && code) return { label: `${video.show} ${code} · ${at}` };
 	return { label: `${video.title || video.videoId} · ${at}` };
-}
-
-/**
- * Имя файла без символов, которые не любит `chrome.downloads`: управляющие, невидимые
- * (склейка эмодзи, метки направления), одинокие суррогаты; точка в начале и в конце.
- */
-function fileName(video: VideoMeta): string {
-	const { parent, name } = deckPath(video);
-	const base = (parent ? `${parent} ${name}` : name)
-		.replace(/[\\/:*?"<>|~\p{Cc}\p{Cf}\p{Cs}]/gu, " ")
-		.replace(/\s+/g, " ")
-		.trim()
-		.replace(/^[. ]+|[. ]+$/g, "");
-	return `${base || "Words EX"}.wordspack`;
 }
 
 function readme(
@@ -211,7 +202,7 @@ export function createWordspackSink(deps: {
 				},
 				{ mtime: stamp },
 			);
-			return { name: fileName(video), bytes };
+			return { name: `${fileBase(video)}.wordspack`, bytes };
 		},
 	};
 }

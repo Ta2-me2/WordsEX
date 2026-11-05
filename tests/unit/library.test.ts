@@ -11,6 +11,7 @@ import {
 	addWord,
 	audioPlanOf,
 	collectExport,
+	collectSubtitles,
 	deleteWord,
 	getAudio,
 	getExplanation,
@@ -957,5 +958,127 @@ describe("известные слова (F10)", () => {
 		});
 		await importKnown(db, { words: ["see"], expressions: [] }, 6);
 		expect(await knownLemmas(db)).toEqual(["see"]);
+	});
+});
+
+describe("collectSubtitles", () => {
+	const video: VideoMeta = {
+		platform: "youtube",
+		videoId: "abc",
+		title: "T",
+		channel: "C",
+		durationMs: 3000,
+	};
+	const track: TrackRecord = {
+		key: "youtube:abc:en.human",
+		videoKey: "youtube:abc",
+		trackId: "en.human",
+		lang: "en",
+		kind: "human",
+		cues: [{ id: "0", startMs: 1000, endMs: 3000, text: "Hi." }],
+		fetchedAt: 1,
+	};
+
+	it("видео нет — null", async () => {
+		expect(await collectSubtitles(db, "youtube:abc")).toBeNull();
+	});
+
+	it("дорожек нет — пустой список реплик", async () => {
+		await openVideo(db, video);
+		expect(await collectSubtitles(db, "youtube:abc")).toMatchObject({
+			trackId: "",
+			lines: [],
+		});
+	});
+
+	it("дорожка и перевод — реплики с ru", async () => {
+		await openVideo(db, video);
+		await putTrack(db, track);
+		await putTranslated(
+			db,
+			{
+				key: "youtube:abc:en.human:anthropic:m:1",
+				trackKey: track.key,
+				provider: "anthropic",
+				model: "m",
+				promptVersion: 1,
+			},
+			{ "0": { ru: "Привет.", idioms: [] } },
+			{ range: ["0", "0"], status: "done" },
+		);
+		const draft = await collectSubtitles(db, "youtube:abc");
+		expect(draft?.trackId).toBe("en.human");
+		expect(draft?.lines).toEqual([
+			{
+				startMs: 1000,
+				endMs: 3000,
+				lines: [{ speaker: null, text: "Hi." }],
+				ru: "Привет.",
+			},
+		]);
+	});
+});
+
+describe("collectSubtitles: зелёные и новые слова", () => {
+	it("все зелёные — коллекция всех серий и Words; новые — «+» этой серии", async () => {
+		await openVideo(db, {
+			platform: "youtube",
+			videoId: "abc",
+			title: "T",
+			durationMs: 3000,
+		});
+		await putTrack(db, {
+			key: "youtube:abc:en.human",
+			videoKey: "youtube:abc",
+			trackId: "en.human",
+			lang: "en",
+			kind: "human",
+			cues: [{ id: "0", startMs: 1000, endMs: 3000, text: "Hi, run away." }],
+			fetchedAt: 1,
+		});
+		const word = (patch: Partial<WordRow>): WordRow => ({
+			id: "w",
+			videoKey: "youtube:abc",
+			cueId: "0",
+			startMs: 1000,
+			endMs: 3000,
+			term: "run",
+			lemmas: ["run"],
+			meaning: "бежать",
+			generalMeanings: [],
+			example: "Hi, run away.",
+			createdAt: 1,
+			...patch,
+		});
+		await addWord(db, word({}));
+		await addWord(
+			db,
+			word({
+				id: "x",
+				videoKey: "youtube:x",
+				term: "away",
+				lemmas: ["away"],
+				meaning: "прочь",
+			}),
+		);
+		await addWord(
+			db,
+			word({ id: "y", videoKey: "youtube:x", term: "fly", lemmas: ["fly"] }),
+		);
+		await db.known.put({
+			lemma: "hi",
+			term: "Hi",
+			source: "words",
+			importedAt: 1,
+		});
+		const draft = await collectSubtitles(db, "youtube:abc");
+		expect(draft?.marked).toEqual([
+			{ term: "Hi", meaning: "", startMs: 1000 },
+			{ term: "away", meaning: "прочь", startMs: 1000 },
+			{ term: "run", meaning: "бежать", startMs: 1000 },
+		]);
+		expect(draft?.fresh).toEqual([
+			{ term: "run", meaning: "бежать", startMs: 1000 },
+		]);
 	});
 });

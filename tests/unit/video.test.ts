@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	deckPath,
 	episodeCode,
+	fileBase,
 	parseTrackId,
 	trackIdOf,
 	trackKey,
@@ -138,5 +139,35 @@ describe("deckPath (F9)", () => {
 			durationMs: 0,
 		};
 		expect(deckPath(video).name).toBe(`${"x".repeat(58)}…`);
+	});
+});
+
+describe("fileBase", () => {
+	const base: VideoMeta = {
+		platform: "youtube",
+		videoId: "x",
+		title: "t",
+		durationMs: 0,
+	};
+
+	it("запрещённые символы — пробел, точки по краям срезаны", () => {
+		expect(fileBase({ ...base, title: "a/b:c." })).toBe("a b c");
+	});
+
+	it("серия: сериал и код", () => {
+		expect(
+			fileBase({
+				...base,
+				platform: "netflix",
+				show: "Severance",
+				season: 1,
+				episode: 3,
+				title: "T",
+			}),
+		).toBe("Severance S01E03");
+	});
+
+	it("пусто — запасное имя", () => {
+		expect(fileBase({ ...base, title: "", videoId: "" })).toBe("Words EX");
 	});
 });

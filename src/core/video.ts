@@ -100,3 +100,17 @@ export function deckPath(
 		};
 	return { name: clipName(title, suffix) };
 }
+
+/**
+ * Основа имени файла (F9, F11): без символов, которые не любит `chrome.downloads` — управляющих,
+ * невидимых (склейка эмодзи, метки направления), одиноких суррогатов; точки по краям срезаны.
+ */
+export function fileBase(video: VideoMeta): string {
+	const { parent, name } = deckPath(video);
+	const base = (parent ? `${parent} ${name}` : name)
+		.replace(/[\\/:*?"<>|~\p{Cc}\p{Cf}\p{Cs}]/gu, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.replace(/^[. ]+|[. ]+$/g, "");
+	return base || "Words EX";
+}

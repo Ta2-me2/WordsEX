@@ -738,6 +738,24 @@ export async function readPacks(panel: Page): Promise<SavedPack[]> {
 	});
 }
 
+/** Текстовые файлы, пойманные `spyDownloads` (этап 25): имя и содержимое без BOM. */
+export async function readDownloads(
+	panel: Page,
+): Promise<{ name: string; text: string }[]> {
+	const raw = await panel.evaluate(
+		() =>
+			(
+				globalThis as unknown as {
+					__packs?: { name: string; bytes: number[] }[];
+				}
+			).__packs ?? [],
+	);
+	return raw.map(({ name, bytes }) => ({
+		name,
+		text: new TextDecoder().decode(new Uint8Array(bytes)),
+	}));
+}
+
 // Сбор аудио (этап 23): тон вместо звука вкладки — `tabCapture` без вызова расширения в
 // автотесте недоступен.
 export const AUTOPLAY = ["--autoplay-policy=no-user-gesture-required"];

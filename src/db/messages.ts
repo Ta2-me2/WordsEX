@@ -17,6 +17,7 @@ import type {
 } from "../core/known";
 import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
+import type { SubtitleStore, SubtitlesDraft } from "../core/subtitles";
 import type {
 	BatchMark,
 	CueTranslation,
@@ -84,6 +85,7 @@ export type DbRequest =
 			videoKey: string;
 			all: boolean;
 	  }
+	| { channel: "words-ex:db"; op: "subtitlesDraft"; videoKey: string }
 	| { channel: "words-ex:db"; op: "knownLemmas" }
 	| {
 			channel: "words-ex:db";
@@ -170,8 +172,15 @@ export function createDbClient(): VideoStore &
 	DiaryStore &
 	ExportStore &
 	KnownStore &
-	KnownImport {
+	KnownImport &
+	SubtitleStore {
 	return {
+		subtitlesDraft: async (videoKey) =>
+			(await call({
+				channel: CHANNEL,
+				op: "subtitlesDraft",
+				videoKey,
+			})) as SubtitlesDraft | null,
 		knownLemmas: async () =>
 			(await call({ channel: CHANNEL, op: "knownLemmas" })) as string[],
 		importKnown: async (terms, file) =>

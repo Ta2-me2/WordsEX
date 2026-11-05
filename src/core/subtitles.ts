@@ -1,0 +1,389 @@
+import { cleanCues } from "./clean";
+import type { WordRow } from "./collection";
+import { firstMatch, timeCode, tokenSets } from "./collection";
+import { visibleCues } from "./compare";
+import { tokenize } from "./cues";
+import { type DictEntry, dictKey } from "./dictionary";
+import { videoTitle } from "./episode-status";
+import { peekTranslation, type WordsFile } from "./export";
+import type { TranslationRecord } from "./translation";
+import {
+	coversVideo,
+	fileBase,
+	type TrackKind,
+	type TrackRecord,
+	type VideoMeta,
+} from "./video";
+
+// Экспорт субтитров (F11): SRT, Markdown, простой текст и списки слов серии.
+
+/** Реплика для файла: строки с говорящими и перевод (пустая строка — перевода нет). */
+export interface SubtitleLine {
+	startMs: number;
+	endMs: number;
+	lines: { speaker: string | null; text: string }[];
+	ru: string;
+}
+
+/** Слово или выражение для списка: где впервые встретилось в серии. Значения нет — пустая строка. */
+export interface MarkedTerm {
+	term: string;
+	meaning: string;
+	startMs: number;
+}
+
+/**
+ * Что нужно для файлов. `trackId` пустой — дорожки нет. `marked` — всё, что горит зелёным в серии
+ * (слова из Words и коллекции), `fresh` — отмеченные «+» в этой серии.
+ */
+export interface SubtitlesDraft {
+	video: VideoMeta;
+	trackId: string;
+	lines: SubtitleLine[];
+	marked: MarkedTerm[];
+	fresh: MarkedTerm[];
+}
+
+/** Хранилище экспорта субтитров; БД живёт в фоне. */
+export interface SubtitleStore {
+	subtitlesDraft(videoKey: string): Promise<SubtitlesDraft | null>;
+}
+
+type LinkAt = (ms: number) => string | undefined;
+
+const KIND_ORDER: Record<TrackKind, number> = { human: 0, cc: 1, asr: 2 };
+const isEnglish = (track: TrackRecord) => /^en(-|$)/i.test(track.lang);
+const endOf = (track: TrackRecord) =>
+	track.cues.reduce((max, cue) => Math.max(max, cue.endMs), 0);
+
+/** Дорожка для экспорта: английская, покрывающая видео, люди раньше CC и автосубтитров. */
+export function pickSubtitleTrack(
+	tracks: readonly TrackRecord[],
+	durationMs: number,
+): TrackRecord | null {
+	const covers = (track: TrackRecord) =>
+		coversVideo(endOf(track), durationMs) ? 0 : 1;
+	return (
+		tracks
+			.filter((track) => isEnglish(track) && track.cues.length > 0)
+			.sort(
+				(a, b) =>
+					covers(a) - covers(b) ||
+					KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
+					b.fetchedAt - a.fetchedAt,
+			)[0] ?? null
+	);
+}
+
+/** Запись перевода, по которой режутся автосубтитры: облачная, новее, полнее. */
+export function baseRecord(
+	records: readonly TranslationRecord[],
+): TranslationRecord | null {
+	return (
+		[...records].sort(
+			(a, b) =>
+				Number(a.provider === "chrome") - Number(b.provider === "chrome") ||
+				b.promptVersion - a.promptVersion ||
+				Object.keys(b.byCue).length - Object.keys(a.byCue).length ||
+				(a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+		)[0] ?? null
+	);
+}
+
+/** Реплики дорожки так, как их видит зритель, с лучшим переводом каждой. */
+export function subtitleLines(
+	track: TrackRecord,
+	records: readonly TranslationRecord[],
+): SubtitleLine[] {
+	let cues = cleanCues(track.cues);
+	const base = baseRecord(records);
+	if (track.words && base)
+		cues = cleanCues(visibleCues({ cues, words: track.words }, base));
+	return cues.map((cue) => ({
+		startMs: cue.startMs,
+		endMs: cue.endMs,
+		lines: cue.text.split("\n").map((text, i) => ({
+			speaker: cue.speakers?.[i] ?? null,
+			text,
+		})),
+		ru: peekTranslation(records, cue.id),
+	}));
+}
+
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+
+/** Время SRT: `01:02:03,004`. */
+export function srtTime(ms: number): string {
+	const total = Math.max(0, Math.round(ms));
+	const h = Math.floor(total / 3_600_000);
+	const m = Math.floor((total % 3_600_000) / 60_000);
+	const s = Math.floor((total % 60_000) / 1000);
+	return `${pad(h)}:${pad(m)}:${pad(s)},${pad(total % 1000, 3)}`;
+}
+
+const nonEmpty = (lines: readonly string[]) =>
+	lines.map((line) => line.trim()).filter(Boolean);
+
+// Диалог — несколько строк: каждой своё тире.
+const dialogue = (lines: string[]) =>
+	lines.length > 1 ? lines.map((line) => `- ${line}`) : lines;
+
+/** SRT с BOM. Двуязычный: под английскими строками идут русские. */
+export function toSrt(
+	lines: readonly SubtitleLine[],
+	bilingual: boolean,
+): string {
+	const blocks: string[] = [];
+	for (const line of lines) {
+		const en = nonEmpty(line.lines.map((l) => l.text));
+		if (!en.length) continue;
+		const text = [
+			...dialogue(en),
+			...(bilingual ? dialogue(nonEmpty(line.ru.split("\n"))) : []),
+		];
+		const end = Math.max(line.endMs, line.startMs + 1);
+		blocks.push(
+			[
+				String(blocks.length + 1),
+				`${srtTime(line.startMs)} --> ${srtTime(end)}`,
+				...text,
+			].join("\n"),
+		);
+	}
+	return `﻿${blocks.map((block) => `${block}\n\n`).join("")}`;
+}
+
+/** Экранирование строчного Markdown и начала строки (заголовок, цитата, список). */
+export function mdEscape(text: string): string {
+	return text
+		.replace(/[\\`*_[\]<>]/g, "\\$&")
+		.replace(/^([#>+=|-])/, "\\$1")
+		.replace(/^(\d+)([.)])/, "$1\\$2");
+}
+
+/** Транскрипт: тайм-код (ссылка, если есть), говорящий, текст и перевод. */
+export function toMarkdown(
+	video: VideoMeta,
+	lines: readonly SubtitleLine[],
+	linkAt?: LinkAt,
+): string {
+	const blocks = [`# ${mdEscape(videoTitle(video))}`];
+	for (const line of lines) {
+		const text = line.lines.flatMap(({ speaker, text }) =>
+			text.trim()
+				? [
+						`${speaker ? `**${mdEscape(speaker)}:** ` : ""}${mdEscape(text.trim())}`,
+					]
+				: [],
+		);
+		if (!text.length) continue;
+		const at = timeCode(line.startMs);
+		const url = linkAt?.(line.startMs);
+		const stamp = url ? `**[${at}](${url})**` : `**${at}**`;
+		const ru = nonEmpty(line.ru.split("\n")).map((r) => `*${mdEscape(r)}*`);
+		blocks.push([stamp, ...text, ...ru].join("  \n"));
+	}
+	return `${blocks.join("\n\n")}\n`;
+}
+
+/** Текст реплики одной строкой на строку диалога: им же ищутся слова. */
+const cueText = (line: SubtitleLine) =>
+	nonEmpty(line.lines.map((l) => l.text)).join("\n");
+
+/** Слова, которые надо найти в лемматизаторе: все токены реплик. */
+export const subtitleTokens = (lines: readonly SubtitleLine[]): string[] => [
+	...new Set(
+		lines.flatMap((line) => tokenize(cueText(line)).map((t) => t.text)),
+	),
+];
+
+/** Слово или выражение, которое ищем в серии. */
+export interface TermToFind {
+	term: string;
+	meaning: string;
+	lemmas: readonly string[];
+}
+
+/** Слияние по написанию: время — самое раннее, значение — первое непустое. Порядок — по времени. */
+function merged(terms: readonly MarkedTerm[]): MarkedTerm[] {
+	const byKey = new Map<string, MarkedTerm>();
+	for (const term of terms) {
+		const key = dictKey(term.term);
+		const old = byKey.get(key);
+		byKey.set(
+			key,
+			old
+				? {
+						term: old.term,
+						meaning: old.meaning || term.meaning,
+						startMs: Math.min(old.startMs, term.startMs),
+					}
+				: term,
+		);
+	}
+	return [...byKey.values()].sort(
+		(a, b) =>
+			a.startMs - b.startMs || (a.term < b.term ? -1 : a.term > b.term ? 1 : 0),
+	);
+}
+
+/** Что горит зелёным в серии: каждый термин, который нашёлся в репликах, — с первым появлением. */
+export function markedTerms(
+	lines: readonly SubtitleLine[],
+	found: Record<string, DictEntry[]>,
+	terms: readonly TermToFind[],
+): MarkedTerm[] {
+	const cues = lines.map((line) => tokenSets(tokenize(cueText(line)), found));
+	const out: MarkedTerm[] = [];
+	for (const term of terms) {
+		const at = firstMatch(cues, term.lemmas);
+		const line = lines[at];
+		if (line)
+			out.push({
+				term: term.term,
+				meaning: term.meaning,
+				startMs: line.startMs,
+			});
+	}
+	return merged(out);
+}
+
+/** Отмеченные «+» в этой серии. */
+export const freshTerms = (
+	words: readonly Pick<WordRow, "term" | "meaning" | "startMs">[],
+): MarkedTerm[] =>
+	merged(
+		words.map(({ term, meaning, startMs }) => ({ term, meaning, startMs })),
+	);
+
+/** Простой текст: строка на строку диалога; двуязычный — блоки через пустую строку. */
+export function toText(
+	lines: readonly SubtitleLine[],
+	lang: "en" | "ru" | "en-ru",
+): string {
+	const blocks = lines.flatMap((line) => {
+		const en = nonEmpty(line.lines.map((l) => l.text));
+		const ru = nonEmpty(line.ru.split("\n"));
+		const block =
+			lang === "en" ? en : lang === "ru" ? ru : en.length ? [...en, ...ru] : [];
+		return block.length ? [block.join("\n")] : [];
+	});
+	if (!blocks.length) return "";
+	return `${blocks.join(lang === "en-ru" ? "\n\n" : "\n")}\n`;
+}
+
+/** Список слов: «слово — значение», без значения — само слово. */
+export const toTermList = (terms: readonly MarkedTerm[]): string =>
+	terms.length
+		? `${terms.map((t) => (t.meaning.trim() ? `${t.term} — ${t.meaning.trim()}` : t.term)).join("\n")}\n`
+		: "";
+
+/** Виды файлов экспорта. */
+export type SubtitleKind =
+	| "srt-en"
+	| "srt-en-ru"
+	| "md"
+	| "txt-en"
+	| "txt-ru"
+	| "txt-en-ru"
+	| "words-all"
+	| "words-new";
+
+/** «Экспорт субтитров» одной кнопкой: два SRT и Markdown. */
+export const DEFAULT_KINDS: readonly SubtitleKind[] = [
+	"srt-en",
+	"srt-en-ru",
+	"md",
+];
+
+/** Подпись вида для панели. */
+export const KIND_LABELS: Record<SubtitleKind, string> = {
+	"srt-en": "SRT оригинал",
+	"srt-en-ru": "SRT оригинал + перевод",
+	md: "Markdown",
+	"txt-en": "Текст оригинала",
+	"txt-ru": "Текст перевода",
+	"txt-en-ru": "Текст оригинала + перевода",
+	"words-all": "Все зелёные слова серии",
+	"words-new": "Новые слова серии",
+};
+
+const SUFFIX: Record<SubtitleKind, string> = {
+	"srt-en": "en.srt",
+	"srt-en-ru": "en-ru.srt",
+	md: "md",
+	"txt-en": "en.txt",
+	"txt-ru": "ru.txt",
+	"txt-en-ru": "en-ru.txt",
+	"words-all": "words.txt",
+	"words-new": "new-words.txt",
+};
+
+/** Текст файла вида; пусто — файлу нечего содержать. */
+function contentOf(
+	draft: SubtitlesDraft,
+	kind: SubtitleKind,
+	linkAt?: LinkAt,
+): string {
+	const { lines } = draft;
+	if (kind === "srt-en") return lines.length ? toSrt(lines, false) : "";
+	if (kind === "srt-en-ru") return lines.length ? toSrt(lines, true) : "";
+	if (kind === "md")
+		return lines.length ? toMarkdown(draft.video, lines, linkAt) : "";
+	if (kind === "txt-en") return toText(lines, "en");
+	if (kind === "txt-ru") return toText(lines, "ru");
+	if (kind === "txt-en-ru") return toText(lines, "en-ru");
+	if (kind === "words-all") return toTermList(draft.marked);
+	return toTermList(draft.fresh);
+}
+
+const EMPTY: Record<SubtitleKind, string> = {
+	"srt-en": "субтитров этой серии нет",
+	"srt-en-ru": "субтитров этой серии нет",
+	md: "субтитров этой серии нет",
+	"txt-en": "субтитров этой серии нет",
+	"txt-ru": "перевода этой серии нет",
+	"txt-en-ru": "субтитров этой серии нет",
+	"words-all": "зелёных слов в серии нет",
+	"words-new": "новых слов в серии нет",
+};
+
+/** Файлы выбранных видов. Пустой вид — исключение с причиной, ни одного файла. */
+export function subtitleFiles(
+	draft: SubtitlesDraft,
+	kinds: readonly SubtitleKind[] = DEFAULT_KINDS,
+	linkAt?: LinkAt,
+): WordsFile[] {
+	const base = fileBase(draft.video);
+	return kinds.map((kind) => {
+		const text = contentOf(draft, kind, linkAt);
+		if (!text) throw new Error(EMPTY[kind]);
+		return {
+			name: `${base}.${SUFFIX[kind]}`,
+			bytes: new TextEncoder().encode(text),
+		};
+	});
+}
+
+/** Экспорт серии: файлы сохраняются по очереди, сбой любого прерывает остальные. */
+export async function exportSubtitles(
+	deps: {
+		store: SubtitleStore;
+		save(file: WordsFile): Promise<void>;
+		linkAt?(video: VideoMeta, ms: number): string | undefined;
+	},
+	videoKey: string,
+	kinds: readonly SubtitleKind[] = DEFAULT_KINDS,
+): Promise<{ files: WordsFile[]; lines: number; translated: number }> {
+	const draft = await deps.store.subtitlesDraft(videoKey);
+	if (!draft) throw new Error("Видео не найдено");
+	const files = subtitleFiles(draft, kinds, (ms) =>
+		deps.linkAt?.(draft.video, ms),
+	);
+	for (const file of files) await deps.save(file);
+	return {
+		files,
+		lines: draft.lines.length,
+		translated: draft.lines.filter((line) => line.ru.trim() !== "").length,
+	};
+}

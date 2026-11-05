@@ -10,6 +10,15 @@ import {
 import { type KnownTerms, knownRows } from "../core/known";
 import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
 import type { ExplanationRow, LookupRow } from "../core/scene";
+import {
+	freshTerms,
+	markedTerms,
+	pickSubtitleTrack,
+	type SubtitlesDraft,
+	subtitleLines,
+	subtitleTokens,
+	type TermToFind,
+} from "../core/subtitles";
 import type {
 	BatchMark,
 	CueTranslation,
@@ -411,3 +420,47 @@ export async function importKnown(
 /** Леммы известных слов для подсветки на вкладках. */
 export const knownLemmas = (db: WordsDb) =>
 	db.known.toCollection().primaryKeys() as Promise<string[]>;
+
+/**
+ * Субтитры серии для файлов (F11). Видео нет — `null`; дорожки нет — пустой список реплик.
+ * Зелёные слова — как в оверлее: коллекция всех серий и известные из Words, по леммам словаря.
+ */
+export async function collectSubtitles(
+	db: WordsDb,
+	videoKey: string,
+): Promise<SubtitlesDraft | null> {
+	const video = await getVideo(db, videoKey);
+	if (!video) return null;
+	const own = await wordsOf(db, videoKey);
+	const track = pickSubtitleTrack(
+		await tracksOf(db, videoKey),
+		video.durationMs,
+	);
+	const lines = track
+		? subtitleLines(track, await translationsOf(db, track.key))
+		: [];
+	const tokens = subtitleTokens(lines);
+	const articles = await Promise.all(tokens.map((t) => lookupWord(db, t)));
+	const found = Object.fromEntries(
+		tokens.map((t, i) => [t, articles[i] ?? []]),
+	);
+	// Известные: строка на лемму, у термина их может быть несколько.
+	const known = new Map<string, string[]>();
+	for (const row of await db.known.toArray())
+		known.set(row.term, [...(known.get(row.term) ?? []), row.lemma]);
+	const terms: TermToFind[] = [
+		...(await db.words.toArray()).map(({ term, meaning, lemmas }) => ({
+			term,
+			meaning,
+			lemmas,
+		})),
+		...[...known].map(([term, lemmas]) => ({ term, meaning: "", lemmas })),
+	];
+	return {
+		video,
+		trackId: track?.trackId ?? "",
+		lines,
+		marked: markedTerms(lines, found, terms),
+		fresh: freshTerms(own),
+	};
+}

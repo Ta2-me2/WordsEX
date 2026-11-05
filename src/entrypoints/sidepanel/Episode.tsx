@@ -13,6 +13,7 @@ import { createDbClient } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
 import { Export } from "./Export";
+import { ExportSubtitles } from "./ExportSubtitles";
 import { Peeks } from "./Peeks";
 import { Words } from "./Words";
 
@@ -137,6 +138,7 @@ export function Episode() {
 						tabId={live ? tabId : null}
 					/>
 					<Export key={`export-${videoKey}`} videoKey={videoKey} />
+					<ExportSubtitles key={`subtitles-${videoKey}`} videoKey={videoKey} />
 				</>
 			) : (
 				<Hint />

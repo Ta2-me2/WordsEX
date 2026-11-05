@@ -23,6 +23,7 @@ import {
 	powerMode,
 	readAudio,
 	readDb,
+	readDownloads,
 	readKnown,
 	readPacks,
 	readPeeks,
@@ -3145,6 +3146,82 @@ test("экспорт: файл серии, статус; повторно — н
 		const second = (await readPacks(panel))[1]?.manifest.entries ?? [];
 		expect(second).toHaveLength(1);
 		expect(second[0]?.example).toContain("gave up");
+	});
+});
+
+test("экспорт субтитров: три файла, тайминги и перевод", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openSavedWithClaude(context, id);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel);
+		await panel.getByTestId("subtitles-button").click();
+		const note = panel.getByTestId("subtitles-note");
+		await expect(note).toBeVisible();
+		await expect(note).toContainText("Перевод есть у 5 из 5");
+
+		await expect.poll(async () => (await readDownloads(panel)).length).toBe(3);
+		const files = await readDownloads(panel);
+		const named = (suffix: string) =>
+			files.find((f) => f.name.endsWith(suffix))?.text ?? "";
+		expect(files.map((f) => f.name.replace(/^.*?\.(en|md)/, "$1"))).toEqual([
+			"en.srt",
+			"en-ru.srt",
+			"md",
+		]);
+		expect(named(".en.srt")).toContain(
+			"1\n00:00:01,000 --> 00:00:03,000\nTyler ran away.",
+		);
+		expect(named(".en-ru.srt")).toContain(
+			"Tyler ran away.\nclaude: Tyler ran away.",
+		);
+		const md = named(".md");
+		expect(md).toContain("&t=1s");
+		expect(md).toContain("*claude: Tyler ran away.*");
+	});
+});
+
+test("экспорт субтитров по отдельности: текст оригинала и перевода, зелёные и новые слова", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSavedWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		await expect.poll(() => meaningOf(context)).toBe("в сцене: ran");
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel);
+		await panel.getByTestId("subtitles-more").locator("summary").click();
+		const note = panel.getByTestId("subtitles-note");
+		for (const [n, kind] of [
+			[1, "txt-en-ru"],
+			[2, "words-new"],
+			[3, "words-all"],
+		] as const) {
+			await panel.getByTestId(`subtitles-${kind}`).click();
+			await expect
+				.poll(async () => (await readDownloads(panel)).length)
+				.toBe(n);
+			await expect(note).toBeVisible();
+		}
+		const [text, fresh, all] = await readDownloads(panel);
+		expect(text?.name).toMatch(/\.en-ru\.txt$/);
+		expect(text?.text).toContain(
+			"Tyler ran away.\nclaude: Tyler ran away.\n\n",
+		);
+		expect(fresh?.name).toMatch(/\.new-words\.txt$/);
+		expect(fresh?.text).toMatch(/^\S+ — в сцене: ran\n$/);
+		expect(all?.name).toMatch(/\.words\.txt$/);
+		expect(all?.text).toContain("— в сцене: ran");
+	});
+});
+
+test("экспорт субтитров: сбой скачивания — сообщение в панели", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openSavedWithClaude(context, id);
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		await spyDownloads(panel, "диск полон");
+		await panel.getByTestId("subtitles-button").click();
+		await expect(panel.getByTestId("subtitles-error")).toContainText(
+			"диск полон",
+		);
 	});
 });
 

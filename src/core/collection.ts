@@ -103,6 +103,36 @@ function matchAt(
 	return hit;
 }
 
+/** Ключи каждого токена: он сам и его леммы по словарю. */
+export function tokenSets(
+	tokens: readonly Token[],
+	found: Record<string, DictEntry[]>,
+): Set<string>[] {
+	return tokens.map(
+		(token) =>
+			new Set([
+				dictKey(token.text),
+				...termLemmas(token.text, found[token.text] ?? []),
+			]),
+	);
+}
+
+/** Первая реплика (по `tokenSets` каждой), где горит хоть одна из лемм; нет — -1. */
+export function firstMatch(
+	cues: readonly (readonly Set<string>[])[],
+	lemmas: readonly string[],
+): number {
+	for (let c = 0; c < cues.length; c++) {
+		const sets = cues[c] ?? [];
+		for (const lemma of lemmas) {
+			const parts = lemma.split(" ");
+			for (let i = 0; i < sets.length; i++)
+				if (matchAt(sets, i, parts)) return c;
+		}
+	}
+	return -1;
+}
+
 /**
  * Номера токенов реплики, которые надо выделить (F2). Выражение — от первого слова до последнего,
  * вместе с разрывающими: «pull it off». У токена считается и он сам: выражение без статьи лежит
@@ -113,13 +143,7 @@ export function savedTokens(
 	found: Record<string, DictEntry[]>,
 	saved: readonly Pick<SavedWord, "lemmas">[],
 ): Set<number> {
-	const sets = tokens.map(
-		(token) =>
-			new Set([
-				dictKey(token.text),
-				...termLemmas(token.text, found[token.text] ?? []),
-			]),
-	);
+	const sets = tokenSets(tokens, found);
 	const out = new Set<number>();
 	for (const word of saved)
 		for (const lemma of word.lemmas) {

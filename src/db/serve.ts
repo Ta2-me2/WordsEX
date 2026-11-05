@@ -5,6 +5,7 @@ import { lookupWord } from "./dictionary";
 import {
 	addWord,
 	collectExport,
+	collectSubtitles,
 	deleteWord,
 	getAudio,
 	getExplanation,
@@ -121,6 +122,11 @@ async function handle(
 	if (req.op === "setPeekSelected") {
 		await setPeekSelected(db, req.key, req.selected);
 		return peeksChanged();
+	}
+	// Зелёные слова ищутся по словарю: ждём его, как и `lookupWords`.
+	if (req.op === "subtitlesDraft") {
+		await dictionary;
+		return collectSubtitles(db, req.videoKey);
 	}
 	if (req.op === "exportDraft") {
 		const draft = await collectExport(db, req.videoKey, req.all);

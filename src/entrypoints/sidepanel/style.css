@@ -212,3 +212,10 @@ button[type="submit"],
 	max-height: 20em;
 	overflow: auto;
 }
+.export details {
+	margin-top: 8px;
+}
+.export details button {
+	display: block;
+	margin-top: 6px;
+}

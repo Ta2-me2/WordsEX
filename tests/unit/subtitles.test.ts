@@ -1,0 +1,520 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AsrWord } from "../../src/core/asr";
+import type { Cue } from "../../src/core/cues";
+import type { DictEntry } from "../../src/core/dictionary";
+import {
+	exportSubtitles,
+	freshTerms,
+	markedTerms,
+	mdEscape,
+	pickSubtitleTrack,
+	type SubtitleLine,
+	type SubtitlesDraft,
+	srtTime,
+	subtitleFiles,
+	subtitleLines,
+	toMarkdown,
+	toSrt,
+	toTermList,
+	toText,
+} from "../../src/core/subtitles";
+import type { TranslationRecord } from "../../src/core/translation";
+import type { TrackKind, TrackRecord, VideoMeta } from "../../src/core/video";
+
+const line = (over: Partial<SubtitleLine> = {}): SubtitleLine => ({
+	startMs: 1000,
+	endMs: 3000,
+	lines: [{ speaker: null, text: "Hello" }],
+	ru: "",
+	...over,
+});
+
+const youtube: VideoMeta = {
+	platform: "youtube",
+	videoId: "abc",
+	title: "Title",
+	channel: "Chan",
+	durationMs: 10_000,
+};
+const netflix: VideoMeta = {
+	platform: "netflix",
+	videoId: "1",
+	title: "Pilot",
+	show: "Show",
+	season: 1,
+	episode: 2,
+	durationMs: 10_000,
+};
+
+const track = (
+	over: Partial<TrackRecord> & { kind?: TrackKind } = {},
+): TrackRecord => ({
+	key: "v:en.human",
+	videoKey: "v",
+	trackId: "en.human",
+	lang: "en",
+	kind: "human",
+	cues: [{ id: "0", startMs: 0, endMs: 9000, text: "Hi" }],
+	fetchedAt: 1,
+	...over,
+});
+
+const record = (
+	over: Partial<TranslationRecord> & {
+		byCue?: TranslationRecord["byCue"];
+	} = {},
+): TranslationRecord => ({
+	key: "k",
+	trackKey: "v:en.human",
+	provider: "anthropic",
+	model: "m",
+	promptVersion: 1,
+	batches: [],
+	byCue: {},
+	...over,
+});
+
+describe("srtTime", () => {
+	it("часы, минуты, секунды, миллисекунды", () => {
+		expect(srtTime(0)).toBe("00:00:00,000");
+		expect(srtTime(3_723_004)).toBe("01:02:03,004");
+		expect(srtTime(1500.6)).toBe("00:00:01,501");
+		expect(srtTime(-5)).toBe("00:00:00,000");
+	});
+});
+
+describe("toSrt", () => {
+	it("одноязычный: BOM, нумерация, тайминги, пустая строка между блоками", () => {
+		const out = toSrt(
+			[
+				line(),
+				line({
+					startMs: 4000,
+					endMs: 6000,
+					lines: [{ speaker: null, text: "Bye" }],
+				}),
+			],
+			false,
+		);
+		expect(out).toBe(
+			"﻿1\n00:00:01,000 --> 00:00:03,000\nHello\n\n2\n00:00:04,000 --> 00:00:06,000\nBye\n\n",
+		);
+	});
+
+	it("диалог — тире у каждой строки, пустых строк внутри нет", () => {
+		const out = toSrt(
+			[
+				line({
+					lines: [
+						{ speaker: null, text: "Hi" },
+						{ speaker: null, text: "  " },
+						{ speaker: null, text: " Yo " },
+					],
+				}),
+			],
+			false,
+		);
+		expect(out).toBe("﻿1\n00:00:01,000 --> 00:00:03,000\n- Hi\n- Yo\n\n");
+	});
+
+	it("реплика без текста пропущена, нумерация без дыр", () => {
+		const out = toSrt(
+			[line({ lines: [{ speaker: null, text: " " }] }), line()],
+			false,
+		);
+		expect(out.startsWith("﻿1\n")).toBe(true);
+		expect(out).not.toContain("\n2\n");
+	});
+
+	it("конец не раньше начала", () => {
+		expect(toSrt([line({ startMs: 1000, endMs: 500 })], false)).toContain(
+			"00:00:01,000 --> 00:00:01,001",
+		);
+	});
+
+	it("двуязычный: английский, затем русский; диалог ru — с тире; без ru — только английский", () => {
+		const out = toSrt(
+			[
+				line({ ru: "Привет" }),
+				line({ startMs: 4000, endMs: 6000, ru: "Раз\nДва" }),
+				line({
+					startMs: 7000,
+					endMs: 8000,
+					lines: [{ speaker: null, text: "Bye" }],
+				}),
+			],
+			true,
+		);
+		expect(out).toBe(
+			"﻿1\n00:00:01,000 --> 00:00:03,000\nHello\nПривет\n\n" +
+				"2\n00:00:04,000 --> 00:00:06,000\nHello\n- Раз\n- Два\n\n" +
+				"3\n00:00:07,000 --> 00:00:08,000\nBye\n\n",
+		);
+	});
+});
+
+describe("mdEscape", () => {
+	it("спецсимволы строки и начала строки", () => {
+		expect(mdEscape("*a* _b_ [c](d) <e>")).toBe(
+			"\\*a\\* \\_b\\_ \\[c\\](d) \\<e\\>",
+		);
+		expect(mdEscape("# x")).toBe("\\# x");
+		expect(mdEscape("> x")).toBe("\\> x");
+		expect(mdEscape("- x")).toBe("\\- x");
+		expect(mdEscape("1. x")).toBe("1\\. x");
+	});
+
+	it("обычный текст не тронут", () => {
+		expect(mdEscape("Tyler ran away.")).toBe("Tyler ran away.");
+	});
+});
+
+describe("toMarkdown", () => {
+	it("YouTube: ссылка на момент, говорящий жирным, перевод курсивом", () => {
+		const out = toMarkdown(
+			youtube,
+			[
+				line({
+					lines: [{ speaker: "Joey", text: "Tyler ran away." }],
+					ru: "Тайлер сбежал.",
+				}),
+				line({
+					startMs: 4000,
+					endMs: 6000,
+					lines: [{ speaker: null, text: "They run every day." }],
+				}),
+			],
+			(ms) => `https://y/?t=${ms / 1000}s`,
+		);
+		expect(out).toBe(
+			"# Chan › Title\n\n" +
+				"**[0:01](https://y/?t=1s)**  \n**Joey:** Tyler ran away.  \n*Тайлер сбежал.*\n\n" +
+				"**[0:04](https://y/?t=4s)**  \nThey run every day.\n",
+		);
+	});
+
+	it("Netflix: тайм-код без ссылки, час", () => {
+		const out = toMarkdown(netflix, [line({ startMs: 3_723_000 })]);
+		expect(out).toBe("# Show · S01E02 · Pilot\n\n**1:02:03**  \nHello\n");
+	});
+});
+
+describe("pickSubtitleTrack", () => {
+	it("люди раньше CC и автосубтитров", () => {
+		const picked = pickSubtitleTrack(
+			[
+				track({ key: "a", kind: "asr", trackId: "en.asr" }),
+				track({ key: "c", kind: "cc", trackId: "en.cc" }),
+				track({ key: "h" }),
+			],
+			10_000,
+		);
+		expect(picked?.key).toBe("h");
+	});
+
+	it("не английские и пустые отброшены; ничего — null", () => {
+		expect(
+			pickSubtitleTrack(
+				[track({ lang: "ru" }), track({ key: "e", cues: [] })],
+				10_000,
+			),
+		).toBeNull();
+	});
+
+	it("покрывающая видео раньше трейлерной", () => {
+		const trailer = track({
+			key: "t",
+			cues: [{ id: "0", startMs: 0, endMs: 1000, text: "Hi" }],
+		});
+		const full = track({ key: "f", kind: "cc", trackId: "en.cc" });
+		expect(pickSubtitleTrack([trailer, full], 10_000)?.key).toBe("f");
+	});
+
+	it("при равенстве — новее", () => {
+		const picked = pickSubtitleTrack(
+			[
+				track({ key: "old", fetchedAt: 1 }),
+				track({ key: "new", fetchedAt: 2 }),
+			],
+			10_000,
+		);
+		expect(picked?.key).toBe("new");
+	});
+});
+
+describe("subtitleLines", () => {
+	it("люди: SDH убраны, говорящие по строкам, перевод облачный, а не Chrome", () => {
+		const cues: Cue[] = [
+			{ id: "0", startMs: 0, endMs: 1000, text: "JOEY: Hi there" },
+			{ id: "1", startMs: 1000, endMs: 2000, text: "(laughs)" },
+			{ id: "2", startMs: 2000, endMs: 3000, text: "- A\n- B" },
+		];
+		const out = subtitleLines(track({ cues }), [
+			record({
+				key: "chrome",
+				provider: "chrome",
+				byCue: { "0": { ru: "из Chrome", idioms: [] } },
+			}),
+			record({ byCue: { "0": { ru: "Привет", idioms: [] } } }),
+		]);
+		expect(out).toHaveLength(2);
+		expect(out[0]).toMatchObject({
+			lines: [{ speaker: "JOEY", text: "Hi there" }],
+			ru: "Привет",
+		});
+		expect(out[1]?.lines.map((l) => l.text)).toEqual(["A", "B"]);
+		expect(out[1]?.ru).toBe("");
+	});
+
+	it("автосубтитры: фразы LLM с текстом и временем из слов", () => {
+		const words: AsrWord[] = [
+			{ text: "Hello", startMs: 100, endMs: 400 },
+			{ text: "there", startMs: 400, endMs: 800 },
+		];
+		const t = track({
+			kind: "asr",
+			trackId: "en.asr",
+			words,
+			cues: [{ id: "0-1", startMs: 100, endMs: 800, text: "Hello there" }],
+		});
+		const out = subtitleLines(t, [
+			record({
+				byCue: { "0-1": { ru: "Привет", idioms: [], en: "Hello, there." } },
+			}),
+		]);
+		expect(out).toEqual([
+			{
+				startMs: 100,
+				endMs: 800,
+				lines: [{ speaker: null, text: "Hello, there." }],
+				ru: "Привет",
+			},
+		]);
+	});
+
+	it("без записей — эвристика с пустым ru", () => {
+		const out = subtitleLines(track(), []);
+		expect(out).toHaveLength(1);
+		expect(out[0]?.ru).toBe("");
+	});
+});
+
+describe("subtitleFiles", () => {
+	it("три файла с именем от fileBase", () => {
+		const draft: SubtitlesDraft = {
+			video: netflix,
+			trackId: "en.human",
+			lines: [line({ ru: "Привет" })],
+			marked: [],
+			fresh: [],
+		};
+		const files = subtitleFiles(draft);
+		expect(files.map((f) => f.name)).toEqual([
+			"Show S01E02.en.srt",
+			"Show S01E02.en-ru.srt",
+			"Show S01E02.md",
+		]);
+		const text = (i: number) =>
+			new TextDecoder("utf-8", { ignoreBOM: true }).decode(files[i]?.bytes);
+		expect(text(0)).toBe(toSrt(draft.lines, false));
+		expect(text(1)).toBe(toSrt(draft.lines, true));
+		expect(text(2)).toBe(toMarkdown(netflix, draft.lines));
+	});
+});
+
+describe("exportSubtitles", () => {
+	const draft: SubtitlesDraft = {
+		video: youtube,
+		trackId: "en.human",
+		lines: [line({ ru: "Привет" }), line()],
+		marked: [],
+		fresh: [],
+	};
+
+	it("сохраняет три файла по порядку, считает переведённые, отдаёт видео в linkAt", async () => {
+		const saved: string[] = [];
+		const linkAt = vi.fn(() => "u");
+		const out = await exportSubtitles(
+			{
+				store: { subtitlesDraft: async () => draft },
+				save: async (file) => void saved.push(file.name),
+				linkAt,
+			},
+			"v",
+		);
+		expect(saved).toEqual([
+			"Chan Title.en.srt",
+			"Chan Title.en-ru.srt",
+			"Chan Title.md",
+		]);
+		expect(out).toMatchObject({ lines: 2, translated: 1 });
+		expect(linkAt).toHaveBeenCalledWith(youtube, 1000);
+	});
+
+	it("нет видео или реплик — ошибка, ничего не сохранено", async () => {
+		const save = vi.fn(async () => undefined);
+		await expect(
+			exportSubtitles(
+				{ store: { subtitlesDraft: async () => null }, save },
+				"v",
+			),
+		).rejects.toThrow("Видео не найдено");
+		await expect(
+			exportSubtitles(
+				{
+					store: {
+						subtitlesDraft: async () => ({ ...draft, lines: [] }),
+					},
+					save,
+				},
+				"v",
+			),
+		).rejects.toThrow("субтитров этой серии нет");
+		expect(save).not.toHaveBeenCalled();
+	});
+
+	it("сбой сохранения прерывает остальные файлы", async () => {
+		const save = vi.fn(async () => {
+			throw new Error("диск полон");
+		});
+		await expect(
+			exportSubtitles(
+				{ store: { subtitlesDraft: async () => draft }, save },
+				"v",
+			),
+		).rejects.toThrow("диск полон");
+		expect(save).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("toText", () => {
+	const lines = [
+		line({
+			lines: [
+				{ speaker: "A", text: "Hi" },
+				{ speaker: "B", text: "Yo" },
+			],
+			ru: "Привет\nЙоу",
+		}),
+		line({ lines: [{ speaker: null, text: "Bye" }], ru: "" }),
+	];
+
+	it("оригинал: строка на строку диалога, без говорящих", () => {
+		expect(toText(lines, "en")).toBe("Hi\nYo\nBye\n");
+	});
+
+	it("перевод: реплики без перевода пропущены", () => {
+		expect(toText(lines, "ru")).toBe("Привет\nЙоу\n");
+	});
+
+	it("оригинал + перевод: блоки через пустую строку", () => {
+		expect(toText(lines, "en-ru")).toBe("Hi\nYo\nПривет\nЙоу\n\nBye\n");
+	});
+
+	it("нечего — пустая строка", () => {
+		expect(toText([], "en")).toBe("");
+		expect(toText([line()], "ru")).toBe("");
+	});
+});
+
+describe("списки слов", () => {
+	it("toTermList: слово — значение, без значения — само слово", () => {
+		expect(
+			toTermList([
+				{ term: "run", meaning: "бежать", startMs: 0 },
+				{ term: "Hi", meaning: " ", startMs: 0 },
+			]),
+		).toBe("run — бежать\nHi\n");
+		expect(toTermList([])).toBe("");
+	});
+
+	it("freshTerms: по времени, дубли по написанию слиты", () => {
+		expect(
+			freshTerms([
+				{ term: "gave up", meaning: "сдался", startMs: 7000 },
+				{ term: "ran", meaning: "", startMs: 1000 },
+				{ term: "Ran", meaning: "бежал", startMs: 3000 },
+			]),
+		).toEqual([
+			{ term: "ran", meaning: "бежал", startMs: 1000 },
+			{ term: "gave up", meaning: "сдался", startMs: 7000 },
+		]);
+	});
+
+	it("markedTerms: по леммам словаря и выражения с разрывом, с первым появлением", () => {
+		const lines = [
+			line({
+				startMs: 1000,
+				lines: [{ speaker: null, text: "Tyler ran away." }],
+			}),
+			line({
+				startMs: 4000,
+				lines: [{ speaker: null, text: "Run, they pulled it off." }],
+			}),
+		];
+		const entry = (lemma: string): DictEntry => ({
+			lemma,
+			pos: [],
+			senses: [],
+		});
+		const found = { ran: [entry("run")], pulled: [entry("pull")] };
+		expect(
+			markedTerms(lines, found, [
+				{ term: "pull off", meaning: "провернуть", lemmas: ["pull off"] },
+				{ term: "run", meaning: "бежать", lemmas: ["run"] },
+				{ term: "Run", meaning: "", lemmas: ["run"] },
+				{ term: "fly", meaning: "лететь", lemmas: ["fly"] },
+			]),
+		).toEqual([
+			{ term: "run", meaning: "бежать", startMs: 1000 },
+			{ term: "pull off", meaning: "провернуть", startMs: 4000 },
+		]);
+	});
+});
+
+describe("виды файлов", () => {
+	const draft: SubtitlesDraft = {
+		video: netflix,
+		trackId: "en.human",
+		lines: [line({ ru: "Привет" })],
+		marked: [{ term: "run", meaning: "бежать", startMs: 0 }],
+		fresh: [],
+	};
+
+	it("имя у каждого вида своё", () => {
+		const names = subtitleFiles(draft, [
+			"txt-en",
+			"txt-ru",
+			"txt-en-ru",
+			"words-all",
+		]).map((f) => f.name);
+		expect(names).toEqual([
+			"Show S01E02.en.txt",
+			"Show S01E02.ru.txt",
+			"Show S01E02.en-ru.txt",
+			"Show S01E02.words.txt",
+		]);
+	});
+
+	it("пустой вид — ошибка с причиной", () => {
+		expect(() => subtitleFiles(draft, ["words-new"])).toThrow(
+			"новых слов в серии нет",
+		);
+		expect(() =>
+			subtitleFiles({ ...draft, lines: [line()] }, ["txt-ru"]),
+		).toThrow("перевода этой серии нет");
+	});
+
+	it("новые слова — и без субтитров", () => {
+		const files = subtitleFiles(
+			{
+				...draft,
+				lines: [],
+				fresh: [{ term: "ran", meaning: "бежал", startMs: 0 }],
+			},
+			["words-new"],
+		);
+		expect(new TextDecoder().decode(files[0]?.bytes)).toBe("ran — бежал\n");
+		expect(files[0]?.name).toBe("Show S01E02.new-words.txt");
+	});
+});
