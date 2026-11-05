@@ -19,11 +19,23 @@ export type OutboxRow =
 			/** `push` начат: отмена не вынимает запись, а ставит `remove` за ней. */
 			sending?: boolean;
 	  }
-	| { seq?: number; kind: "remove"; wordId: string; item: RemoveItem };
+	| { seq?: number; kind: "remove"; wordId: string; item: RemoveItem }
+	| {
+			seq?: number;
+			kind: "pack";
+			videoKey: string;
+			/** Слова с клипом этого сбора; уйдут только те, что уже в Words (`sentDeck`). */
+			wordIds: string[];
+			/** Фразы-карточки, ещё не ушедшие, и получившие клип этим сбором. */
+			peekKeys: string[];
+	  };
+
+export type AddRow = Extract<OutboxRow, { kind: "add" }>;
+export type PackRow = Extract<OutboxRow, { kind: "pack" }>;
 
 /** «Родитель › Колода» или просто имя: как колода слов серии названа в пакете. */
-export function deckFullName(video: VideoMeta): string {
-	const { parent, name } = deckPath(video);
+export function deckFullName(video: VideoMeta, hear = false): string {
+	const { parent, name } = deckPath(video, hear);
 	return parent ? `${parent} › ${name}` : name;
 }
 

@@ -1,7 +1,9 @@
 import type { WordRow } from "./collection";
+import type { ExportDraft } from "./export";
 import {
 	deckFullName,
 	type OutboxRow,
+	type PackRow,
 	PERMANENT_CODES,
 	UNCERTAIN_CODES,
 } from "./outbox";
@@ -18,7 +20,12 @@ export interface OutboxStore {
 		sent: { term: string; deck: string },
 	): Promise<void>;
 	retry(row: OutboxRow, maybeDelivered: boolean): Promise<void>;
-	finish(row: OutboxRow, at: number): Promise<void>;
+	packDraft(row: PackRow): Promise<ExportDraft | null>;
+	finish(
+		row: OutboxRow,
+		at: number,
+		phrases?: { peekKeys: string[]; deck: string },
+	): Promise<void>;
 	drop(row: OutboxRow): Promise<void>;
 }
 
@@ -45,6 +52,7 @@ export function createOutboxDrain(deps: {
 			row = await store.next(now())
 		) {
 			let res: Awaited<ReturnType<WordsOutbound["remove"]>>;
+			let phrases: { peekKeys: string[]; deck: string } | undefined;
 			try {
 				if (row.kind === "add") {
 					const data = await store.wordPack(row.wordId);
@@ -63,6 +71,23 @@ export function createOutboxDrain(deps: {
 						deck: deckFullName(data.video),
 					});
 					res = await out.push(file.name, file.bytes);
+				} else if (row.kind === "pack") {
+					const draft = await store.packDraft(row);
+					if (!draft) {
+						await store.drop(row);
+						continue;
+					}
+					const file = sink.write({
+						video: draft.video,
+						words: draft.words,
+						phrases: draft.phrases,
+						clips: new Map(Object.entries(draft.clips)),
+					});
+					phrases = {
+						peekKeys: draft.peekKeys,
+						deck: deckFullName(draft.video, true),
+					};
+					res = await out.push(file.name, file.bytes);
 				} else res = await out.remove([row.item]);
 			} catch (error) {
 				// Не дошли до отправки (например, «Нечего экспортировать»): повтор не поможет.
@@ -72,7 +97,7 @@ export function createOutboxDrain(deps: {
 				continue;
 			}
 			if (res.ok) {
-				await store.finish(row, now());
+				await store.finish(row, now(), phrases);
 				sent++;
 				continue;
 			}

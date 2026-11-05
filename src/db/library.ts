@@ -288,12 +288,22 @@ export async function collectExport(
 		await peeksOf(db, videoKey),
 		all,
 	);
+	return draftOf(db, video, pick.words, pick.peeks);
+}
+
+/** Черновик пакета по готовому отбору: переводы фраз и клипы по `audioKey`. */
+export async function draftOf(
+	db: WordsDb,
+	video: VideoRow,
+	words: WordRow[],
+	peeks: PeekRow[],
+): Promise<ExportDraft> {
 	const records = new Map<string, TranslationRecord[]>();
-	for (const trackKey of new Set(pick.peeks.map((peek) => peek.trackKey)))
+	for (const trackKey of new Set(peeks.map((peek) => peek.trackKey)))
 		records.set(trackKey, await translationsOf(db, trackKey));
 	const audioKeys = [
 		...new Set(
-			[...pick.words, ...pick.peeks].flatMap((row) =>
+			[...words, ...peeks].flatMap((row) =>
 				row.audioKey ? [row.audioKey] : [],
 			),
 		),
@@ -308,11 +318,11 @@ export async function collectExport(
 			};
 	return {
 		video,
-		words: pick.words,
-		phrases: pick.peeks.map((peek) =>
+		words,
+		phrases: peeks.map((peek) =>
 			toPhrase(peek, records.get(peek.trackKey) ?? []),
 		),
-		peekKeys: pick.peeks.map((peek) => peek.key),
+		peekKeys: peeks.map((peek) => peek.key),
 		clips,
 	};
 }

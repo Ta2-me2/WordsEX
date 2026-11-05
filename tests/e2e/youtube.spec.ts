@@ -3740,3 +3740,126 @@ test("запись в Words: добавил и отменил, пока мост
 		{ install: false, snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
 	);
 });
+
+// Пакет сбора (М4b): «Собрать аудио» кладёт в Inbox второй пакет — клип слова и фраза-карточка.
+const packEntries = (dataDir: string, name: string) => {
+	const files = unzipSync(
+		new Uint8Array(readFileSync(join(dataDir, "Inbox", name))),
+	);
+	const manifest = JSON.parse(
+		new TextDecoder().decode(files["words.json"]),
+	) as {
+		decks: { id: string; name: string }[];
+		entries: {
+			term: string;
+			kind?: string;
+			exampleAudio?: { file: string };
+			audio?: { file: string };
+		}[];
+	};
+	return { manifest, files };
+};
+const e2sHearDeck = async (context: BrowserContext) =>
+	deckFullName((await readDb(context, "videos", "youtube:e2s")) as never, true);
+
+test("запись в Words: «Собрать аудио» — второй пакет с клипом слова и фразой, фраза «в Words»", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const { page } = await openSavedWithClaude(context, id);
+			await saveRanAndPeekNext(page);
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2s");
+			await collectButton(panel).click();
+			await page.bringToFront();
+			await expect
+				.poll(async () => (await readAudio(context)).length, {
+					timeout: 60_000,
+				})
+				.toBe(2);
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(2);
+			const names = inboxFiles(bridge.dataDir);
+			expect(names.every((name) => name.endsWith(".wordspack"))).toBe(true);
+			const { manifest, files } = packEntries(bridge.dataDir, names[1] ?? "");
+			const [word] = await readWords(context);
+			const wordEntry = manifest.entries.find((e) => e.kind !== "phrase");
+			const phraseEntry = manifest.entries.find((e) => e.kind === "phrase");
+			expect(wordEntry?.term).toBe(word?.sentTerm);
+			expect(wordEntry?.exampleAudio?.file).toMatch(/^Media\//);
+			expect(phraseEntry?.audio?.file).toMatch(/^Media\//);
+			const hearDeck = await e2sHearDeck(context);
+			expect(manifest.decks.map((d) => d.name)).toContain(
+				hearDeck.split(" › ").pop(),
+			);
+			const sizes = (await readAudio(context))
+				.map((clip) => clip.bytes.byteLength)
+				.sort();
+			expect(
+				[wordEntry?.exampleAudio?.file, phraseEntry?.audio?.file]
+					.map((file) => files[file ?? ""]?.length)
+					.sort(),
+			).toEqual(sizes);
+
+			const phrase = (await readPeeks(context)).find(
+				(p) => p.cueId !== word?.cueId,
+			);
+			await expect
+				.poll(async () =>
+					(await readPeeks(context)).find((p) => p.cueId !== word?.cueId),
+				)
+				.toMatchObject({ sentDeck: hearDeck });
+			expect(phrase).toBeTruthy();
+			await panel.bringToFront();
+			await expect(panel.getByTestId("peek-status")).toHaveText("в Words");
+		},
+		{
+			snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z"),
+			args: AUTOPLAY,
+		},
+	);
+});
+
+test("запись в Words: моста нет — пакет сбора ждёт за словом, мост появился — оба ушли по порядку", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const { page } = await openSavedWithClaude(context, id);
+			await saveRanAndPeekNext(page);
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2s");
+			await collectButton(panel).click();
+			await page.bringToFront();
+			await expect
+				.poll(async () => (await readAudio(context)).length, {
+					timeout: 60_000,
+				})
+				.toBe(2);
+			expect(inboxFiles(bridge.dataDir)).toEqual([]);
+
+			bridge.install();
+			await returnToTab(page);
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(2);
+			const [first, second] = inboxFiles(bridge.dataDir);
+			const a = packEntries(bridge.dataDir, first ?? "").manifest.entries;
+			const b = packEntries(bridge.dataDir, second ?? "").manifest.entries;
+			expect(a).toHaveLength(1);
+			expect(a[0]?.exampleAudio).toBeUndefined();
+			expect(b.some((e) => e.exampleAudio)).toBe(true);
+			expect(b.some((e) => e.kind === "phrase")).toBe(true);
+		},
+		{
+			install: false,
+			snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z"),
+			args: AUTOPLAY,
+		},
+	);
+});

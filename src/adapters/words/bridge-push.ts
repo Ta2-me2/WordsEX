@@ -6,9 +6,11 @@ import {
 	dropTask,
 	finishTask,
 	nextDue,
+	packDraft,
 	retryTask,
 } from "../../db/outbox";
 import type { WordsDb } from "../../db/schema";
+import { peeksChanged, wordsChanged } from "../../db/serve";
 import { createNativeOutbound, sendTransport } from "./native-bridge";
 import { createWordspackSink } from "./wordspack-writer";
 
@@ -27,7 +29,11 @@ export function serveOutbox(db: WordsDb): () => void {
 			},
 			begin: (row, sent) => beginTask(db, row, sent),
 			retry: (row, maybeDelivered) => retryTask(db, row, maybeDelivered),
-			finish: (row, at) => finishTask(db, row, at),
+			packDraft: (row) => packDraft(db, row),
+			finish: async (row, at, phrases) => {
+				await finishTask(db, row, at, phrases);
+				await Promise.all([wordsChanged(), peeksChanged()]);
+			},
 			drop: (row) => dropTask(db, row),
 		},
 		out: createNativeOutbound(

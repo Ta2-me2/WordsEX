@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WordRow } from "../../src/core/collection";
-import type { OutboxRow, RemoveItem } from "../../src/core/outbox";
+import type { ExportDraft } from "../../src/core/export";
+import type { OutboxRow, PackRow, RemoveItem } from "../../src/core/outbox";
 import {
 	createOutboxDrain,
 	type OutboxStore,
@@ -38,6 +39,8 @@ const ITEM: RemoveItem = {
 	deck: "Канал › Видео",
 	term: "run",
 };
+/** Подпись записи для журнала вызовов: у `pack` нет `wordId`. */
+const idOf = (row: OutboxRow) => (row.kind === "pack" ? "pack" : row.wordId);
 const ok = (): BridgeResult<{ queued: string }> => ({
 	ok: true,
 	value: { queued: "x.wordspack" },
@@ -53,6 +56,7 @@ function setup(
 	push: (name: string) => BridgeResult<{ queued: string }> = ok,
 	remove: () => BridgeResult<{ queued: string }> = ok,
 	known: string[] = rows.flatMap((r) => (r.kind === "add" ? [r.wordId] : [])),
+	draft: ExportDraft | null = null,
 ) {
 	const queue = [...rows];
 	const calls: string[] = [];
@@ -64,14 +68,17 @@ function setup(
 			calls.push(`begin ${row.wordId} ${sent.deck} / ${sent.term}`);
 		},
 		retry: async (row, maybe) => {
-			calls.push(`retry ${row.wordId} ${maybe}`);
+			calls.push(`retry ${idOf(row)} ${maybe}`);
 		},
-		finish: async (row) => {
-			calls.push(`finish ${row.wordId}`);
+		packDraft: async () => draft,
+		finish: async (row, _at, phrases) => {
+			calls.push(
+				`finish ${idOf(row)}${phrases ? ` ${phrases.peekKeys.join(",")} @ ${phrases.deck}` : ""}`,
+			);
 			queue.shift();
 		},
 		drop: async (row) => {
-			calls.push(`drop ${row.wordId}`);
+			calls.push(`drop ${idOf(row)}`);
 			queue.shift();
 		},
 	};
@@ -85,13 +92,18 @@ function setup(
 			return remove();
 		}),
 	};
+	const written: Parameters<WordsSink["write"]>[0][] = [];
 	const sink: WordsSink = {
-		write: (pack) => ({
-			name: `${pack.words[0]?.term}.wordspack`,
-			bytes: new Uint8Array([1]),
-		}),
+		write: (pack) => {
+			written.push(pack);
+			return {
+				name: `${pack.words[0]?.term ?? "phrases"}.wordspack`,
+				bytes: new Uint8Array([1]),
+			};
+		},
 	};
 	return {
+		written,
 		queue,
 		calls,
 		out,
@@ -179,9 +191,10 @@ describe("createOutboxDrain", () => {
 				wordPack: async (id) => ({ video, word: word(id) }),
 				begin: async () => {},
 				retry: async () => {},
+				packDraft: async () => null,
 				finish: async () => {},
 				drop: async (row) => {
-					dropped.push(row.wordId);
+					dropped.push(idOf(row));
 					queue.shift();
 				},
 			},
@@ -211,6 +224,7 @@ describe("createOutboxDrain", () => {
 				wordPack: async (id) => ({ video, word: word(id) }),
 				begin: async () => {},
 				retry: async () => {},
+				packDraft: async () => null,
 				finish: async () => {
 					queue.shift();
 				},
@@ -227,5 +241,84 @@ describe("createOutboxDrain", () => {
 		await Promise.all([a, b, c]);
 		// Первый проход: next → add, next → пусто (2 вызова); второй проход: next → пусто (1).
 		expect(nexts).toBe(3);
+	});
+
+	describe("pack (М4b)", () => {
+		const pack = (): PackRow => ({
+			kind: "pack",
+			videoKey: "youtube:v",
+			wordIds: ["run"],
+			peekKeys: ["youtube:v:2"],
+		});
+		const draft: ExportDraft = {
+			video,
+			words: [word("run")],
+			phrases: [
+				{
+					text: "They run.",
+					startMs: 5,
+					firstAt: 1,
+					translation: "Они бегут.",
+				},
+			],
+			peekKeys: ["youtube:v:2"],
+			clips: { k: { bytes: new Uint8Array([9]), ext: "m4a" } },
+		};
+
+		it("push с клипами и фразами, finish с колодой «на слух», без begin", async () => {
+			const t = setup([pack()], ok, ok, [], draft);
+			expect(await t.drain.drain()).toEqual({ sent: 1 });
+			expect(t.calls).toEqual([
+				"push run.wordspack",
+				"finish pack youtube:v:2 @ Канал › Видео · на слух",
+			]);
+			const [written] = t.written;
+			expect(written?.words).toEqual(draft.words);
+			expect(written?.phrases).toEqual(draft.phrases);
+			expect([...(written?.clips.keys() ?? [])]).toEqual(["k"]);
+		});
+
+		it("черновик пуст: drop без push, дальше идёт следующая запись", async () => {
+			const t = setup([pack(), add("a")], ok, ok, ["a"], null);
+			expect(await t.drain.drain()).toEqual({ sent: 1 });
+			expect(t.calls).toEqual([
+				"drop pack",
+				"begin a Канал › Видео / a",
+				"push a.wordspack",
+				"finish a",
+			]);
+		});
+
+		it("связи нет: проход стоит, запись остаётся", async () => {
+			const t = setup([pack()], () => fail("no-host"), ok, [], draft);
+			expect(await t.drain.drain()).toEqual({ sent: 0, stopped: "no-host" });
+			expect(t.queue).toHaveLength(1);
+			expect(t.calls).not.toContain("drop pack");
+		});
+
+		it("постоянный отказ: drop, следующая уходит", async () => {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const t = setup(
+				[pack(), rem("x")],
+				() => fail("bad-request"),
+				ok,
+				[],
+				draft,
+			);
+			expect(await t.drain.drain()).toEqual({ sent: 1 });
+			expect(t.calls).toContain("drop pack");
+			expect(t.calls).toContain("finish x");
+			warn.mockRestore();
+		});
+
+		it("порядок: add, pack, remove", async () => {
+			const t = setup([add("a"), pack(), rem("a")], ok, ok, ["a"], draft);
+			await t.drain.drain();
+			expect(t.calls.filter((c) => /^(push|remove)/.test(c))).toEqual([
+				"push a.wordspack",
+				"push run.wordspack",
+				"remove a",
+			]);
+		});
 	});
 });

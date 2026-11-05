@@ -145,7 +145,7 @@ export default defineBackground(() => {
 	serveDb(db, dictionary, serveBridgeSync(db, dictionary, drain), drain);
 	drain();
 	serveTabStatus();
-	serveAudioCollect(db);
+	serveAudioCollect(db, drain);
 	if (import.meta.env.DEV || import.meta.env.WXT_E2E) serveBridgeProbe();
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === LLM_PORT) serveLlmPort(port, translatorFor);

@@ -1,16 +1,24 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AudioLine } from "../../src/core/audio-plan";
 import type { WordRow } from "../../src/core/collection";
-import { deckFullName, READY_DELAY_MS } from "../../src/core/outbox";
+import type { PeekRow } from "../../src/core/diary";
+import {
+	deckFullName,
+	type PackRow,
+	READY_DELAY_MS,
+} from "../../src/core/outbox";
 import type { VideoMeta } from "../../src/core/video";
-import { addWord, deleteWord } from "../../src/db/library";
+import { addWord, deleteWord, openVideo } from "../../src/db/library";
 import {
 	beginTask,
 	dropTask,
 	enqueueAdd,
+	enqueuePack,
 	finishTask,
 	markReady,
 	nextDue,
+	packDraft,
 	retryTask,
 } from "../../src/db/outbox";
 import { openDb, type WordsDb } from "../../src/db/schema";
@@ -67,6 +75,10 @@ describe("deckFullName", () => {
 			channel: "Veritasium",
 		};
 		expect(deckFullName(yt)).toBe("Veritasium › How Trees Bend");
+		expect(deckFullName(show, true)).toBe("Severance › S01E03 · на слух");
+		expect(deckFullName(yt, true)).toBe(
+			"Veritasium › How Trees Bend · на слух",
+		);
 	});
 });
 
@@ -202,5 +214,185 @@ describe("очередь отправки", () => {
 		if (!row) throw new Error("нужна запись");
 		await dropTask(db, row);
 		expect(await tasks()).toEqual([]);
+	});
+});
+
+// Пакет сбора (М4b).
+const peek = (cueId: string, over: Partial<PeekRow> = {}): PeekRow => ({
+	key: `youtube:v:${cueId}`,
+	videoKey: "youtube:v",
+	cueId,
+	trackKey: "t",
+	text: `Phrase ${cueId}.`,
+	startMs: Number(cueId) * 10_000,
+	endMs: Number(cueId) * 10_000 + 2000,
+	count: 1,
+	firstAt: 1,
+	lastAt: 1,
+	selected: true,
+	...over,
+});
+const line = (over: Partial<AudioLine>): AudioLine => ({
+	cueId: "x",
+	startMs: 0,
+	endMs: 1,
+	text: "",
+	wordIds: [],
+	peekKeys: [],
+	...over,
+});
+const pack = (over: Partial<PackRow> = {}): PackRow => ({
+	kind: "pack",
+	videoKey: "youtube:v",
+	wordIds: [],
+	peekKeys: [],
+	...over,
+});
+const sentWord = (id: string, over: Partial<WordRow> = {}) =>
+	word(id, {
+		sentDeck: "Канал › Видео",
+		sentTerm: "run",
+		audioKey: "k",
+		...over,
+	});
+
+describe("enqueuePack", () => {
+	it("слово из плана с клипом — да; без клипа и не из плана — нет", async () => {
+		await db.words.bulkPut([
+			word("a", { audioKey: "k1", cueId: "1" }),
+			word("b", { cueId: "2", startMs: 20_000, endMs: 21_000 }),
+			word("c", { audioKey: "k3", cueId: "3", startMs: 30_000, endMs: 31_000 }),
+		]);
+		const lines = [line({ wordIds: ["a", "b"] })];
+		expect(await enqueuePack(db, "youtube:v", lines)).toBe(true);
+		expect(await tasks()).toMatchObject([
+			{ kind: "pack", videoKey: "youtube:v", wordIds: ["a"], peekKeys: [] },
+		]);
+	});
+
+	it("фраза без sentDeck уходит и без клипа; с sentDeck — только если в плане с клипом", async () => {
+		await db.peeks.bulkPut([
+			peek("1"),
+			peek("2", { sentDeck: "X · на слух" }),
+			peek("3", { sentDeck: "X · на слух", audioKey: "k" }),
+			peek("4", { selected: false }),
+		]);
+		await enqueuePack(db, "youtube:v", [line({ peekKeys: ["youtube:v:3"] })]);
+		expect(await tasks()).toMatchObject([
+			{ peekKeys: ["youtube:v:1", "youtube:v:3"] },
+		]);
+	});
+
+	it("реплика со словом — не фраза-карточка", async () => {
+		await db.words.put(
+			word("a", { audioKey: "k1", cueId: "1", startMs: 10_000, endMs: 12_000 }),
+		);
+		await db.peeks.put(peek("1"));
+		await enqueuePack(db, "youtube:v", [line({ wordIds: ["a"] })]);
+		expect(await tasks()).toMatchObject([{ wordIds: ["a"], peekKeys: [] }]);
+	});
+
+	it("нечего слать — записи нет; запись встаёт после add", async () => {
+		expect(await enqueuePack(db, "youtube:v", [])).toBe(false);
+		expect(await tasks()).toEqual([]);
+		await addWord(db, word("a", { audioKey: "k" }));
+		await enqueuePack(db, "youtube:v", [line({ wordIds: ["a"] })]);
+		expect((await tasks()).map((t) => t.kind)).toEqual(["add", "pack"]);
+	});
+});
+
+describe("packDraft", () => {
+	const meta: VideoMeta = {
+		platform: "youtube",
+		videoId: "v",
+		title: "Видео",
+		channel: "Канал",
+		durationMs: 0,
+	};
+	beforeEach(async () => {
+		await openVideo(db, meta);
+	});
+
+	it("слово без sentDeck не уходит; term = sentTerm; клип в черновике", async () => {
+		await db.audio.put({
+			id: "k",
+			bytes: new Uint8Array([1, 2]),
+			ext: "m4a",
+			createdAt: 1,
+		});
+		await db.words.bulkPut([
+			sentWord("a", { term: "ran" }),
+			word("b", { audioKey: "k", cueId: "2", startMs: 20_000, endMs: 21_000 }),
+		]);
+		const draft = await packDraft(db, pack({ wordIds: ["a", "b"] }));
+		expect(draft?.words.map((w) => [w.id, w.term])).toEqual([["a", "run"]]);
+		expect(Object.keys(draft?.clips ?? {})).toEqual(["k"]);
+	});
+
+	it("удалённое слово и ничего не осталось — null; видео нет — null", async () => {
+		expect(await packDraft(db, pack({ wordIds: ["ghost"] }))).toBeNull();
+		await db.words.put(sentWord("a"));
+		expect(
+			await packDraft(db, pack({ videoKey: "youtube:none", wordIds: ["a"] })),
+		).toBeNull();
+	});
+
+	it("фраза со словом в реплике уже не фраза; перевод берётся из translations", async () => {
+		await db.peeks.bulkPut([peek("1"), peek("2")]);
+		await db.words.put(
+			sentWord("a", { cueId: "2", startMs: 20_000, endMs: 22_000 }),
+		);
+		await db.translations.put({
+			key: "t:p:m:1",
+			trackKey: "t",
+			provider: "anthropic",
+			model: "m",
+			promptVersion: 1,
+			byCue: { "1": { ru: "Фраза один." } },
+			batches: [],
+		} as never);
+		const draft = await packDraft(
+			db,
+			pack({ peekKeys: ["youtube:v:1", "youtube:v:2"] }),
+		);
+		expect(draft?.peekKeys).toEqual(["youtube:v:1"]);
+		expect(draft?.phrases[0]?.translation).toBe("Фраза один.");
+	});
+});
+
+describe("finishTask и очередь с pack", () => {
+	it("pack: фразам — exportedAt и sentDeck, остальным и словам — ничего; запись удалена", async () => {
+		await db.words.put(word("a"));
+		await db.peeks.bulkPut([peek("1"), peek("2")]);
+		await db.outbox.add(pack({ peekKeys: ["youtube:v:1"] }));
+		const [row] = await tasks();
+		if (!row) throw new Error("нужна запись");
+		await finishTask(db, row, 55, {
+			peekKeys: ["youtube:v:1"],
+			deck: "Канал › Видео · на слух",
+		});
+		expect(await db.peeks.get("youtube:v:1")).toMatchObject({
+			exportedAt: 55,
+			sentDeck: "Канал › Видео · на слух",
+		});
+		expect((await db.peeks.get("youtube:v:2"))?.exportedAt).toBeUndefined();
+		expect((await db.words.get("a"))?.exportedAt).toBeUndefined();
+		expect(await tasks()).toEqual([]);
+	});
+
+	it("nextDue отдаёт pack сразу, но не обходит неготовый add", async () => {
+		await db.outbox.add(pack());
+		expect((await nextDue(db, 0))?.kind).toBe("pack");
+		await db.outbox.clear();
+		await addWord(db, word("a"));
+		await db.outbox.add(pack());
+		expect(await nextDue(db, Date.now())).toBeNull();
+	});
+
+	it("deleteWord не трогает pack", async () => {
+		await addWord(db, word("a"));
+		await db.outbox.add(pack({ wordIds: ["a"] }));
+		await deleteWord(db, "a");
+		expect((await tasks()).map((t) => t.kind)).toEqual(["pack"]);
 	});
 });

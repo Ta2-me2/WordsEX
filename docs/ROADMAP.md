@@ -1041,6 +1041,14 @@
 
 - **Сделано в М4a 04.11.2026 (авто):** план — [plans/M4.md](plans/M4.md), DECISIONS п. 171–172, BRIDGE.md (`remove`, имена `Inbox` `<мс>-<uuid>`). Код: `core/outbox.ts`, `core/outbox-drain.ts`, `db/outbox.ts` (схема v10, таблица `outbox`), `adapters/words/bridge-push.ts`, порты `WordsOutbound` и `createNativeOutbound`, `wordReady`, `knownFor` и неактивная «✓» в попапе (слово из Words больше не предлагает «+»), статус «в Words». Подделка `tools/fake-bridge` исполняет `remove` и новые имена. `npm run check` — 1134 теста; полный `npm run e2e` — 170 из 174: упали 4 старых теста YouTube (переход на другое видео, Claude с идиомами, «gave up», дневник С1), отдельно все четыре зелёные (нагрузка).
 - **Закрыт 04.11.2026 по подтверждению пользователя (вручную, вместе с «Мост 3b» в Words):** «Все работает». М4b не сделан.
+- **Сделано в М4b 05.11.2026 (авто):** план — [plans/M4b.md](plans/M4b.md), DECISIONS п. 173, SPEC F6/F9, BRIDGE.md. Код: запись очереди `pack` (`core/outbox.ts`), `enqueuePack`, `packDraft`, `finishTask` с фразами (`db/outbox.ts`), `draftOf` (`db/library.ts`), ветка `pack` в `core/outbox-drain.ts`, `PeekRow.sentDeck`, постановка в конце сбора (`collect-background.ts`). Модульные тесты: `outbox.test.ts`, `outbox-drain.test.ts`. E2E: два новых теста «запись в Words» (пакет сбора, мост появился позже). `npm run check` — 1149 тестов; полный `npm run e2e` — 175 из 176: упал «мост к Words: Words ответил ошибкой» (пауза в `peekIdiomCue` под нагрузкой), отдельно зелёный. Ручная проверка ждёт пользователя, этап не отмечен.
+
+**Проверить вручную (М4b; Chrome `npm run dev`, Words собран с Мост 3b, «Connect Browser» нажат, `Inbox` пуст):**
+1. YouTube: отметить 2 слова «+» и 2 фразы ←, дождаться «в Words» у слов. «Собрать аудио» (Alt+Shift+A на странице). В Words: у слов в колоде `Канал › Название` играет голос примера; фразы — в `Канал › Название · на слух`, со звуком и переводом. В панели «Дневник» у фраз «в Words».
+2. То же на Netflix: колоды `Сериал › SxxEyy` и `… · на слух`, голос актёра.
+3. Повторить «Собрать аудио» после новой фразы: в Words добавилась только новая фраза, старые записи не задвоились.
+4. Закрыть Words, собрать аудио, открыть Words — клипы и фразы на месте.
+5. `Disconnect` в Words, собрать аудио: фразы без «в Words»; «Connect Browser», вернуться на вкладку — ушли.
 
 **Проверить вручную (М4a; Chrome `npm run dev`, Words собран с Мост 3b, «Connect Browser» нажат, `Inbox` пуст):**
 1. Отметить слово «+» в видео: в Words оно в колоде `Канал › Название` (YouTube) или `Сериал › SxxEyy`, с примером и переводом примера. В панели «Серия» статус «в Words».

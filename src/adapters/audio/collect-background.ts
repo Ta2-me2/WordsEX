@@ -1,6 +1,7 @@
 import { browser } from "#imports";
 import type { EpisodeStatus } from "../../core/episode-status";
 import { audioPlanOf, saveClip } from "../../db/library";
+import { enqueuePack } from "../../db/outbox";
 import type { WordsDb } from "../../db/schema";
 import { peeksChanged, wordsChanged } from "../../db/serve";
 import { tabStatusKey } from "../tab-status";
@@ -175,6 +176,12 @@ async function onCollect(req: {
 			state.finishedAt = Date.now();
 		});
 		await ringClose();
+		// Клипы, что успели лечь, уходят в Words (М4b), даже если сбор остановлен.
+		try {
+			if (await enqueuePack(openDbRef(), videoKey, lines)) afterCollectRef?.();
+		} catch (error) {
+			console.warn("[Words EX] пакет сбора не встал в очередь", error);
+		}
 	}
 }
 
@@ -219,13 +226,15 @@ async function onClip(
 }
 
 let dbRef: WordsDb | null = null;
+let afterCollectRef: (() => void) | undefined;
 const openDbRef = (): WordsDb => {
 	if (!dbRef) throw new Error("БД не открыта");
 	return dbRef;
 };
 
-export function serveAudioCollect(db: WordsDb) {
+export function serveAudioCollect(db: WordsDb, afterCollect?: () => void) {
 	dbRef = db;
+	afterCollectRef = afterCollect;
 	browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 		const req = msg as CollectRequest | undefined;
 		if (req?.channel !== AUDIO_CHANNEL) return;

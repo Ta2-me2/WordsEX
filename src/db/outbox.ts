@@ -1,9 +1,11 @@
-import type { OutboxRow } from "../core/outbox";
+import type { AudioLine } from "../core/audio-plan";
+import type { ExportDraft } from "../core/export";
+import { phraseCards } from "../core/export";
+import type { AddRow, OutboxRow, PackRow } from "../core/outbox";
+import { draftOf, getVideo, peeksOf, wordsOf } from "./library";
 import type { WordsDb } from "./schema";
 
 // Очередь отправки в Words (этап М4). Порядок — по `seq`: «добавил → отменил» уходит так же.
-
-type AddRow = Extract<OutboxRow, { kind: "add" }>;
 
 export async function enqueueAdd(
 	db: WordsDb,
@@ -101,14 +103,70 @@ export async function finishTask(
 	db: WordsDb,
 	row: OutboxRow,
 	at: number,
+	phrases?: { peekKeys: string[]; deck: string },
 ): Promise<void> {
-	await db.transaction("rw", db.outbox, db.words, async () => {
+	await db.transaction("rw", db.outbox, db.words, db.peeks, async () => {
 		if (row.seq !== undefined) await db.outbox.delete(row.seq);
 		if (row.kind === "add")
 			await db.words.where("id").equals(row.wordId).modify({ exportedAt: at });
+		if (row.kind === "pack" && phrases?.peekKeys.length)
+			await db.peeks
+				.where("key")
+				.anyOf(phrases.peekKeys)
+				.modify({ exportedAt: at, sentDeck: phrases.deck });
 	});
 }
 
 export async function dropTask(db: WordsDb, row: OutboxRow): Promise<void> {
 	if (row.seq !== undefined) await db.outbox.delete(row.seq);
+}
+
+/**
+ * После «Собрать аудио» (М4b): клипы слов серии и фразы-карточки — пакетом за ранее поставленными.
+ * Пусто — записи нет.
+ */
+export async function enqueuePack(
+	db: WordsDb,
+	videoKey: string,
+	lines: readonly AudioLine[],
+): Promise<boolean> {
+	const words = await wordsOf(db, videoKey);
+	const peeks = await peeksOf(db, videoKey);
+	const plannedWords = new Set(lines.flatMap((line) => line.wordIds));
+	const plannedPeeks = new Set(lines.flatMap((line) => line.peekKeys));
+	const wordIds = words
+		.filter((word) => plannedWords.has(word.id) && word.audioKey)
+		.map((word) => word.id);
+	const peekKeys = phraseCards(peeks, words)
+		.filter(
+			(peek) => !peek.sentDeck || (plannedPeeks.has(peek.key) && peek.audioKey),
+		)
+		.map((peek) => peek.key);
+	if (!wordIds.length && !peekKeys.length) return false;
+	await db.outbox.add({ kind: "pack", videoKey, wordIds, peekKeys });
+	return true;
+}
+
+/** Что уходит пакетом сбора по свежей БД; нечего отправлять — `null`. */
+export async function packDraft(
+	db: WordsDb,
+	row: PackRow,
+): Promise<ExportDraft | null> {
+	const video = await getVideo(db, row.videoKey);
+	if (!video) return null;
+	const all = await wordsOf(db, row.videoKey);
+	const words = all
+		.filter(
+			(word) =>
+				row.wordIds.includes(word.id) &&
+				word.sentDeck &&
+				word.sentTerm &&
+				word.audioKey,
+		)
+		.map((word) => ({ ...word, term: word.sentTerm as string }));
+	const peeks = phraseCards(await peeksOf(db, row.videoKey), all).filter(
+		(peek) => row.peekKeys.includes(peek.key),
+	);
+	if (!words.length && !peeks.length) return null;
+	return draftOf(db, video, words, peeks);
 }

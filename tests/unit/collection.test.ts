@@ -207,6 +207,7 @@ describe("timeCode и статус", () => {
 	it("сохранено → экспортировано", () => {
 		expect(wordStatus({})).toBe("сохранено");
 		expect(wordStatus({ exportedAt: 1 })).toBe("экспортировано");
+		expect(wordStatus({ exportedAt: 1, sentDeck: "x" })).toBe("в Words");
 		expect(wordStatus({ exportedAt: 1, sentDeck: "A › B" })).toBe("в Words");
 	});
 });

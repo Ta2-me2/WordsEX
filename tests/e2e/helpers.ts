@@ -847,7 +847,7 @@ export async function withBridge(
 		id: string,
 		bridge: BridgePaths,
 	) => Promise<void>,
-	options: { snapshot?: object; install?: boolean } = {},
+	options: { snapshot?: object; install?: boolean; args?: string[] } = {},
 ) {
 	const { installFakeBridge } = await import("../../tools/fake-bridge/install");
 	const profile = mkdtempSync(join(tmpdir(), "bridge-profile-"));
@@ -883,6 +883,7 @@ export async function withBridge(
 					},
 				}),
 			profile,
+			options.args ?? [],
 		);
 	} finally {
 		rmSync(profile, { recursive: true, force: true });
