@@ -26,10 +26,15 @@ export interface Track {
 	words?: AsrWord[];
 }
 
+/** Почему дорожки нет: её нет на сайте или она есть, но не скачалась. */
+export type MissingTrack = "none" | "broken";
+
 // Ядро не знает о сайте: источник субтитров и управление плеером стоят за интерфейсами.
 export interface SubtitleSource {
-	/** Дорожка нового видео; `null` — подходящих субтитров нет. */
-	onTrack(cb: (track: Track | null, videoId: string) => void): void;
+	/** Дорожка нового видео; `null` — субтитров нет (`missing` — почему, по умолчанию `"none"`). */
+	onTrack(
+		cb: (track: Track | null, videoId: string, missing?: MissingTrack) => void,
+	): void;
 	/** Смена видео: сбросить состояние до прихода новой дорожки. */
 	onReset(cb: () => void): void;
 	/** Вкл/выкл (F2): выключенный источник не трогает сайт; включённый сразу присылает дорожку. */
@@ -47,6 +52,8 @@ export interface PlayerControl {
 	onFrame(cb: (mediaMs: number) => void): void;
 	/** play или перемотка, сделанные не расширением. */
 	onExternal(cb: () => void): void;
+	/** Реклама на сайте (F1): `true` — идёт, `false` — кончилась. Сразу при подписке — текущее. */
+	onAd?(cb: (ad: boolean) => void): void;
 }
 
 export interface PlayerChrome {

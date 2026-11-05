@@ -8,6 +8,8 @@ import type { VideoMeta } from "./video";
 export type Subtitles =
 	| { kind: "waiting" }
 	| { kind: "none" }
+	// Дорожка есть, но не скачалась (сбой `pot`, F1).
+	| { kind: "broken" }
 	| { kind: "track"; videoKey: string; trackKey: string; cues: number };
 
 /** Что видно на вкладке для панели «Серия» (F12): субтитры и прогресс перевода. */
@@ -47,11 +49,19 @@ export function watchEpisode(
 	});
 }
 
+/** Почему субтитров нет (F1): текст для панели и плеера; есть дорожка или ещё ищем — `null`. */
+export function missingText(subtitles: Subtitles): string | null {
+	if (subtitles.kind === "none") return "субтитров нет";
+	if (subtitles.kind === "broken")
+		return "субтитры недоступны, обновите расширение";
+	return null;
+}
+
 export function subtitlesText(status: EpisodeStatus): string {
 	if (!status.enabled) return "Words EX выключен на этой вкладке";
 	const { subtitles } = status;
 	if (subtitles.kind === "waiting") return "ищем субтитры…";
-	if (subtitles.kind === "none") return "подходящих субтитров нет";
+	if (subtitles.kind !== "track") return missingText(subtitles) ?? "";
 	const [, track = ""] = /:([^:]+)$/.exec(subtitles.trackKey) ?? [];
 	return `${subtitles.cues} ${phrases(subtitles.cues)}, ${track}`;
 }

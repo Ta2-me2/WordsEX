@@ -56,12 +56,29 @@ const CUES = [
 async function openFakeYoutube(
 	context: BrowserContext,
 	enabled = true,
-	video = { id: "e2e", ready: "5 фраз для e2e" },
+	video: { id: string; ready: string; query?: string } = {
+		id: "e2e",
+		ready: "5 фраз для e2e",
+	},
 ) {
+	const transcriptCalls: unknown[] = [];
 	await context.route("https://www.youtube.com/**", (route) => {
 		const url = new URL(route.request().url());
+		if (url.pathname === "/youtubei/v1/get_transcript") {
+			transcriptCalls.push(route.request().postDataJSON());
+			const sent = transcriptCalls.at(-1) as { params?: string };
+			return sent.params === "e2e-params-e2pot"
+				? route.fulfill({
+						contentType: "application/json",
+						body: fixture("e2e-transcript.json"),
+					})
+				: route.fulfill({ status: 500, body: "" });
+		}
 		if (url.pathname === "/api/timedtext") {
 			const v = url.searchParams.get("v");
+			// Сбой pot (этап 26): пустое тело вместо субтитров.
+			if (v === "e2pot" || v === "e2dead")
+				return route.fulfill({ contentType: "application/json", body: "" });
 			return route.fulfill({
 				contentType: "application/json",
 				body: fixture(
@@ -88,7 +105,9 @@ async function openFakeYoutube(
 	const page = await context.newPage();
 	const logs: string[] = [];
 	page.on("console", (m) => logs.push(m.text()));
-	await page.goto(`https://www.youtube.com/watch?v=${video.id}`);
+	await page.goto(
+		`https://www.youtube.com/watch?v=${video.id}${video.query ?? ""}`,
+	);
 	// Новая вкладка начинает выключенной: включаем кнопкой в плеере.
 	if (enabled) {
 		await setPower(page, true);
@@ -100,7 +119,7 @@ async function openFakeYoutube(
 	});
 	// Фокус странице — кликом в пустой угол: клик по плееру ставит паузу.
 	await page.mouse.click(5, 715);
-	return { page, logs };
+	return { page, logs, transcriptCalls };
 }
 
 const state = (page: Page) =>
@@ -3939,4 +3958,150 @@ test("запись в Words: моста нет — пакет сбора ждё�
 			args: AUTOPLAY,
 		},
 	);
+});
+
+// Этап 26: реклама и сбои YouTube.
+const setAd = (page: Page, on: boolean) =>
+	page.evaluate(
+		(v) => (window as unknown as { __ad(on: boolean): void }).__ad(v),
+		on,
+	);
+
+test("реклама посреди видео: ← сайту, оверлея нет; после рекламы ← работает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await setAd(page, true);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("реклама: навигация выключена");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 8000);
+		await page.keyboard.press("ArrowLeft");
+		await expect.poll(async () => (await state(page)).ms).toBeLessThan(3100);
+		await expect(cueText(page)).toHaveCount(0);
+		expect(await siteKeys(page)).toContain("ArrowLeft");
+
+		await setAd(page, false);
+		await expect.poll(() => logs.join("\n")).toContain("реклама кончилась");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+	});
+});
+
+test("реклама в «всегда»: фраза пропадает на время рекламы и возвращается", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await page.keyboard.press("h");
+		await setTime(page, 4500);
+		await expect(cueText(page)).toHaveText("Second line.");
+		await setAd(page, true);
+		await expect(cueText(page)).toHaveCount(0);
+		await setTime(page, 7500);
+		await page.waitForTimeout(500);
+		await expect(cueText(page)).toHaveCount(0);
+		await setAd(page, false);
+		await expect(cueText(page)).toHaveText("Third line.");
+	});
+});
+
+test("pre-roll: субтитры грузятся после рекламы, json3 до неё не запрашивается", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const json3: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("fmt=json3")) json3.push(r.url());
+		});
+		const { page, logs } = await openFakeYoutube(context, false, {
+			id: "e2e",
+			ready: "",
+			query: "&ad=1",
+		});
+		await setPower(page, true);
+		await page.waitForTimeout(2000);
+		expect(json3).toHaveLength(0);
+		expect(logs.join("\n")).not.toContain("5 фраз для e2e");
+		await setAd(page, false);
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
+		expect(json3).toHaveLength(1);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await page.mouse.click(5, 715);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+	});
+});
+
+test("сбой pot: json3 пуст — субтитры из транскрипта, ← работает, кэш без повторов", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs, transcriptCalls } = await openFakeYoutube(
+			context,
+			true,
+			{ id: "e2pot", ready: "5 фраз для e2pot" },
+		);
+		expect(logs.join("\n")).toContain("субтитры из транскрипта");
+		expect(transcriptCalls).toHaveLength(1);
+		expect(transcriptCalls[0]).toMatchObject({
+			params: "e2e-params-e2pot",
+			context: { client: { clientVersion: "2.20261105.00.00" } },
+		});
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await expect
+			.poll(async () => {
+				const track = await readDb(context, "tracks", "youtube:e2pot:en.human");
+				return (track?.cues as unknown[] | undefined)?.length;
+			})
+			.toBe(5);
+		logs.length = 0;
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2pot");
+		expect(transcriptCalls).toHaveLength(1);
+	});
+});
+
+test("сбой pot после SPA-перехода: транскрипт по данным навигации", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs, transcriptCalls } = await openFakeYoutube(context);
+		await page.evaluate(() =>
+			(window as unknown as { __navigate(id: string): void }).__navigate(
+				"e2pot",
+			),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2pot");
+		expect(transcriptCalls).toHaveLength(1);
+	});
+});
+
+test("сбой pot и транскрипта: в плеере «субтитры недоступны, обновите расширение»", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2dead",
+			ready: "нет подходящих субтитров для e2dead",
+		});
+		await expect(
+			page.locator("#words-ex-controls").getByTestId("flash"),
+		).toHaveText("Words EX: субтитры недоступны, обновите расширение");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 8000);
+		await page.keyboard.press("ArrowLeft");
+		await expect.poll(async () => (await state(page)).ms).toBeLessThan(3100);
+		expect(await siteKeys(page)).toContain("ArrowLeft");
+	});
+});
+
+test("нет английской дорожки: «субтитров нет», транскрипт не запрашивается", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, transcriptCalls } = await openFakeYoutube(context, true, {
+			id: "e2none",
+			ready: "нет подходящих субтитров для e2none",
+		});
+		await expect(
+			page.locator("#words-ex-controls").getByTestId("flash"),
+		).toHaveText("Words EX: субтитров нет");
+		expect(transcriptCalls).toHaveLength(0);
+	});
 });

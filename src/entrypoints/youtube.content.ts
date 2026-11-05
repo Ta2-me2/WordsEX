@@ -1,3 +1,4 @@
+import { effect } from "@preact/signals";
 import { defineContentScript } from "#imports";
 import { attachAudioCollect } from "../adapters/audio/collect-page";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
@@ -27,7 +28,7 @@ import {
 	loadDisplay,
 	loadHoverPause,
 } from "../core/display";
-import { watchEpisode } from "../core/episode-status";
+import { missingText, watchEpisode } from "../core/episode-status";
 import { createKnown } from "../core/known";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
@@ -62,7 +63,7 @@ export default defineContentScript({
 	async main() {
 		console.info("[Words EX] youtube.content");
 		const { video, container } = await whenPlayer();
-		const player = createYoutubePlayer(video);
+		const player = createYoutubePlayer(video, container);
 		// Вкл/выкл навсегда — общее для вкладок, E — только это видео (этап 3c).
 		const tab = createPowerState({
 			store: powerStore(),
@@ -110,7 +111,7 @@ export default defineContentScript({
 		});
 		const chrome = createYoutubeChrome(container);
 		// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
-		const { button } = mountPowerButton(
+		const { button, notice } = mountPowerButton(
 			container,
 			tab,
 			translation,
@@ -143,6 +144,11 @@ export default defineContentScript({
 		context = session.context;
 		const { subtitles, replay } = session;
 		listenReplay(replay);
+		// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели.
+		effect(() => {
+			const text = tab.enabled.value ? missingText(subtitles.value) : null;
+			if (text) notice(`Words EX: ${text}`);
+		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },
 			sendTabStatus,

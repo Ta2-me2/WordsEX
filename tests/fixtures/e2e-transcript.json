@@ -1,0 +1,96 @@
+{
+	"actions": [
+		{
+			"updateEngagementPanelAction": {
+				"content": {
+					"transcriptRenderer": {
+						"content": {
+							"transcriptSearchPanelRenderer": {
+								"body": {
+									"transcriptSegmentListRenderer": {
+										"initialSegments": [
+											{
+												"transcriptSegmentRenderer": {
+													"startMs": "1000",
+													"endMs": "3000",
+													"snippet": {
+														"runs": [
+															{
+																"text": "First line."
+															}
+														]
+													}
+												}
+											},
+											{
+												"transcriptSegmentRenderer": {
+													"startMs": "4000",
+													"endMs": "6000",
+													"snippet": {
+														"runs": [
+															{
+																"text": "Second line."
+															}
+														]
+													}
+												}
+											},
+											{
+												"transcriptSectionHeaderRenderer": {
+													"startMs": "6500",
+													"endMs": "6900",
+													"snippet": {
+														"simpleText": "Chapter"
+													}
+												}
+											},
+											{
+												"transcriptSegmentRenderer": {
+													"startMs": "7000",
+													"endMs": "9000",
+													"snippet": {
+														"runs": [
+															{
+																"text": "Third line."
+															}
+														]
+													}
+												}
+											},
+											{
+												"transcriptSegmentRenderer": {
+													"startMs": "10000",
+													"endMs": "12000",
+													"snippet": {
+														"runs": [
+															{
+																"text": "Fourth line."
+															}
+														]
+													}
+												}
+											},
+											{
+												"transcriptSegmentRenderer": {
+													"startMs": "13000",
+													"endMs": "15000",
+													"snippet": {
+														"runs": [
+															{
+																"text": "Fifth line."
+															}
+														]
+													}
+												}
+											}
+										]
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}

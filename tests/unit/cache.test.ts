@@ -49,6 +49,7 @@ function setup(store: Partial<VideoStore> = {}) {
 	let receive: (msg: unknown) => void = () => {};
 	const posted: CommonMessage[] = [];
 	const tracks: [Track | null, string][] = [];
+	const missing: (string | undefined)[] = [];
 	const full: VideoStore = {
 		openVideo: vi.fn(async () => {}),
 		getTrack: vi.fn(async () => null),
@@ -68,10 +69,13 @@ function setup(store: Partial<VideoStore> = {}) {
 		post: (msg) => posted.push(msg),
 		now: () => 77,
 	});
-	source.onTrack((track, videoId) => tracks.push([track, videoId]));
+	source.onTrack((track, videoId, why) => {
+		tracks.push([track, videoId]);
+		missing.push(why);
+	});
 	const send = (msg: object) => receive({ source: BRIDGE, ...msg });
 	const settle = () => new Promise((r) => setTimeout(r, 0));
-	return { store: full, posted, tracks, send, settle, source };
+	return { store: full, posted, tracks, missing, send, settle, source };
 }
 
 describe("createCachedSource", () => {
@@ -206,6 +210,13 @@ describe("createCachedSource", () => {
 		t.send({ type: "no-track", videoId: "abc" });
 		expect(t.store.openVideo).toHaveBeenCalledWith(meta);
 		expect(t.tracks).toEqual([[null, "abc"]]);
+	});
+
+	it("no-track: причина «none» по умолчанию, «broken» — из сообщения", () => {
+		const t = setup();
+		t.send({ type: "no-track", videoId: "abc" });
+		t.send({ type: "no-track", videoId: "abc", reason: "broken" });
+		expect(t.missing).toEqual(["none", "broken"]);
 	});
 
 	it("reset и power идут как раньше", () => {

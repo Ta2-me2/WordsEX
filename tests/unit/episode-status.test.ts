@@ -4,6 +4,7 @@ import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import {
 	costLine,
 	type EpisodeStatus,
+	missingText,
 	type Subtitles,
 	subtitlesText,
 	translationText,
@@ -38,7 +39,10 @@ describe("панель «Серия»: субтитры", () => {
 			"ищем субтитры…",
 		);
 		expect(subtitlesText(status({ subtitles: { kind: "none" } }))).toBe(
-			"подходящих субтитров нет",
+			"субтитров нет",
+		);
+		expect(subtitlesText(status({ subtitles: { kind: "broken" } }))).toBe(
+			"субтитры недоступны, обновите расширение",
 		);
 		expect(subtitlesText(status())).toBe("374 фразы, en.human");
 		expect(subtitlesText(status({ subtitles: { ...track, cues: 5 } }))).toBe(
@@ -212,5 +216,19 @@ describe("watchEpisode", () => {
 		expect(sent).toHaveLength(count);
 		enabled.value = false;
 		expect(sent.at(-1)?.enabled).toBe(false);
+	});
+});
+
+describe("missingText", () => {
+	it("причина отсутствия дорожки; есть дорожка или ищем — null", () => {
+		expect(missingText({ kind: "none" })).toBe("субтитров нет");
+		expect(missingText({ kind: "broken" })).toBe(
+			"субтитры недоступны, обновите расширение",
+		);
+		expect(missingText({ kind: "waiting" })).toBeNull();
+		expect(missingText(track)).toBeNull();
+		expect(
+			translationText(status({ subtitles: { kind: "broken" } })),
+		).toBeNull();
 	});
 });

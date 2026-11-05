@@ -1,7 +1,7 @@
 import { type AsrWord, WORD_TAIL_MS } from "../../../core/asr";
 import { type Cue, normalizeLines, tokenize } from "../../../core/cues";
 
-interface Json3Event {
+export interface Json3Event {
 	tStartMs?: number;
 	dDurationMs?: number;
 	aAppend?: number;
@@ -12,6 +12,15 @@ const eventsOf = (json: unknown): Json3Event[] => {
 	const events = (json as { events?: Json3Event[] } | null)?.events;
 	return Array.isArray(events) ? events : [];
 };
+
+/** Годный ответ timedtext: есть хоть одно событие с текстом. Пустое тело или `{}` при сбое `pot` — нет. */
+export function hasJson3Text(json: unknown): boolean {
+	return eventsOf(json).some(
+		(event) =>
+			!event.aAppend &&
+			event.segs?.some((seg) => (seg.utf8 ?? "").trim() !== ""),
+	);
+}
 
 // Ответ timedtext в формате json3 → фразы. Дорожка от людей; автосубтитры — `parseAsrJson3`.
 export function parseJson3(json: unknown): Cue[] {

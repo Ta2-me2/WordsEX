@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	hasJson3Text,
 	parseAsrJson3,
 	parseJson3,
 } from "../../src/adapters/platforms/youtube/json3";
@@ -63,5 +64,18 @@ describe("parseAsrJson3", () => {
 	it("не падает на мусоре", () => {
 		expect(parseAsrJson3(null)).toEqual([]);
 		expect(parseAsrJson3({ events: [{ segs: [{}] }] })).toEqual([]);
+	});
+});
+
+describe("hasJson3Text", () => {
+	it("пусто, без текста и только aAppend — нет; обычный ответ — да", () => {
+		expect(hasJson3Text(null)).toBe(false);
+		expect(hasJson3Text({})).toBe(false);
+		expect(hasJson3Text({ events: [] })).toBe(false);
+		expect(
+			hasJson3Text({ events: [{ aAppend: 1, segs: [{ utf8: "x" }] }] }),
+		).toBe(false);
+		expect(hasJson3Text({ events: [{ segs: [{ utf8: " \n" }] }] })).toBe(false);
+		expect(hasJson3Text({ events: [{ segs: [{ utf8: "Hi" }] }] })).toBe(true);
 	});
 });

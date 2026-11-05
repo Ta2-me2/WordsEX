@@ -1,6 +1,11 @@
 import type { AsrWord } from "../../core/asr";
 import type { Cue } from "../../core/cues";
-import type { SubtitleSource, Track, VideoStore } from "../../core/ports";
+import type {
+	MissingTrack,
+	SubtitleSource,
+	Track,
+	VideoStore,
+} from "../../core/ports";
 import {
 	coversVideo,
 	type Platform,
@@ -32,7 +37,11 @@ export function createCachedSource<Body>(deps: {
 	now?: () => number;
 }): SubtitleSource {
 	const { platform, store, parse, post, now = Date.now } = deps;
-	const trackCbs: ((track: Track | null, videoId: string) => void)[] = [];
+	const trackCbs: ((
+		track: Track | null,
+		videoId: string,
+		missing?: MissingTrack,
+	) => void)[] = [];
 	const resetCbs: (() => void)[] = [];
 	// Видео, для которого ждём дорожку: ответ кэша по старому видео после смены не нужен.
 	let current: string | null = null;
@@ -126,7 +135,7 @@ export function createCachedSource<Body>(deps: {
 		else if (msg.type === "want")
 			void lookup(msg.videoId, msg.trackId, msg.durationMs ?? 0);
 		else if (msg.type === "no-track")
-			for (const cb of trackCbs) cb(null, msg.videoId);
+			for (const cb of trackCbs) cb(null, msg.videoId, msg.reason ?? "none");
 		else if (msg.type === "track") {
 			const parsed = parse(msg);
 			save(msg, parsed);

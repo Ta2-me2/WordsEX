@@ -55,10 +55,17 @@
 
 	let videoId = new URLSearchParams(location.search).get("v") || "e2e";
 	const player = document.getElementById("movie_player");
+	// Реклама, как у живого плеера: класс ad-showing на #movie_player (этап 26).
+	if (new URLSearchParams(location.search).get("ad") === "1") player.classList.add("ad-showing");
+	window.__ad = (on) => player.classList.toggle("ad-showing", on);
+	// Данные страницы для запасного пути (этап 26): параметры транскрипта, как в engagementPanels.
+	const pageData = (id) => ({ currentVideoEndpoint: { watchEndpoint: { videoId: id } }, engagementPanels: [{ engagementPanelSectionListRenderer: { content: { continuationItemRenderer: { continuationEndpoint: { getTranscriptEndpoint: { params: "e2e-params-" + id } } } } } }] });
+	window.ytInitialData = pageData(videoId);
+	window.ytcfg = { get: (k) => (k === "INNERTUBE_CLIENT_VERSION" ? "2.20261105.00.00" : undefined) };
 	player.getPlayerResponse = () => ({
 		videoDetails: { videoId, title: `E2E video ${videoId}`, author: "E2E channel", lengthSeconds: "20" },
 		// `e2asr` — только автосубтитры на английском, дорожка от людей — не английская (этап 11).
-		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2asr" ? [
+		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2none" ? [] : videoId === "e2asr" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en&kind=asr", languageCode: "en", kind: "asr" },
 		] : [
@@ -75,7 +82,7 @@
 	window.__navigate = (id) => {
 		videoId = id;
 		history.pushState({}, "", `/watch?v=${id}`);
-		document.dispatchEvent(new Event("yt-navigate-finish"));
+		document.dispatchEvent(new CustomEvent("yt-navigate-finish", { detail: { response: { response: pageData(id) } } }));
 	};
 	window.addEventListener("DOMContentLoaded", () =>
 		document.dispatchEvent(new Event("yt-navigate-finish")));

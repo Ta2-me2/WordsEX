@@ -103,6 +103,7 @@ function Bars({
 }
 
 const FLASH_MS = 1500;
+const NOTICE_MS = 4000;
 
 // Значок: «EX» в рамке. Включено — рамка залита, только это видео — рамка пунктиром.
 const ICON = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none">
@@ -142,7 +143,12 @@ export function mountPowerButton(
 	askBottom?: string,
 	/** Подсказку над кнопкой рисует сайт (YouTube): системную `title` не ставим. */
 	siteTooltip = false,
-): { button: HTMLButtonElement; moveTo(container: HTMLElement): void } {
+): {
+	button: HTMLButtonElement;
+	moveTo(container: HTMLElement): void;
+	/** Сообщение поверх плеера на 4 с (F1): субтитров нет или недоступны. */
+	notice(text: string): void;
+} {
 	let container = initial;
 	const button = document.createElement("button");
 	button.type = "button";
@@ -187,6 +193,16 @@ export function mountPowerButton(
 	// Вспышка с новым состоянием после кнопки, E или H: значок маленький, режим по нему не видно.
 	const flash = signal<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Сообщение (F1) не перебивает вспышку режима после клика: ждёт её конца.
+	let touching = false;
+	let queued: string | null = null;
+	const showNotice = (text: string) => {
+		flash.value = text;
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			flash.value = null;
+		}, NOTICE_MS);
+	};
 	let seen = power.touched.peek();
 	effect(() => {
 		const touched = power.touched.value;
@@ -194,9 +210,13 @@ export function mountPowerButton(
 		if (touched === seen) return;
 		seen = touched;
 		flash.value = label;
+		touching = true;
 		clearTimeout(timer);
 		timer = setTimeout(() => {
+			touching = false;
 			flash.value = null;
+			if (queued) showNotice(queued);
+			queued = null;
 		}, FLASH_MS);
 	});
 
@@ -221,6 +241,10 @@ export function mountPowerButton(
 	});
 	return {
 		button,
+		notice(text) {
+			if (touching) queued = text;
+			else showNotice(text);
+		},
 		// Сайт заменил контейнер плеера: плашки переезжают за ним.
 		moveTo(next) {
 			container = next;

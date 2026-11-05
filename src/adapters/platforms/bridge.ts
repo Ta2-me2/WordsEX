@@ -10,7 +10,13 @@ export const BRIDGE = "words-ex";
 export type CommonMessage =
 	| { source: typeof BRIDGE; type: "power"; on: boolean }
 	| { source: typeof BRIDGE; type: "reset" }
-	| { source: typeof BRIDGE; type: "no-track"; videoId: string }
+	| {
+			source: typeof BRIDGE;
+			type: "no-track";
+			videoId: string;
+			/** Дорожка есть, но не скачалась ни одним путём (F1). */
+			reason?: "broken";
+	  }
 	| { source: typeof BRIDGE; type: "video"; meta: VideoMeta }
 	| {
 			source: typeof BRIDGE;

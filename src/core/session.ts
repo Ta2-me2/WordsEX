@@ -96,6 +96,8 @@ export function startSession(deps: {
 	// Автосубтитры: эвристическая нарезка и поток слов — из них и нарезки LLM строятся фразы.
 	let asr: { heuristic: Cue[]; words: AsrWord[] } | null = null;
 	const subtitles = signal<Subtitles>({ kind: "waiting" });
+	// Реклама сайта (F1): пока идёт, навигация и оверлей выключены.
+	const ad = signal(false);
 	let state: NavState = OFF;
 	// Часы подсветки слов: своя перемотка ставит их на цель сразу (этап 11c).
 	let clock: Clock = CLOCK_START;
@@ -164,7 +166,7 @@ export function startSession(deps: {
 		translation?.setTrack(null);
 		run(onReset(state));
 	});
-	source.onTrack((track, videoId) => {
+	source.onTrack((track, videoId, missing) => {
 		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
 		videoKey = track?.videoKey;
 		setCues(track ? cleanCues(track.cues) : []);
@@ -177,11 +179,11 @@ export function startSession(deps: {
 						trackKey: track.trackKey,
 						cues: cues.length,
 					}
-				: { kind: "none" };
+				: { kind: missing === "broken" ? "broken" : "none" };
 		console.info(
 			track && cues.length
 				? `[Words EX] ${cues.length} фраз для ${videoId} (${track.trackKey})`
-				: `[Words EX] нет подходящих субтитров для ${videoId} (${label})`,
+				: `[Words EX] нет подходящих субтитров для ${videoId} (${label})${missing === "broken" ? " — сбой загрузки" : ""}`,
 		);
 		translation?.setTrack(
 			track && cues.length && tab.enabled.peek()
@@ -264,14 +266,48 @@ export function startSession(deps: {
 			);
 	});
 
+	player.onAd?.((on) => {
+		ad.value = on;
+	});
+
 	// Кнопка в плеере (F2). Источник включаем после плеера: он сразу просит MAIN прислать дорожку.
 	effect(() => {
 		const on = tab.enabled.value;
 		overlay.setNative(!on);
 		// Включение перевод не запускает: источник сейчас пришлёт дорожку заново.
 		if (!on) translation?.setTrack(null);
-		run(onPower(state, on, tab.mode.peek(), player.currentMs(), cues));
+		run(
+			onPower(
+				state,
+				on && !ad.peek(),
+				tab.mode.peek(),
+				player.currentMs(),
+				cues,
+			),
+		);
 		source.setActive(on);
+	});
+	// Реклама (F1): как у выключенного расширения; перевод и источник идут дальше.
+	let wasAd = false;
+	effect(() => {
+		const showing = ad.value;
+		if (showing === wasAd) return;
+		wasAd = showing;
+		hover = hoverExternal();
+		console.info(
+			showing
+				? "[Words EX] реклама: навигация выключена"
+				: "[Words EX] реклама кончилась",
+		);
+		run(
+			onPower(
+				state,
+				tab.enabled.peek() && !showing,
+				tab.mode.peek(),
+				player.currentMs(),
+				cues,
+			),
+		);
 	});
 	effect(() => {
 		const mode = tab.mode.value;
