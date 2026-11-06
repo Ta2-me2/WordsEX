@@ -344,10 +344,10 @@ test("кнопка: включено — работает С1, выключен�
 	});
 });
 
-test("H: в «всегда» фраза видна по ходу видео, ← → ↓ без паузы; H назад — «на слух»", async () => {
+test("«всегда»: фраза видна по ходу видео, ← → ↓ без паузы; кнопка дальше — «на слух»", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context);
-		await page.keyboard.press("h");
+		await setPower(page, true, "always");
 		await expect(
 			page.locator('#words-ex-button[aria-pressed="true"]'),
 		).toHaveCount(1);
@@ -383,7 +383,7 @@ test("H: в «всегда» фраза видна по ходу видео, ←
 		await page.keyboard.press("Space");
 		expect(await siteKeys(page)).toContain(" ");
 
-		await page.keyboard.press("h");
+		await setPower(page, true, "hear");
 		await expect(cueText(page)).toHaveCount(0);
 		// Режим виден на кнопке и вспышкой поверх плеера.
 		expect(await powerMode(page)).toBe("hear");
@@ -461,18 +461,20 @@ test("кнопка: выкл → «всегда» → «на слух» → вы
 	});
 });
 
-test("E: только это видео, в последнем режиме; другое видео и новая вкладка — выключены", async () => {
+test("E: цикл только для этого видео — «всегда» → «на слух» → выкл; другое видео и новая вкладка — выключены", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page, logs } = await openFakeYoutube(context, false);
 		const button = page.locator("#words-ex-button");
+		const flash = page.locator("#words-ex-controls").getByTestId("flash");
 		// Кнопка и клавиши поднимаются вместе: есть кнопка — E уже ловится.
 		await expect(button).toBeAttached();
 		await page.keyboard.press("e");
-		await expect(button).toHaveAttribute("data-mode", "hear");
+		await expect(button).toHaveAttribute("data-mode", "always");
 		await expect(button).toHaveAttribute("data-temporary", "true");
-		await expect(
-			page.locator("#words-ex-controls").getByTestId("flash"),
-		).toHaveText("Words EX: на слух · только это видео");
+		await expect(flash).toHaveText("Words EX: всегда · только это видео");
+		await page.keyboard.press("e");
+		await expect(button).toHaveAttribute("data-mode", "hear");
+		await expect(flash).toHaveText("Words EX: на слух · только это видео");
 		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
@@ -499,24 +501,29 @@ test("E: только это видео, в последнем режиме; д�
 	});
 });
 
-test("E на включённом навсегда — выключает только это видео; кнопка на временном — цикл и навсегда", async () => {
+test("E на включённом навсегда — цикл только здесь; кнопка на временном — цикл и навсегда", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context, true);
 		const button = page.locator("#words-ex-button");
+		// Навсегда «на слух»: E → выкл только здесь.
 		await page.keyboard.press("e");
 		await expect(button).toHaveAttribute("data-mode", "off");
 		await expect(button).toHaveAttribute("data-temporary", "true");
 		await expect(nativeCaptions(page)).toBeVisible();
 
-		// E ещё раз — снова как у всех; затем E включает только видео, кнопка делает навсегда.
+		// E → «всегда» (только здесь) → «на слух» — снова как у всех.
 		await page.keyboard.press("e");
+		await expect(button).toHaveAttribute("data-mode", "always");
+		await expect(button).toHaveAttribute("data-temporary", "true");
+		await page.keyboard.press("e");
+		await expect(button).toHaveAttribute("data-mode", "hear");
 		await expect(button).toHaveAttribute("data-temporary", "false");
+
+		// Навсегда выкл, E включает только видео, кнопка продолжает цикл уже навсегда.
 		await setPower(page, false);
 		await page.keyboard.press("e");
-		await expect(button).toHaveAttribute("data-temporary", "true");
-		await page.keyboard.press("h");
 		await expect(button).toHaveAttribute("data-mode", "always");
-		// «всегда» → кнопка → «на слух», уже для всех.
+		await expect(button).toHaveAttribute("data-temporary", "true");
 		await button.click();
 		await expect(button).toHaveAttribute("data-mode", "hear");
 		await expect(button).toHaveAttribute("data-temporary", "false");
@@ -570,7 +577,7 @@ test("кнопка: клик не доходит до плеера, Пробел
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context);
 		await expect(
-			page.locator("#words-ex-button + .ytp-subtitles-button"),
+			page.locator(".ytp-fullscreen-button + #words-ex-button"),
 		).toHaveCount(1);
 		await setPower(page, true, "hear");
 		expect((await state(page)).paused).toBe(false);
@@ -584,7 +591,7 @@ test("кнопка: клик не доходит до плеера, Пробел
 			).__rerenderControls(),
 		);
 		await expect(
-			page.locator("#words-ex-button + .ytp-subtitles-button"),
+			page.locator(".ytp-fullscreen-button + #words-ex-button"),
 		).toHaveCount(1);
 	});
 });
@@ -818,7 +825,7 @@ test("«всегда»: способ показа из «Настроек» — 
 	});
 });
 
-test("↑ до перевода фразы — «перевод готовится…», потом перевод сам", async () => {
+test("↑ до перевода фразы — «Translating…» с полосой, потом перевод сам", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		await context.addInitScript(() =>
 			localStorage.setItem("words-ex:fake-delay", "1500"),
@@ -828,8 +835,13 @@ test("↑ до перевода фразы — «перевод готовитс
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("First line.");
 		await page.keyboard.press("ArrowUp");
-		await expect(ruText(page)).toHaveText("перевод готовится…");
+		await expect(ruText(page)).toContainText("Translating…");
 		await expect(ruText(page)).toHaveAttribute("data-look", "note");
+		// Полоса — доля переведённых фраз серии (этап 27).
+		await expect(
+			page.locator('[data-testid="translation"] [role="progressbar"]'),
+		).toBeVisible();
+		await expect(page.getByTestId("translation-pct")).toHaveText(/^\d+%$/);
 		// Пачка из 5 строк по 1,5 с — ~7,5 с; под нагрузкой полного прогона — дольше.
 		await expect(ruText(page)).toHaveText("ru: First line.", {
 			timeout: 20_000,
@@ -869,7 +881,7 @@ test("правый Shift: пауза и продолжение в «на слу�
 		// «Всегда»: пауза и продолжение.
 		await page.keyboard.press("ShiftRight");
 		await expect.poll(paused).toBe(false);
-		await page.keyboard.press("KeyH");
+		await setPower(page, true, "always");
 		await page.keyboard.press("ShiftRight");
 		await expect.poll(paused).toBe(true);
 		await page.keyboard.press("ShiftRight");
@@ -941,7 +953,7 @@ test("Claude без ключа: ↑ — «нужен ключ», запросо�
 		await expect(cueText(page)).toHaveText("Second line.");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText(
-			"нужен ключ Anthropic в настройках Words EX",
+			"Add your Anthropic key in Words EX settings",
 		);
 		expect(await translatorStatus(page)).toBe(
 			"Перевод: нужен ключ Anthropic в настройках",
@@ -1516,7 +1528,7 @@ test("Gemini без ключа — «нужен ключ Gemini», запрос�
 		await page.keyboard.press("ArrowLeft");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText(
-			"нужен ключ Gemini в настройках Words EX",
+			"Add your Gemini key in Words EX settings",
 		);
 		expect(await translatorStatus(page)).toBe(
 			"Перевод: нужен ключ Gemini в настройках",
@@ -1888,8 +1900,10 @@ test("попап в «на слух»: 1–3 перевода, без слова
 
 test("попап в «всегда»: наведение открывает, уход закрывает", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
-		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
-		await page.keyboard.press("h");
+		// Выключено → кнопка сразу «всегда»: без шага «выкл», дорожка грузится один раз.
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await setPower(page, true, "always");
+		await expect.poll(() => logs.join("\n")).toContain(WORDS_VIDEO.ready);
 		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
 		await setTime(page, 1500);
 		await expect(cueText(page)).toHaveText("Tyler ran away.");
@@ -2176,7 +2190,7 @@ async function hoverCue(page: Page) {
 const leaveCue = (page: Page) => page.mouse.move(5, 5, { steps: 5 });
 
 async function alwaysAt(page: Page, ms: number, text: string) {
-	await page.keyboard.press("h");
+	await setPower(page, true, "always");
 	await setTime(page, ms);
 	await expect(cueText(page)).toHaveText(text);
 	await expect.poll(async () => (await state(page)).paused).toBe(false);
@@ -3038,8 +3052,7 @@ test("панель: «Проиграть» в «всегда» откатыва�
 		const panel = await openEpisodePanel(context, id, "youtube:e2e");
 		await page.bringToFront();
 		await peekSecondLine(page);
-		await page.keyboard.press("h");
-		await expect.poll(() => powerMode(page)).toBe("always");
+		await setPower(page, true, "always");
 		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
 
 		await panel.getByTestId("peek-play").click();
@@ -3994,7 +4007,7 @@ test("реклама посреди видео: ← сайту, оверлея �
 test("реклама в «всегда»: фраза пропадает на время рекламы и возвращается", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context);
-		await page.keyboard.press("h");
+		await setPower(page, true, "always");
 		await setTime(page, 4500);
 		await expect(cueText(page)).toHaveText("Second line.");
 		await setAd(page, true);
@@ -4103,5 +4116,15 @@ test("нет английской дорожки: «субтитров нет»,
 			page.locator("#words-ex-controls").getByTestId("flash"),
 		).toHaveText("Words EX: субтитров нет");
 		expect(transcriptCalls).toHaveLength(0);
+		// Включено, но своей дорожки нет — родные субтитры сайта видны (этап 27).
+		expect(await isOn(page)).toBe("true");
+		await expect(nativeCaptions(page)).toBeVisible();
+	});
+});
+
+test("своя дорожка есть — родные субтитры спрятаны, пока включено", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true);
+		await expect(nativeCaptions(page)).toBeHidden();
 	});
 });

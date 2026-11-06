@@ -655,13 +655,14 @@ describe("createTranslation: переводчик из настроек", () => 
 			pack,
 			store: memoryStore().store,
 			choice,
-			retry: { sleep: async () => {} },
+			// Повторы пачки — сразу; новый проход дорожки (15 с и дольше) — никогда.
+			retry: { sleep: (ms) => (ms < 15_000 ? Promise.resolve() : never()) },
 		});
 		t.setTrack({ trackKey: TRACK, cues: cuesOf(60) });
 		await vi.waitFor(() => expect(t.translations.value.size).toBe(60));
 		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
-		// Первая пачка — попытка и 2 повтора, вторая — одна попытка: облако уже подводило.
-		expect(flaky.calls).toHaveLength(4);
+		// Первая пачка — попытка и 2 повтора; вторую облаку не шлём: оно уже подвело.
+		expect(flaky.calls).toHaveLength(3);
 		expect(calls).toHaveLength(2);
 		expect(t.translations.value.get("0")).toEqual({
 			ru: "ru line 0",
@@ -1273,10 +1274,11 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 			translated: 0,
 			fallback: 70,
 			failed: 0,
+			later: 70,
 		});
 		expect(slept).toEqual([1000, 2000, 4000]);
-		// Первая пачка — попытка и 3 повтора, вторая — одна попытка.
-		expect(cloud.calls.map((c) => c.length)).toEqual([50, 50, 50, 50, 20]);
+		// Первая пачка — попытка и 3 повтора, вторую облаку не шлём — сразу Chrome.
+		expect(cloud.calls.map((c) => c.length)).toEqual([50, 50, 50, 50]);
 		expect(latest()["69"]?.fallback).toBe("limit");
 		expect(rows.get(CLOUD_KEY)?.byCue["0"]).toEqual({
 			ru: "ru line 0",
@@ -1295,9 +1297,10 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 			translated: 50,
 			fallback: 100,
 			failed: 0,
+			later: 100,
 		});
-		// Вторая пачка — попытка и 2 повтора, третья — одна попытка без пауз.
-		expect(cloud.calls).toHaveLength(5);
+		// Вторая пачка — попытка и 2 повтора, третью облаку не шлём.
+		expect(cloud.calls).toHaveLength(4);
 		expect(slept).toEqual([1000, 2000]);
 		const byCue = rows.get(CLOUD_KEY)?.byCue ?? {};
 		expect(Object.keys(byCue)).toHaveLength(150);
@@ -1333,11 +1336,11 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 			memoryStore().store,
 			cuesOf(3),
 		);
-		expect(await done).toMatchObject({ fallback: 3 });
-		// Подготовка — попытка и 2 повтора; пачка — одна попытка.
+		expect(await done).toMatchObject({ fallback: 3, later: 3 });
+		// Подготовка — попытка и 2 повтора; пачку облаку не шлём — сразу Chrome.
 		expect(prepares).toBe(3);
 		expect(slept).toEqual([1000, 2000]);
-		expect(cloud.calls).toHaveLength(1);
+		expect(cloud.calls).toHaveLength(0);
 	});
 
 	it("пакета Chrome нет — строки остаются без перевода и в кэш не ложатся", async () => {
@@ -1351,6 +1354,7 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 			translated: 0,
 			fallback: 0,
 			failed: 3,
+			later: 3,
 		});
 		expect(rows.size).toBe(0);
 	});
@@ -1434,6 +1438,115 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 			translated: 0,
 		});
 		expect(again.calls).toHaveLength(0);
+	});
+});
+
+/** Пауза, которая не кончается. */
+const never = () => new Promise<void>(() => {});
+
+describe("createTranslation: прогресс серии", () => {
+	it("доля переведённых фраз; нет дорожки — null", async () => {
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+		});
+		expect(t.progress.value).toBeNull();
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(4) });
+		await vi.waitFor(() => expect(t.progress.value).toBe(1));
+		t.setTrack(null);
+		expect(t.progress.value).toBeNull();
+	});
+});
+
+describe("createTranslation: облако занято — Chrome сейчас, облако потом", () => {
+	const overloaded = () => providerError("high demand", { status: 503 });
+
+	it("503 — сразу Chrome; новый проход через 15 с переводит облаком и заменяет строки", async () => {
+		let busy = true;
+		const calls: string[][] = [];
+		const translator: Translator = {
+			info: {
+				provider: "gemini",
+				model: "g",
+				promptVersion: 1,
+				kind: "cloud",
+				name: "Gemini",
+			},
+			translateBatch: async (cues) => {
+				calls.push(cues.map((c) => c.id));
+				if (busy) throw overloaded();
+				return {
+					items: cues.map((c) => ({ id: c.id, ru: `gemini ${c.text}` })),
+				};
+			},
+		};
+		const waits: number[] = [];
+		let wake = () => {};
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({ kind: "cloud", translator }),
+			retry: {
+				sleep: (ms) =>
+					new Promise<void>((resolve) => {
+						waits.push(ms);
+						wake = resolve;
+					}),
+			},
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(60) });
+		await vi.waitFor(() => expect(t.translations.value.size).toBe(60));
+		// Повторов 503 нет: одна попытка, вторая пачка — сразу Chrome.
+		expect(calls).toHaveLength(1);
+		expect(t.translations.value.get("55")?.fallback).toBe("network");
+		await vi.waitFor(() => expect(waits).toEqual([15_000]));
+		// Облако всё ещё занято — следующий проход шлёт один запрос и ждёт 30 с.
+		wake();
+		await vi.waitFor(() => expect(waits).toEqual([15_000, 30_000]));
+		expect(calls).toHaveLength(2);
+		busy = false;
+		wake();
+		await vi.waitFor(() =>
+			expect(t.translations.value.get("55")).toEqual({
+				ru: "gemini line 55",
+				idioms: [],
+			}),
+		);
+		expect(t.translations.value.get("0")?.ru).toBe("gemini line 0");
+		await flush();
+		// Всё перевело облако — новых проходов нет.
+		expect(waits).toEqual([15_000, 30_000]);
+	});
+
+	it("сменилось видео — повторы старой дорожки прекращаются", async () => {
+		const calls: string[][] = [];
+		const translator: Translator = {
+			info: { provider: "gemini", model: "g", promptVersion: 1, kind: "cloud" },
+			translateBatch: async (cues) => {
+				calls.push(cues.map((c) => c.id));
+				throw overloaded();
+			},
+		};
+		const t = createTranslation({
+			pack: fakePack("available").pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({ kind: "cloud", translator }),
+			// Настоящая пауза с отменой, но мгновенная.
+			retry: {
+				sleep: (_, abort) =>
+					new Promise<void>((resolve, reject) => {
+						if (abort?.aborted) reject(abort.reason);
+						abort?.addEventListener("abort", () => reject(abort.reason));
+						setTimeout(resolve, 0);
+					}),
+			},
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await vi.waitFor(() => expect(t.translations.value.size).toBe(3));
+		t.setTrack(null);
+		const seen = calls.length;
+		await new Promise((r) => setTimeout(r, 20));
+		expect(calls).toHaveLength(seen);
 	});
 });
 

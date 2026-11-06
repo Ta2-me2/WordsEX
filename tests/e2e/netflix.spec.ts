@@ -319,7 +319,7 @@ test("Netflix: включено — en и С1; выключено — дорож
 test("Netflix: «всегда» — ← в начало фразы без паузы, только через API плеера", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeNetflix(context);
-		await page.keyboard.press("h");
+		await setPower(page, true, "always");
 		await userSeek(page, 7800);
 		await expect(cueText(page)).toHaveText("Third line.");
 		// Фраза идёт уже ≥ 0,7 с, а ← всё равно на фразу раньше.
@@ -713,7 +713,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 		await expect(cueText(page)).toHaveText("Other episode.");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText(
-			"ответьте на вопрос Words EX о переводе",
+			"Answer the Words EX question about translation",
 		);
 		expect(api).toEqual({ prepare: 1, batch: 1, lookup: 0, explain: 0 });
 		expect(await translatedLines(page)).toBe(0);
@@ -789,7 +789,7 @@ test("Netflix: клик по слову — объяснение реплики;
 test("Netflix, «всегда»: наведение на субтитры — пауза, уход — дальше; через API плеера", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeNetflix(context);
-		await page.keyboard.press("h");
+		await setPower(page, true, "always");
 		await userSeek(page, 4200);
 		await expect(cueText(page)).toHaveText("Second line.");
 		await expect.poll(async () => (await state(page)).paused).toBe(false);

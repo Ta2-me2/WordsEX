@@ -119,12 +119,11 @@ export function startSession(deps: {
 			} else if (effect.type === "play") player.play();
 			else if (effect.type === "pause") player.pause();
 			else if (effect.type === "show") {
-				// Показ без своей перемотки (H, включение, перенарезка) — по времени видео сейчас.
+				// Показ без своей перемотки (смена режима, включение, перенарезка) — по времени видео сейчас.
 				if (!clock.seek) tick({ ms: player.currentMs(), seek: null });
 				overlay.show(effect.cue, asr && tokenTimes(effect.cue, asr.words));
 			} else if (effect.type === "hide") overlay.hide();
 			else if (effect.type === "reveal") overlay.toggleReveal();
-			else if (effect.type === "mode") tab.setMode(effect.mode);
 		}
 		return ours;
 	};
@@ -185,6 +184,10 @@ export function startSession(deps: {
 				? `[Words EX] ${cues.length} фраз для ${videoId} (${track.trackKey})`
 				: `[Words EX] нет подходящих субтитров для ${videoId} (${label})${missing === "broken" ? " — сбой загрузки" : ""}`,
 		);
+		// «Всегда»: дорожка пришла, когда видео стоит (включили кнопкой на паузе) — кадров нет,
+		// фразу текущего места показываем сразу.
+		if (state.kind === "follow" && cues.length)
+			run(onFrame(state, player.currentMs(), cues));
 		translation?.setTrack(
 			track && cues.length && tab.enabled.peek()
 				? {
@@ -236,11 +239,11 @@ export function startSession(deps: {
 	);
 
 	listenKeys((key) => {
-		// Правый Shift и H трогают видео сами: пауза больше не от наведения.
-		if (key === "ShiftRight" || key === "KeyH") hover = hoverExternal();
-		// E — только это видео (этап 3c). Нажатие — жест: пакет Chrome можно качать сейчас.
+		// Правый Shift трогает видео сам: пауза больше не от наведения.
+		if (key === "ShiftRight") hover = hoverExternal();
+		// E — цикл режимов только для этого видео (этап 27). Нажатие — жест: пакет Chrome можно качать.
 		if (key === "KeyE") {
-			tab.toggleVideo();
+			tab.cycleVideo();
 			translation?.gesture();
 			return true;
 		}
@@ -271,9 +274,16 @@ export function startSession(deps: {
 	});
 
 	// Кнопка в плеере (F2). Источник включаем после плеера: он сразу просит MAIN прислать дорожку.
+	// Родные субтитры сайта видны, пока выключено и пока у видео нет дорожки Words EX (этап 27):
+	// расширение можно не выключать — видно то, что выбрано в CC сайта, как зеркало.
+	effect(() => {
+		const kind = subtitles.value.kind;
+		overlay.setNative(
+			!tab.enabled.value || kind === "none" || kind === "broken",
+		);
+	});
 	effect(() => {
 		const on = tab.enabled.value;
-		overlay.setNative(!on);
 		// Включение перевод не запускает: источник сейчас пришлёт дорожку заново.
 		if (!on) translation?.setTrack(null);
 		run(

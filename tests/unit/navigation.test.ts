@@ -191,7 +191,6 @@ describe("клавиша × режим × состояние", () => {
 		["выкл", OFF, "ArrowRight", 2900, OFF, [P], null],
 		["выкл", OFF, "ArrowDown", 2900, OFF, [P], null],
 		["выкл", OFF, "Space", 2900, OFF, [P], null],
-		["выкл", OFF, "KeyH", 2900, OFF, [P], null],
 		["выкл", OFF, "ArrowUp", 2900, OFF, [P], null],
 		// «На слух», ничего не показано.
 		["на слух", IDLE, "ArrowLeft", 2900, peek(0), ["seek", "show", "play"], 0],
@@ -200,16 +199,6 @@ describe("клавиша × режим × состояние", () => {
 		["на слух", IDLE, "Space", 2900, IDLE, [P], null],
 		// ↑ без показанной фразы ничего не делает и сайту не уходит.
 		["на слух", IDLE, "ArrowUp", 2900, IDLE, [S], null],
-		["на слух", IDLE, "KeyH", 2900, follow(0), ["mode", "show"], null],
-		[
-			"на слух, между фразами",
-			IDLE,
-			"KeyH",
-			4000,
-			follow(-1),
-			["mode", "hide"],
-			null,
-		],
 		// «На слух», подсмотр ждёт паузы.
 		[
 			"подсмотр",
@@ -249,15 +238,6 @@ describe("клавиша × режим × состояние", () => {
 			["reveal"],
 			null,
 		],
-		[
-			"подсмотр: H отменяет паузу",
-			peek(1),
-			"KeyH",
-			5500,
-			follow(1),
-			["mode", "show"],
-			null,
-		],
 		// «На слух», на паузе в конце фразы.
 		[
 			"пауза подсмотра",
@@ -295,15 +275,6 @@ describe("клавиша × режим × состояние", () => {
 			["hide", "play"],
 			null,
 		],
-		[
-			"пауза подсмотра",
-			peek(1, false),
-			"KeyH",
-			7000,
-			follow(-1),
-			["mode", "hide"],
-			null,
-		],
 		// «Всегда», между фразами.
 		[
 			"всегда, нет фразы",
@@ -334,15 +305,6 @@ describe("клавиша × режим × состояние", () => {
 		],
 		["всегда, нет фразы", follow(-1), "Space", 4000, follow(-1), [P], null],
 		["всегда, нет фразы", follow(-1), "ArrowUp", 4000, follow(-1), [S], null],
-		[
-			"всегда, нет фразы",
-			follow(-1),
-			"KeyH",
-			4000,
-			IDLE,
-			["mode", "hide"],
-			null,
-		],
 		// «Всегда», идёт фраза: без паузы и без play.
 		[
 			"всегда, фраза ≥ 0,7 с: ← на фразу раньше, не в начало текущей",
@@ -391,7 +353,6 @@ describe("клавиша × режим × состояние", () => {
 			["reveal"],
 			null,
 		],
-		["всегда, фраза", follow(1), "KeyH", 6000, IDLE, ["mode", "hide"], null],
 		// «Всегда», своя перемотка ещё не дошла: время старое, считаем от цели.
 		[
 			"всегда, перемотка в пути",
@@ -455,22 +416,10 @@ describe("клавиша × режим × состояние", () => {
 		expect(target(step)).toBe(seekTo);
 	});
 
-	it("H пишет режим в эффекте", () => {
-		expect(onKey(IDLE, "KeyH", 2900, cues).effects[0]).toEqual({
-			type: "mode",
-			mode: "always",
-		});
-		expect(onKey(follow(0), "KeyH", 2900, cues).effects[0]).toEqual({
-			type: "mode",
-			mode: "hear",
-		});
-	});
-
-	it("без субтитров стрелки уходят сайту, H — наша", () => {
+	it("без субтитров стрелки уходят сайту", () => {
 		expect(onKey(follow(-1), "ArrowLeft", 2000, []).effects).toEqual([
 			{ type: "passThrough" },
 		]);
-		expect(onKey(IDLE, "KeyH", 2000, []).state).toEqual(follow(-1));
 	});
 });
 

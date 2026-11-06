@@ -13,8 +13,7 @@ export type NavKey =
 	| "ArrowUp"
 	| "Space"
 	// Правый Shift: пауза и продолжение в обоих режимах (DECISIONS п. 104).
-	| "ShiftRight"
-	| "KeyH";
+	| "ShiftRight";
 
 export type NavState =
 	// Выключено (F2): сайт работает как обычно.
@@ -33,7 +32,6 @@ export type Effect =
 	| { type: "hide" }
 	// ↑: показать или скрыть перевод показанной фразы. Новая фраза приходит со скрытым (F3).
 	| { type: "reveal" }
-	| { type: "mode"; mode: Mode }
 	| { type: "swallow" }
 	| { type: "passThrough" };
 
@@ -196,21 +194,13 @@ export function onKey(
 ): Step {
 	if (state.kind === "off") return { state, effects: [PASS] };
 	if (key === "ShiftRight") return shiftKey(state, paused);
-	if (key === "KeyH") {
-		const mode: Mode = state.kind === "follow" ? "hear" : "always";
-		const step = onMode(state, mode, nowMs, cues);
-		return {
-			state: step.state,
-			effects: [{ type: "mode", mode }, ...step.effects],
-		};
-	}
 	if (cues.length === 0) return { state, effects: [PASS] };
 	return state.kind === "follow"
 		? followKey(state, key, nowMs, cues)
 		: hearKey(state, key, nowMs, cues);
 }
 
-/** Смена режима (H или меню). Подсмотр отменяется вместе с отложенной паузой (F3). */
+/** Смена режима (кнопка или E). Подсмотр отменяется вместе с отложенной паузой (F3). */
 export function onMode(
 	state: NavState,
 	mode: Mode,

@@ -3,7 +3,8 @@ import { insetOf, watchInset } from "../controls-inset";
 
 // Разметка панели снята с живой серии 26.10.2026 (tests/fixtures/netflix-page.html).
 // Кнопки лежат в обёртках, между ними — распорки; классы хешированные, поэтому копируем их у соседей.
-const ANCHOR = '[data-uia="control-audio-subtitle"]';
+// Кнопка полноэкранного режима: `control-fullscreen-enter`, на весь экран — `-exit`.
+const ANCHOR = '[data-uia^="control-fullscreen"]';
 // Нижняя панель: ползунок и кнопки. Спрятанную Netflix убирает из DOM целиком.
 const BOTTOM = ".watch-video--bottom-controls-container";
 
@@ -12,7 +13,7 @@ export interface NetflixChrome extends PlayerChrome {
 	moveTo(root: HTMLElement): void;
 }
 
-/** Кнопка Words EX — перед кнопкой «Аудио и субтитры» (F2). */
+/** Кнопка Words EX — крайняя справа, после полноэкранного режима, через распорку (F2, этап 27). */
 export function createNetflixChrome(initial: HTMLElement): NetflixChrome {
 	let root = initial;
 	let replace = () => {};
@@ -45,7 +46,7 @@ export function createNetflixChrome(initial: HTMLElement): NetflixChrome {
 					gap.className = spacer.className;
 					gap.style.cssText = spacer.style.cssText;
 				}
-				anchorSlot.before(slot, gap);
+				anchorSlot.after(gap, slot);
 			};
 			// Netflix убирает панель, когда она прячется, и рисует заново при движении мыши.
 			const observer = new MutationObserver(place);

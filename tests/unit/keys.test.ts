@@ -21,12 +21,11 @@ function press(init: KeyboardEventInit, target: EventTarget = document.body) {
 }
 
 describe("listenKeys", () => {
-	it("H — по физической клавише, и на русской раскладке", () => {
+	it("H больше не наша (этап 27): уходит сайту", () => {
 		expect(press({ key: "h", code: "KeyH" })).toEqual({
-			keys: ["KeyH"],
-			prevented: true,
+			keys: [],
+			prevented: false,
 		});
-		expect(press({ key: "р", code: "KeyH" }).keys).toEqual(["KeyH"]);
 	});
 
 	it("E — по физической клавише, и на русской раскладке (этап 3c)", () => {
@@ -62,11 +61,11 @@ describe("listenKeys", () => {
 	});
 
 	it("с модификаторами и чужие клавиши не трогает", () => {
-		expect(press({ key: "H", code: "KeyH", shiftKey: true })).toEqual({
+		expect(press({ key: "E", code: "KeyE", shiftKey: true })).toEqual({
 			keys: [],
 			prevented: false,
 		});
-		expect(press({ key: "h", code: "KeyH", metaKey: true }).keys).toEqual([]);
+		expect(press({ key: "e", code: "KeyE", metaKey: true }).keys).toEqual([]);
 		expect(press({ key: "j", code: "KeyJ" }).keys).toEqual([]);
 	});
 
@@ -76,7 +75,7 @@ describe("listenKeys", () => {
 		expect(
 			press({ key: "Shift", code: "ShiftRight", shiftKey: true }, input).keys,
 		).toEqual([]);
-		expect(press({ key: "р", code: "KeyH" }, input)).toEqual({
+		expect(press({ key: "у", code: "KeyE" }, input)).toEqual({
 			keys: [],
 			prevented: false,
 		});

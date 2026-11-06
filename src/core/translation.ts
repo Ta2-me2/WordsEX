@@ -16,6 +16,8 @@ export interface TranslatorInfo {
 	vendor?: string;
 	/** Сколько пачек переводить одновременно (F14 «лимиты»); по умолчанию 1. */
 	parallel?: number;
+	/** Сколько запросов в минуту разрешает тариф; нет — не ограничиваем. */
+	rpm?: number;
 	/** Цена за 1M токенов (F14); есть только у платных. */
 	price?: Price;
 }
@@ -297,6 +299,8 @@ export interface TranslationView {
 	look: "open" | "blur" | "note";
 	/** Подпись запасного перевода: кто перевёл и почему не основной (F4). */
 	source?: string;
+	/** Перевод готовится: доля переведённых фраз серии, 0…1 — полоса под надписью (этап 27). */
+	progress?: number;
 }
 
 /**
@@ -333,11 +337,19 @@ export function translationView(input: {
 	vendor?: string;
 	/** Короткое имя облачного переводчика — для подсказки запасного перевода. */
 	cloud?: string;
+	/** Доля переведённых фраз серии, 0…1. */
+	progress?: number;
 }): TranslationView | null {
-	const { mode, display, reveal, ru, pack, fallback } = input;
+	const { mode, display, reveal, ru, pack, fallback, progress } = input;
 	if (!ru) {
 		if (!reveal) return null;
-		return { text: noteFor(pack, input.vendor), look: "note" };
+		const view: TranslationView = {
+			text: noteFor(pack, input.vendor),
+			look: "note",
+		};
+		if (isPreparing(pack) && progress !== undefined)
+			view.progress = Math.min(1, Math.max(0, progress));
+		return view;
 	}
 	const source = fallback
 		? { source: fallbackLabel(fallback, input.cloud) }
@@ -347,19 +359,24 @@ export function translationView(input: {
 	return { text: ru, look: display, ...source };
 }
 
-function noteFor(pack: PackKind, vendor = "провайдера"): string {
+// Перевод идёт, просто до этой фразы ещё не дошёл.
+const isPreparing = (pack: PackKind) =>
+	pack === "checking" || pack === "ready" || pack === "downloading";
+
+// Подписи в плеере — по-английски (этап 27: весь интерфейс на английском).
+function noteFor(pack: PackKind, vendor = "provider"): string {
 	switch (pack) {
 		case "unavailable":
-			return "перевод недоступен в этом браузере";
+			return "Translation isn't available in this browser";
 		case "needs-download":
-			return "нажмите кнопку Words EX, чтобы скачать перевод";
+			return "Click the Words EX button to download translation";
 		case "needs-key":
-			return `нужен ключ ${vendor} в настройках Words EX`;
+			return `Add your ${vendor} key in Words EX settings`;
 		case "bad-key":
-			return `ключ ${vendor} не подошёл — проверьте его в настройках Words EX`;
+			return `The ${vendor} key didn't work — check it in Words EX settings`;
 		case "confirm":
-			return "ответьте на вопрос Words EX о переводе";
+			return "Answer the Words EX question about translation";
 		default:
-			return "перевод готовится…";
+			return "Translating…";
 	}
 }

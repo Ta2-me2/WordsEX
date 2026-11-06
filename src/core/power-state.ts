@@ -1,8 +1,9 @@
 import { computed, effect, type ReadonlySignal, signal } from "@preact/signals";
 import type { Mode } from "./navigation";
 
-// Вкл/выкл и режим (F2, этап 3c, DECISIONS п. 108). Кнопка в плеере включает навсегда: все
-// вкладки и видео, пока не выключишь. Клавиша E — только это видео, в последнем режиме.
+// Вкл/выкл и режим (F2, этап 3c, DECISIONS п. 108, 183). Кнопка в плеере и клавиша E идут одним
+// циклом выкл → «всегда» → «на слух» → выкл: кнопка — навсегда, все вкладки и видео; E — только
+// это видео, от того, что на нём сейчас.
 
 /** Состояние: включено ли и в каком режиме. У выключенного `mode` — последний выбранный. */
 export interface Power {
@@ -19,12 +20,10 @@ export interface PowerState {
 	touched: ReadonlySignal<number>;
 	/** Кнопка в плеере: выкл → «всегда» → «на слух» → выкл. Навсегда, временное снимается. */
 	cycle(): void;
-	/** Клавиша E: включить это видео в последнем режиме или выключить его. */
-	toggleVideo(): void;
+	/** Клавиша E: тот же цикл, но только для этого видео. */
+	cycleVideo(): void;
 	/** Крестик на вопросе о цене: выключить только это видео. */
 	offForVideo(): void;
-	/** H: режим того, что сейчас действует; запоминается как последний. */
-	setMode(mode: Mode): void;
 }
 
 /** Общее состояние: в расширении — `chrome.storage.local`, его видят все вкладки. */
@@ -78,6 +77,14 @@ const writtenAt = (raw: unknown) => {
 };
 
 const same = (a: Power, b: Power) => a.on === b.on && a.mode === b.mode;
+
+/** Следующий шаг цикла: выкл → «всегда» → «на слух» → выкл (выключенное помнит режим). */
+const nextPower = ({ on, mode }: Power): Power =>
+	!on
+		? { on: true, mode: "always" }
+		: mode === "always"
+			? { on: true, mode: "hear" }
+			: { on: false, mode };
 
 /**
  * Состояние вкладки. `videoId` — открытое видео (по адресу страницы): временное включение
@@ -161,32 +168,18 @@ export function createPowerState(deps: {
 		temporary: computed(() => ownVideo.value !== null),
 		touched,
 		cycle() {
-			const { on, mode } = current.peek();
+			const next = nextPower(current.peek());
 			video.value = null;
-			saveGlobal(
-				!on
-					? { on: true, mode: "always" }
-					: mode === "always"
-						? { on: true, mode: "hear" }
-						: { on: false, mode },
-			);
+			saveGlobal(next);
 			touch();
 		},
-		toggleVideo() {
-			const { on, mode } = current.peek();
-			setVideo(
-				on ? { on: false, mode } : { on: true, mode: global.peek().mode },
-			);
+		cycleVideo() {
+			if (!videoId.peek()) return;
+			setVideo(nextPower(current.peek()));
 			touch();
 		},
 		offForVideo() {
 			setVideo({ on: false, mode: current.peek().mode });
-			touch();
-		},
-		setMode(mode) {
-			const own = ownVideo.peek();
-			if (own) video.value = { ...own, mode };
-			if (global.peek().mode !== mode) saveGlobal({ ...global.peek(), mode });
 			touch();
 		},
 	};

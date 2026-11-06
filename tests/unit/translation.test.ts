@@ -309,7 +309,7 @@ describe("translationView", () => {
 			true,
 			undefined,
 			"ready",
-			{ text: "перевод готовится…", look: "note" },
+			{ text: "Translating…", look: "note" },
 		],
 		[
 			"пакет качается",
@@ -318,7 +318,7 @@ describe("translationView", () => {
 			true,
 			undefined,
 			"downloading",
-			{ text: "перевод готовится…", look: "note" },
+			{ text: "Translating…", look: "note" },
 		],
 		[
 			"нужен пакет",
@@ -327,7 +327,10 @@ describe("translationView", () => {
 			true,
 			undefined,
 			"needs-download",
-			{ text: "нажмите кнопку Words EX, чтобы скачать перевод", look: "note" },
+			{
+				text: "Click the Words EX button to download translation",
+				look: "note",
+			},
 		],
 		[
 			"недоступен",
@@ -336,7 +339,7 @@ describe("translationView", () => {
 			true,
 			undefined,
 			"unavailable",
-			{ text: "перевод недоступен в этом браузере", look: "note" },
+			{ text: "Translation isn't available in this browser", look: "note" },
 		],
 		[
 			"Claude без ключа",
@@ -345,7 +348,7 @@ describe("translationView", () => {
 			true,
 			undefined,
 			"needs-key",
-			{ text: "нужен ключ Anthropic в настройках Words EX", look: "note" },
+			{ text: "Add your Anthropic key in Words EX settings", look: "note" },
 		],
 		[
 			"ключ отвергнут",
@@ -355,7 +358,7 @@ describe("translationView", () => {
 			undefined,
 			"bad-key",
 			{
-				text: "ключ Anthropic не подошёл — проверьте его в настройках Words EX",
+				text: "The Anthropic key didn't work — check it in Words EX settings",
 				look: "note",
 			},
 		],
@@ -366,7 +369,7 @@ describe("translationView", () => {
 			true,
 			undefined,
 			"confirm",
-			{ text: "ответьте на вопрос Words EX о переводе", look: "note" },
+			{ text: "Answer the Words EX question about translation", look: "note" },
 		],
 		[
 			"Claude без ключа, без ↑",
@@ -401,8 +404,31 @@ describe("translationView", () => {
 				pack: "needs-key",
 				vendor,
 			})?.text;
-		expect(note("Gemini")).toBe("нужен ключ Gemini в настройках Words EX");
-		expect(note()).toBe("нужен ключ провайдера в настройках Words EX");
+		expect(note("Gemini")).toBe("Add your Gemini key in Words EX settings");
+		expect(note()).toBe("Add your provider key in Words EX settings");
+	});
+
+	it("перевод готовится — доля серии для полосы; у других пояснений её нет", () => {
+		const view = (
+			pack: Parameters<typeof translationView>[0]["pack"],
+			progress?: number,
+		) =>
+			translationView({
+				mode: "hear",
+				display: "blur",
+				reveal: true,
+				ru: undefined,
+				pack,
+				progress,
+			});
+		expect(view("ready", 0.42)).toEqual({
+			text: "Translating…",
+			look: "note",
+			progress: 0.42,
+		});
+		expect(view("ready", 1.3)?.progress).toBe(1);
+		expect(view("ready")?.progress).toBeUndefined();
+		expect(view("needs-download", 0.5)?.progress).toBeUndefined();
 	});
 
 	it("запасной перевод — с подписью причины; скрытый — без неё", () => {

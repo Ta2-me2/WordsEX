@@ -27,7 +27,15 @@ export interface KnownSummary {
 	at: number;
 	/** Время `Library.json` у списка из Words через мост; у списка из файла его нет. */
 	changedAt?: string;
+	/** Версия сверки коллекции с Words (`SYNC_VERSION`): другая — снимок берём заново. */
+	syncVersion?: number;
 }
+
+/**
+ * Растёт, когда сверка со снимком Words начинает делать больше: 1 — удалённое в Words уходит из
+ * коллекции (06.11.2026). Сводка со старой версией — повод взять снимок, даже если Words не менялся.
+ */
+export const SYNC_VERSION = 1;
 
 export const isKnownSummary = (v: unknown): v is KnownSummary =>
 	typeof v === "object" && v !== null && "file" in v && "words" in v;

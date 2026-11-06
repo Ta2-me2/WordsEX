@@ -1,4 +1,10 @@
-import { type KnownSummary, type KnownTerms, knownTerms } from "./known";
+import {
+	type KnownPack,
+	type KnownSummary,
+	type KnownTerms,
+	knownTerms,
+	SYNC_VERSION,
+} from "./known";
 import type { WordsBridge } from "./ports";
 
 // Известные слова из Words через мост (этап М3, docs/BRIDGE.md): `hello` → при новом
@@ -17,12 +23,33 @@ export function linkOf(code: string, error: string): BridgeLink {
 	return { link: "error", code, error };
 }
 
+/** Все написания профиля en→ru в снимке, в нижнем регистре: слова, выражения, фразы. */
+export function presentTerms(pack: KnownPack): Set<string> {
+	const profiles = new Set(
+		pack.profiles
+			.filter((p) => p.learningCode === "en" && p.nativeCode === "ru")
+			.map((p) => p.id),
+	);
+	return new Set(
+		pack.entries
+			.filter((entry) => profiles.has(entry.profileID))
+			.map((entry) => entry.term.trim().toLowerCase()),
+	);
+}
+
 export function createKnownSync(deps: {
 	bridge: WordsBridge;
 	/** Сводка текущего списка `known`. */
 	summary(): Promise<KnownSummary | undefined>;
-	/** Заменить список словами из Words; пишет сводку с `changedAt`. */
-	apply(terms: KnownTerms, changedAt: string): Promise<void>;
+	/**
+	 * Заменить список словами из Words; пишет сводку с `changedAt`. `present` — все написания
+	 * профиля en→ru в нижнем регистре: по ним коллекция узнаёт удалённое в Words.
+	 */
+	apply(
+		terms: KnownTerms,
+		changedAt: string,
+		present: ReadonlySet<string>,
+	): Promise<void>;
 	setLink(link: BridgeLink): Promise<void>;
 }): { sync(): Promise<BridgeLink> } {
 	const finish = async (link: BridgeLink) => {
@@ -35,7 +62,10 @@ export function createKnownSync(deps: {
 			const hello = await deps.bridge.hello();
 			if (!hello.ok) return finish(linkOf(hello.code, hello.error));
 			const known = await deps.summary();
-			if (known?.changedAt === hello.value.changedAt)
+			if (
+				known?.changedAt === hello.value.changedAt &&
+				known.syncVersion === SYNC_VERSION
+			)
 				return finish({ link: "linked" });
 			const snap = await deps.bridge.snapshot();
 			if (!snap.ok) return finish(linkOf(snap.code, snap.error));
@@ -49,7 +79,7 @@ export function createKnownSync(deps: {
 					error: e instanceof Error ? e.message : String(e),
 				});
 			}
-			await deps.apply(terms, snap.value.changedAt);
+			await deps.apply(terms, snap.value.changedAt, presentTerms(snap.value));
 			return finish({ link: "linked" });
 		} catch (e) {
 			return finish({ link: "error", code: "unknown", error: String(e) });

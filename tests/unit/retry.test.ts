@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	classify,
 	MAX_WAIT_MS,
+	MINUTE_WAIT_MS,
 	providerError,
 	retryAfterOf,
 	retryDelay,
@@ -98,6 +99,42 @@ describe("withRetry", () => {
 		expect(await withRetry(request, { sleep: w.sleep })).toBe("ok");
 		expect(calls()).toBe(3);
 		expect(w.slept).toEqual([3000, 1500]);
+	});
+
+	it("минутная квота — до 6 повторов, пауза до минуты", async () => {
+		const minute = failure(429, { retryAfterMs: 45_000, quota: "minute" });
+		const { request, calls } = flaky(...Array(6).fill(minute));
+		const w = waits();
+		expect(await withRetry(request, { sleep: w.sleep })).toBe("ok");
+		expect(calls()).toBe(7);
+		expect(w.slept).toEqual(Array(6).fill(45_000));
+		expect(retryDelay("limit", 1, 90_000, "minute")).toBe(MINUTE_WAIT_MS);
+	});
+
+	it("перегрузка 503 и 529 — сразу исключение, без пауз", async () => {
+		for (const status of [503, 529]) {
+			const { request, calls } = flaky(failure(status));
+			const w = waits();
+			await expect(
+				withRetry(request, { sleep: w.sleep }),
+			).rejects.toMatchObject({
+				status,
+			});
+			expect(calls()).toBe(1);
+			expect(w.slept).toEqual([]);
+		}
+	});
+
+	it("суточная квота — сразу исключение, без пауз", async () => {
+		const { request, calls } = flaky(
+			failure(429, { retryAfterMs: 5000, quota: "day" }),
+		);
+		const w = waits();
+		await expect(withRetry(request, { sleep: w.sleep })).rejects.toMatchObject({
+			quota: "day",
+		});
+		expect(calls()).toBe(1);
+		expect(w.slept).toEqual([]);
 	});
 
 	it("429 без Retry-After — 1, 2, 4 с, после трёх повторов — исключение", async () => {

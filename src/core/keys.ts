@@ -1,6 +1,6 @@
 import type { NavKey } from "./navigation";
 
-/** Клавиши расширения: навигация F3 и E — включить или выключить это видео (этап 3c). */
+/** Клавиши расширения: навигация F3 и E — режимы только этого видео (этап 27). */
 export type Key = NavKey | "KeyE";
 
 const KEYS: Record<string, NavKey> = {
@@ -30,12 +30,12 @@ function isTyping(event: KeyboardEvent): boolean {
 export function listenKeys(handle: (key: Key) => boolean): void {
 	const held = new Set<string>();
 	const swallow = (event: KeyboardEvent) => {
-		// H и E — по физической клавише: на русской раскладке `key` = «р» и «у».
+		// E — по физической клавише: на русской раскладке `key` = «у».
 		// Правый Shift — пауза и продолжение: всё управление под правой рукой (F3).
 		const rightShift = event.code === "ShiftRight";
 		const key = rightShift
 			? "ShiftRight"
-			: event.code === "KeyH" || event.code === "KeyE"
+			: event.code === "KeyE"
 				? event.code
 				: KEYS[event.key];
 		if (!key || event.ctrlKey || event.metaKey || event.altKey) return false;

@@ -1,5 +1,6 @@
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
+import LOGO from "../../assets/logo-96.png?inline";
 import type { PowerState } from "../power-state";
 import type { PackState, TranslationControl } from "../translate-runner";
 import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
@@ -105,10 +106,12 @@ function Bars({
 const FLASH_MS = 1500;
 const NOTICE_MS = 4000;
 
-// Значок: «EX» в рамке. Включено — рамка залита, только это видео — рамка пунктиром.
+// Значок — логотип Words (этап 27): выключено — серый и приглушённый, включено — цветной,
+// только это видео — с пунктирной рамкой. Картинка встроена data-URL: без web_accessible_resources.
 const ICON = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none">
-<rect x="1.5" y="5.5" width="21" height="13" rx="3" stroke="currentColor" stroke-width="2"/>
-<text x="12" y="15.4" text-anchor="middle" font-size="8.5" font-weight="700" font-family="system-ui, sans-serif" fill="currentColor">EX</text>
+<defs><filter id="words-ex-gray"><feColorMatrix type="saturate" values="0"/></filter></defs>
+<rect x="1.75" y="1.75" width="20.5" height="20.5" rx="5.5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2" visibility="hidden"/>
+<image href="${LOGO}" x="2.5" y="2.5" width="19" height="19"/>
 </svg>`;
 
 // События, по которым сайт ставит паузу или разворачивает плеер: до него они доходить не должны.
@@ -157,8 +160,8 @@ export function mountPowerButton(
 	button.innerHTML = ICON;
 	// E — включить только это видео (этап 3c): клавиша в подсказке, как у кнопок YouTube.
 	button.setAttribute("aria-keyshortcuts", "e");
-	const rect = button.querySelector("rect");
-	const text = button.querySelector("text");
+	const ring = button.querySelector("rect");
+	const logo = button.querySelector("image");
 	effect(() => {
 		const on = power.enabled.value;
 		const temporary = power.temporary.value;
@@ -172,9 +175,14 @@ export function mountPowerButton(
 		button.dataset.mode = on ? power.mode.value : "off";
 		button.dataset.temporary = String(temporary);
 		button.dataset.status = status;
-		rect?.setAttribute("fill", on ? "currentColor" : "none");
-		rect?.setAttribute("stroke-dasharray", temporary ? "3 2" : "none");
-		text?.setAttribute("fill", on ? "#000" : "currentColor");
+		ring?.setAttribute("visibility", temporary ? "visible" : "hidden");
+		if (on) {
+			logo?.removeAttribute("filter");
+			logo?.removeAttribute("opacity");
+		} else {
+			logo?.setAttribute("filter", "url(#words-ex-gray)");
+			logo?.setAttribute("opacity", "0.6");
+		}
 	});
 
 	const host = document.createElement("div");
@@ -190,7 +198,7 @@ export function mountPowerButton(
 	isolate(host);
 	isolate(button);
 
-	// Вспышка с новым состоянием после кнопки, E или H: значок маленький, режим по нему не видно.
+	// Вспышка с новым состоянием после кнопки или E: значок маленький, режим по нему не видно.
 	const flash = signal<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// Сообщение (F1) не перебивает вспышку режима после клика: ждёт её конца.

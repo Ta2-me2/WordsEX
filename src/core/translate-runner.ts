@@ -1,4 +1,5 @@
 import {
+	computed,
 	effect,
 	type ReadonlySignal,
 	type Signal,
@@ -13,7 +14,7 @@ import {
 } from "./asr";
 import type { Cue } from "./cues";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
-import { classify, type RetryOptions, withRetry } from "./retry";
+import { classify, type RetryOptions, sleep, withRetry } from "./retry";
 import {
 	type BatchOutcome,
 	batchesOf,
@@ -40,6 +41,11 @@ export interface TranslateResult {
 	/** Переведено запасным провайдером (F4 «Отказ, лимит или ошибка»). */
 	fallback: number;
 	failed: number;
+	/**
+	 * Фраз, которые основной не перевёл из-за лимита, перегрузки или сети: у них запасной перевод
+	 * или прежний из кэша. Их переводит следующий проход (`createTranslation`). Нет — поля нет.
+	 */
+	later?: number;
 }
 
 /** Повторы запросов: есть ли сеть и чем ждать (в тестах — подделка). */
@@ -50,9 +56,10 @@ type RetryDeps = Pick<RetryOptions, "online" | "sleep">;
  * вперёд, потом назад, по `info.parallel` пачек сразу. Каждая пачка сразу пишется в кэш,
  * поэтому прерванный перевод продолжится с места.
  *
- * Лимит и сбой сети — повторы с паузой (`withRetry`), потом запасной переводчик; отказ модели
- * и невалидный ответ — сразу запасной. Строки запасного помечены причиной; «лимит/сеть» при
- * следующем открытии переводятся заново (`missingCues`).
+ * Лимит и сбой сети — повторы с паузой (`withRetry`), перегрузка — без повторов, потом запасной
+ * переводчик; отказ модели и невалидный ответ — сразу запасной. После такого сбоя проход основного
+ * больше не зовёт: новые фразы сразу переводит запасной, уже переведённые остаются. Строки
+ * запасного помечены причиной; «лимит/сеть» переводит заново следующий проход (`missingCues`).
  */
 export async function translateTrack(deps: {
 	translator: Translator;
@@ -80,14 +87,10 @@ export async function translateTrack(deps: {
 		fallback: 0,
 		failed: 0,
 	};
-	// Основной уже подводил лимитом или сетью: дальше пробуем его один раз, без пауз.
-	// Так выключенная сеть не стоит паузы на каждой пачке, а вернувшаяся — подхватывается.
-	let degraded = false;
-	const retryOptions = (): RetryOptions => ({
-		...deps.retry,
-		signal,
-		quick: degraded,
-	});
+	// Основной подвёл лимитом, перегрузкой или сетью: в этом проходе его больше не зовём —
+	// фразы не ждут его на каждой пачке. Вернётся — переведёт следующий проход.
+	let stalled: "limit" | "network" | undefined;
+	const retryOptions = (): RetryOptions => ({ ...deps.retry, signal });
 	let record: TranslationRecord | null = null;
 	try {
 		record = await store.getTranslation(head.key);
@@ -138,8 +141,11 @@ export async function translateTrack(deps: {
 			deps.videoKey,
 		);
 		prep = prepTry.prep;
-		if (prepTry.degraded) degraded = true;
+		stalled = prepTry.degraded;
 	}
+	const later = (n: number) => {
+		result.later = (result.later ?? 0) + n;
+	};
 
 	const translateOne = async (batch: readonly Cue[]) => {
 		const first = batch[0];
@@ -148,29 +154,39 @@ export async function translateTrack(deps: {
 		let outcome: BatchOutcome | null = null;
 		// Фразы без перевода основного и почему.
 		const failed = new Map<string, FallbackReason>();
-		try {
-			outcome = await withRetry(
-				() =>
-					translator.translateBatch(batch, signal, {
-						...neighborsOf(cues, batch),
-						prep,
-						videoKey: deps.videoKey,
-					}),
-				retryOptions(),
-			);
-		} catch (error) {
-			if (signal.aborted) return;
-			const trouble = classify(error);
-			console.warn("[Words EX] пачка не переведена", error);
-			deps.onError?.(error);
-			// Ключ отвергнут — не прячем это запасным переводом: вкладка покажет «ключ не подошёл».
-			if (trouble === "bad-key") {
-				result.failed += batch.length;
-				return;
+		if (stalled) {
+			// Фразе с прежним переводом (запасным из кэша) нового запасного не нужно.
+			later(batch.length);
+			const fresh = batch.filter((cue) => !record?.byCue[cue.id]);
+			if (!fresh.length) return;
+			for (const cue of fresh) failed.set(cue.id, stalled);
+		} else
+			try {
+				outcome = await withRetry(
+					() =>
+						translator.translateBatch(batch, signal, {
+							...neighborsOf(cues, batch),
+							prep,
+							videoKey: deps.videoKey,
+						}),
+					retryOptions(),
+				);
+			} catch (error) {
+				if (signal.aborted) return;
+				const trouble = classify(error);
+				console.warn("[Words EX] пачка не переведена", error);
+				deps.onError?.(error);
+				// Ключ отвергнут — не прячем это запасным переводом: вкладка покажет «ключ не подошёл».
+				if (trouble === "bad-key") {
+					result.failed += batch.length;
+					return;
+				}
+				if (trouble === "limit" || trouble === "network") {
+					stalled = trouble;
+					later(batch.length);
+				}
+				for (const cue of batch) failed.set(cue.id, trouble);
 			}
-			if (trouble === "limit" || trouble === "network") degraded = true;
-			for (const cue of batch) failed.set(cue.id, trouble);
-		}
 		if (signal.aborted) return;
 		const ids = new Set(batch.map((cue) => cue.id));
 		// Автосубтитры: модель режет пачку на свои фразы — их id лежат внутри её слов (этап 11b).
@@ -273,6 +289,17 @@ export async function translateTrack(deps: {
 /** Как часто смотреть, не ждёт ли пачка текущего места свободного воркера. */
 export const RUSH_MS = 250;
 
+/**
+ * Паузы перед новыми проходами, пока облако занято (перегрузка, лимит, сеть): 15 с, 30 с, потом
+ * раз в минуту, всего около получаса. Проход после сбоя шлёт один-два запроса, поэтому суточную
+ * квоту бесплатного Gemini это не съест.
+ */
+export const RETRY_LATER_MS: readonly number[] = [
+	15_000,
+	30_000,
+	...Array<number>(30).fill(60_000),
+];
+
 const SAMPLE_SIZE = 20;
 
 // Dev-сборка: 20 случайных фраз автосубтитров с соседями — проверить нарезку на глаз.
@@ -295,8 +322,8 @@ function logSample(cues: readonly Cue[]) {
 
 /**
  * Подготовка дорожки (F4, шаг 1): из кэша или одним запросом с повторами. Не вышло — переводим
- * без неё и в кэш ничего не пишем: при следующем открытии попробуем снова. `degraded` —
- * не вышло из-за лимита или сети: пачкам не ждать.
+ * без неё и в кэш ничего не пишем: следующий проход попробует снова. `degraded` —
+ * не вышло из-за лимита, перегрузки или сети: пачкам основного не ждать.
  */
 async function prepared(
 	translator: Translator,
@@ -306,7 +333,7 @@ async function prepared(
 	cues: readonly Cue[],
 	retry: RetryOptions,
 	videoKey: string | undefined,
-): Promise<{ prep?: Prep; degraded?: boolean }> {
+): Promise<{ prep?: Prep; degraded?: "limit" | "network" }> {
 	const { prepare } = translator;
 	const signal = retry.signal;
 	if (!prepare) return {};
@@ -334,7 +361,9 @@ async function prepared(
 		if (signal?.aborted) return {};
 		console.warn("[Words EX] подготовка не удалась", error);
 		const trouble = classify(error);
-		return { degraded: trouble === "limit" || trouble === "network" };
+		return trouble === "limit" || trouble === "network"
+			? { degraded: trouble }
+			: {};
 	}
 }
 
@@ -368,6 +397,8 @@ export interface TranslationControl {
 	status: Signal<PackState>;
 	/** Переводы дорожки по id фразы: их показывает оверлей. */
 	translations: Signal<ReadonlyMap<string, CueTranslation>>;
+	/** Доля переведённых фраз дорожки, 0…1, как «X из N» в панели; нет дорожки — `null`. */
+	progress: ReadonlySignal<number | null>;
 	/** Дорожка для перевода; `null` — нет дорожки, выключено или сменилось видео. */
 	setTrack(
 		track: {
@@ -416,6 +447,10 @@ export function createTranslation(deps: {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
 	const translations = signal<ReadonlyMap<string, CueTranslation>>(new Map());
+	const total = signal(0);
+	const progress = computed(() =>
+		total.value ? Math.min(1, translations.value.size / total.value) : null,
+	);
 	let packState: PackState = { kind: "checking" };
 	let packTranslator: Translator | null = null;
 	let choice: TranslatorChoice = deps.choice?.peek() ?? { kind: "pack" };
@@ -448,42 +483,65 @@ export function createTranslation(deps: {
 		job = current;
 		const startedAt = Date.now();
 		const { cues: heuristic, words } = wanted;
-		void translateTrack({
-			translator,
-			store,
-			trackKey: current.trackKey,
-			videoKey: wanted.videoKey,
-			cues: wanted.cues,
-			signal: current.abort.signal,
-			position: deps.position,
-			retry: deps.retry,
-			batchSize: deps.batchSize,
-			// Запасной — Chrome, если пакет готов; берём на каждой пачке: пакет могли докачать.
-			fallback: usingPack ? undefined : () => packTranslator,
-			onCues: (byCue) => {
-				const next = new Map(translations.peek());
-				for (const [id, t] of Object.entries(byCue)) next.set(id, t);
-				translations.value = next;
-			},
-			onError: (error) => {
-				if (job !== current || !isBadKey(error)) return;
-				badKey = true;
-				refresh();
-			},
-		}).then(({ cached, translated, fallback, failed }) => {
-			if (job !== current) return;
-			job = null;
-			const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-			console.info(
-				`[Words EX] перевод ${current.trackKey}: из кэша ${cached}, переведено ${translated}` +
-					(fallback ? `, запасной ${fallback}` : "") +
-					(failed ? `, не переведено ${failed}` : "") +
-					`, за ${seconds} с`,
-			);
-			// Критерий этапа 11: ≥ 90% из 20 случайных фраз не рвут предложение посередине.
-			if (import.meta.env.DEV && words)
-				logSample(phrasesOf(heuristic, words, llmPhrases(translations.peek())));
-		});
+		const target = wanted;
+		const cloud = translator;
+		let round = 0;
+		const pass = () =>
+			translateTrack({
+				translator: cloud,
+				store,
+				trackKey: current.trackKey,
+				videoKey: target.videoKey,
+				cues: target.cues,
+				signal: current.abort.signal,
+				position: deps.position,
+				retry: deps.retry,
+				batchSize: deps.batchSize,
+				// Запасной — Chrome, если пакет готов; берём на каждой пачке: пакет могли докачать.
+				fallback: usingPack ? undefined : () => packTranslator,
+				onCues: (byCue) => {
+					const next = new Map(translations.peek());
+					for (const [id, t] of Object.entries(byCue)) next.set(id, t);
+					translations.value = next;
+				},
+				onError: (error) => {
+					if (job !== current || !isBadKey(error)) return;
+					badKey = true;
+					refresh();
+				},
+			}).then(({ cached, translated, fallback, failed, later }) => {
+				if (job !== current) return;
+				const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+				console.info(
+					`[Words EX] перевод ${current.trackKey}: из кэша ${cached}, переведено ${translated}` +
+						(fallback ? `, запасной ${fallback}` : "") +
+						(failed ? `, не переведено ${failed}` : "") +
+						`, за ${seconds} с`,
+				);
+				// Облако занято или сети нет: строки уже перевёл запасной, облако пробуем снова,
+				// пока дорожка открыта. Перевод заменится на экране сам.
+				const wait = RETRY_LATER_MS[round];
+				if (later && cloud.info.kind === "cloud" && wait !== undefined) {
+					round++;
+					console.info(
+						`[Words EX] ${later} фраз переведёт ${cloud.info.name ?? cloud.info.provider} позже: повтор через ${wait / 1000} с`,
+					);
+					(deps.retry?.sleep ?? sleep)(wait, current.abort.signal).then(
+						() => {
+							if (job === current) void pass();
+						},
+						() => {},
+					);
+					return;
+				}
+				job = null;
+				// Критерий этапа 11: ≥ 90% из 20 случайных фраз не рвут предложение посередине.
+				if (import.meta.env.DEV && words)
+					logSample(
+						phrasesOf(heuristic, words, llmPhrases(translations.peek())),
+					);
+			});
+		void pass();
 	};
 
 	// Можно ли платному переводить эту дорожку. Claude уже переводил её — докачка не спрашивает.
@@ -612,9 +670,11 @@ export function createTranslation(deps: {
 	return {
 		status,
 		translations,
+		progress,
 		setTrack(track) {
 			if (track?.trackKey !== wanted?.trackKey) translations.value = new Map();
 			wanted = track;
+			total.value = track?.cues.length ?? 0;
 			if (!track) stop();
 			refresh();
 		},

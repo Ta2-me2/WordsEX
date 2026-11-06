@@ -1,8 +1,9 @@
 import { browser } from "#imports";
 import { isKnownSummary } from "../../core/known";
 import { type BridgeLink, createKnownSync } from "../../core/known-sync";
+import { forgetGoneFromWords } from "../../db/library";
 import type { WordsDb } from "../../db/schema";
-import { saveKnown } from "../../db/serve";
+import { saveKnown, wordsChanged } from "../../db/serve";
 import { BRIDGE_KEY, extensionSettings, KNOWN_KEY } from "../settings";
 import { BRIDGE_SYNC } from "./bridge-client";
 import { createNativeBridge, sendTransport } from "./native-bridge";
@@ -30,8 +31,18 @@ export function serveBridgeSync(
 			const value = await settings.get(KNOWN_KEY);
 			return isKnownSummary(value) ? value : undefined;
 		},
-		apply: async (terms, changedAt) => {
+		apply: async (terms, changedAt, present) => {
 			await saveKnown(db, dictionary, terms, "Words", changedAt);
+			// Words — главный: удалённое там уходит и из коллекции (решение 06.11.2026).
+			const at = Date.parse(changedAt);
+			if (Number.isNaN(at)) return;
+			const gone = await forgetGoneFromWords(db, present, at);
+			if (gone) {
+				console.info(
+					`[Words EX] удалены в Words — убраны из коллекции: ${gone}`,
+				);
+				await wordsChanged();
+			}
 		},
 		// Пишем, только если состояние изменилось: ключ слушает панель.
 		setLink: async (link: BridgeLink) => {

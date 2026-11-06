@@ -229,8 +229,15 @@ export async function refineWord(
 		});
 }
 
-/** Удаляет слово и его клип, если им больше никто не пользуется (слово или фраза серии). */
-export function deleteWord(db: WordsDb, id: string): Promise<void> {
+/**
+ * Удаляет слово и его клип, если им больше никто не пользуется (слово или фраза серии).
+ * `inWords: false` — слова в Words уже нет: отмену туда не ставим.
+ */
+export function deleteWord(
+	db: WordsDb,
+	id: string,
+	{ inWords = true }: { inWords?: boolean } = {},
+): Promise<void> {
 	return db.transaction(
 		"rw",
 		db.words,
@@ -246,7 +253,7 @@ export function deleteWord(db: WordsDb, id: string): Promise<void> {
 				.equals(id)
 				.filter((task) => task.kind === "add" && !task.sending)
 				.delete();
-			if (row?.sentDeck && row.sentTerm)
+			if (inWords && row?.sentDeck && row.sentTerm)
 				await db.outbox.add({
 					kind: "remove",
 					wordId: id,
@@ -268,6 +275,33 @@ export function deleteWord(db: WordsDb, id: string): Promise<void> {
 			if (!used) await db.audio.delete(key);
 		},
 	);
+}
+
+/**
+ * Words — главный (решение пользователя 06.11.2026): слово ушло в Words, а в снимке его библиотеки
+ * нет — его там удалили; убираем и из коллекции. Не трогаем слова в очереди отправки и
+ * доставленные позже снимка (`exportedAt` после `changedAt`): снимок мог их ещё не видеть.
+ * `present` — написания из снимка в нижнем регистре. Возвращает, сколько слов убрано.
+ */
+export async function forgetGoneFromWords(
+	db: WordsDb,
+	present: ReadonlySet<string>,
+	changedAt: number,
+): Promise<number> {
+	const queued = new Set(
+		(await db.outbox.toArray()).flatMap((task) =>
+			task.kind === "pack" ? task.wordIds : [task.wordId],
+		),
+	);
+	const gone = (await db.words.toArray()).filter(
+		(row) =>
+			row.sentTerm !== undefined &&
+			!present.has(row.sentTerm.trim().toLowerCase()) &&
+			!queued.has(row.id) &&
+			(row.exportedAt ?? 0) < changedAt,
+	);
+	for (const row of gone) await deleteWord(db, row.id, { inWords: false });
+	return gone.length;
 }
 
 /** Клип по ключу (F7: «Проиграть»). */

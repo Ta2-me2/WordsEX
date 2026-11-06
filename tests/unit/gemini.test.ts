@@ -5,10 +5,12 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createGeminiTranslator,
+	forgetOverload,
 	type GenerateClient,
 	geminiInfo,
 	geminiTokens,
 	isGeminiModel,
+	quotaOf,
 	retryDelayOf,
 } from "../../src/adapters/translators/gemini";
 import type { Cue } from "../../src/core/cues";
@@ -60,7 +62,10 @@ beforeEach(() => {
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	vi.spyOn(console, "info").mockImplementation(() => {});
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	forgetOverload();
+});
 
 describe("Gemini: запрос", () => {
 	it("3.5 Flash-Lite по умолчанию: thinking minimal, JSON Schema, фильтры выключены", async () => {
@@ -193,6 +198,138 @@ describe("retryDelayOf", () => {
 	});
 });
 
+describe("Gemini: перегрузка 3.5", () => {
+	const overloaded = () =>
+		Object.assign(new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}'), {
+			status: 503,
+		});
+
+	it("503 у 3.5 — тот же запрос уходит в 2.5, минуту 3.5 не трогаем, потом снова 3.5", async () => {
+		let t = 0;
+		const { client, calls } = fakeClient((params) => {
+			if (params.model === "gemini-3.5-flash-lite" && t === 0)
+				throw overloaded();
+			return ok(JSON.stringify(PREP));
+		});
+		const translator = createGeminiTranslator(
+			client,
+			geminiInfo(),
+			undefined,
+			() => t,
+		);
+		expect(await translator.prepare?.(cuesOf(2))).toMatchObject({
+			synopsis: PREP.synopsis,
+		});
+		expect(calls.map((c) => c.model)).toEqual([
+			"gemini-3.5-flash-lite",
+			"gemini-2.5-flash-lite",
+		]);
+		// Запасной — со своими настройками мышления.
+		expect(calls[1]?.config?.thinkingConfig).toEqual({ thinkingBudget: 0 });
+		t = 30_000;
+		await translator.prepare?.(cuesOf(2));
+		expect(calls[2]?.model).toBe("gemini-2.5-flash-lite");
+		t = 61_000;
+		await translator.prepare?.(cuesOf(2));
+		expect(calls[3]?.model).toBe("gemini-3.5-flash-lite");
+	});
+
+	it("2.5 тоже перегружена — 503 уходит наверх, к повторам ядра", async () => {
+		const { client, calls } = fakeClient(() => {
+			throw overloaded();
+		});
+		await expect(
+			createGeminiTranslator(client).prepare?.(cuesOf(2)),
+		).rejects.toMatchObject({ status: 503 });
+		expect(calls).toHaveLength(2);
+	});
+
+	it("2.5 недоступна ключу (404) — наверх уходит 503 от 3.5, дальше 2.5 не пробуем", async () => {
+		const { client, calls } = fakeClient((params) => {
+			if (params.model === "gemini-2.5-flash-lite")
+				throw Object.assign(new Error("no longer available"), {
+					status: 404,
+				});
+			throw overloaded();
+		});
+		const translator = createGeminiTranslator(client);
+		await expect(translator.prepare?.(cuesOf(2))).rejects.toMatchObject({
+			status: 503,
+		});
+		expect(calls.map((c) => c.model)).toEqual([
+			"gemini-3.5-flash-lite",
+			"gemini-2.5-flash-lite",
+		]);
+		await expect(translator.prepare?.(cuesOf(2))).rejects.toMatchObject({
+			status: 503,
+		});
+		expect(calls.map((c) => c.model).slice(2)).toEqual([
+			"gemini-3.5-flash-lite",
+		]);
+	});
+
+	it("у 2.5 запасной нет; другие ошибки 3.5 не переключают", async () => {
+		const { client, calls } = fakeClient(() => {
+			throw overloaded();
+		});
+		await expect(
+			createGeminiTranslator(
+				client,
+				geminiInfo("gemini-2.5-flash-lite"),
+			).prepare?.(cuesOf(2)),
+		).rejects.toMatchObject({ status: 503 });
+		expect(calls).toHaveLength(1);
+		const bad = fakeClient(() => {
+			throw Object.assign(new Error("bad"), { status: 400 });
+		});
+		await expect(
+			createGeminiTranslator(bad.client).prepare?.(cuesOf(2)),
+		).rejects.toMatchObject({ status: 400 });
+		expect(bad.calls).toHaveLength(1);
+	});
+});
+
+describe("quotaOf", () => {
+	const body = (...ids: string[]) =>
+		`got status: 429. ${JSON.stringify({
+			error: {
+				code: 429,
+				details: [
+					{
+						"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+						violations: ids.map((quotaId) => ({ quotaId })),
+					},
+					{ retryDelay: "17s" },
+				],
+			},
+		})}`;
+
+	it.each<[string, string, "minute" | "day" | undefined]>([
+		[
+			"минутная",
+			body("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"),
+			"minute",
+		],
+		[
+			"суточная",
+			body("GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
+			"day",
+		],
+		[
+			"обе — суточная важнее",
+			body(
+				"GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
+				"GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+			),
+			"day",
+		],
+		["нет QuotaFailure", body(), undefined],
+		["не JSON", "quota exceeded", undefined],
+	])("%s", (_, message, quota) => {
+		expect(quotaOf(message)).toBe(quota);
+	});
+});
+
 describe("geminiTokens", () => {
 	it("неявный кэш — чтение, мысли — в выходе", () => {
 		expect(
@@ -241,6 +378,12 @@ describe("geminiInfo", () => {
 			cacheWrite: 0,
 		});
 		expect(free.label).toBe("Gemini 3.5 Flash-Lite (бесплатно)");
+	});
+
+	it("бесплатный тариф: 14 запросов в минуту при лимите 15; платный — без ограничения", () => {
+		expect(geminiInfo("gemini-3.5-flash-lite", true).rpm).toBe(14);
+		expect(geminiInfo("gemini-2.5-flash-lite", true).rpm).toBe(14);
+		expect(geminiInfo().rpm).toBeUndefined();
 	});
 
 	it("isGeminiModel — только известные модели", () => {

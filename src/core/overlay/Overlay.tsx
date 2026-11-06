@@ -293,7 +293,28 @@ export function Overlay({
 			</div>
 			{view && (
 				<div class="ru" data-testid="translation" data-look={view.look}>
-					{view.text}
+					{view.progress === undefined ? (
+						view.text
+					) : (
+						<>
+							<span class="busy">{view.text}</span>
+							<span class="pct" data-testid="translation-pct">
+								{Math.floor(view.progress * 100)}%
+							</span>
+							<div
+								class="bar"
+								role="progressbar"
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-valuenow={Math.floor(view.progress * 100)}
+							>
+								<div
+									class="fill"
+									style={{ width: `${view.progress * 100}%` }}
+								/>
+							</div>
+						</>
+					)}
 					{/* Запасной перевод — маленький значок, кто и почему — в своей подсказке:
 					    `title` над плеером Netflix не показывается. */}
 					{view.source && (

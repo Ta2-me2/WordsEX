@@ -9,7 +9,12 @@ import {
 	READY_DELAY_MS,
 } from "../../src/core/outbox";
 import type { VideoMeta } from "../../src/core/video";
-import { addWord, deleteWord, openVideo } from "../../src/db/library";
+import {
+	addWord,
+	deleteWord,
+	forgetGoneFromWords,
+	openVideo,
+} from "../../src/db/library";
 import {
 	beginTask,
 	dropTask,
@@ -414,5 +419,47 @@ describe("finishTask и очередь с pack", () => {
 		await db.outbox.add(pack({ wordIds: ["a"] }));
 		await deleteWord(db, "a");
 		expect((await tasks()).map((t) => t.kind)).toEqual(["pack"]);
+	});
+});
+
+describe("forgetGoneFromWords: Words — главный", () => {
+	const CHANGED = 1000;
+	const sent = (id: string, term: string, over: Partial<WordRow> = {}) =>
+		word(id, {
+			term,
+			sentTerm: term,
+			sentDeck: "YouTube",
+			exportedAt: 500,
+			...over,
+		});
+
+	it("ушло в Words и там удалено — убираем, отмену в Words не ставим", async () => {
+		await db.words.bulkPut([
+			sent("gone", "Defense"),
+			sent("kept", "think"),
+			word("local", { term: "local" }),
+		]);
+		const n = await forgetGoneFromWords(db, new Set(["think"]), CHANGED);
+		expect(n).toBe(1);
+		expect((await db.words.toArray()).map((w) => w.id).sort()).toEqual([
+			"kept",
+			"local",
+		]);
+		expect(await tasks()).toEqual([]);
+	});
+
+	it("в очереди отправки или доставлено позже снимка — не трогаем", async () => {
+		await db.words.bulkPut([
+			sent("queued", "run"),
+			sent("late", "walk", { exportedAt: CHANGED + 1 }),
+		]);
+		await db.outbox.add({
+			kind: "add",
+			wordId: "queued",
+			readyAt: 0,
+			sending: true,
+		});
+		expect(await forgetGoneFromWords(db, new Set(), CHANGED)).toBe(0);
+		expect(await db.words.count()).toBe(2);
 	});
 });

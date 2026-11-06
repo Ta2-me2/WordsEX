@@ -58,6 +58,32 @@ const STYLE = `
 .ru[data-look="blur"] { filter: blur(6px); }
 .ru[data-look="blur"]:hover { filter: none; }
 .ru[data-look="note"] { font-style: italic; color: #ccc; }
+/* Перевод готовится (этап 27): блик бежит по надписи, полоса — доля переведённых фраз серии. */
+.busy {
+	font-style: normal; color: transparent; -webkit-background-clip: text; background-clip: text;
+	background-image: linear-gradient(90deg, #8f8f8f 0%, #8f8f8f 35%, #fff 50%, #8f8f8f 65%, #8f8f8f 100%);
+	background-size: 250% 100%; animation: busy-shine 1.8s linear infinite;
+}
+.pct { margin-left: 0.4em; font-style: normal; font-variant-numeric: tabular-nums; color: #8f8f8f; }
+.bar {
+	position: relative; width: min(14em, 100%); height: 3px; margin: 0.35em auto 0.1em;
+	border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden;
+}
+.fill {
+	position: absolute; inset: 0 auto 0 0; border-radius: 2px;
+	background: linear-gradient(90deg, #4f7cff, #ffe9a8); transition: width 0.4s ease;
+}
+.bar::after {
+	content: ""; position: absolute; inset: 0; width: 30%;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+	animation: bar-sweep 1.4s ease-in-out infinite;
+}
+@keyframes busy-shine { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+@keyframes bar-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+	.busy, .bar::after { animation: none; }
+	.busy { color: #ccc; background: none; }
+}
 /* Значок запасного перевода: маленький и серый, размывается вместе с переводом.
    Подсказка своя и появляется по наведению на значок. */
 .src { position: relative; display: inline-block; margin-left: 0.35em; color: #8a8a8a; }
@@ -139,7 +165,8 @@ export interface OverlayOptions {
 	nativeCss: string;
 	/** Перевод под репликой (F2, F3): переводы дорожки, режим и способ показа. */
 	translation?: {
-		control: Pick<TranslationControl, "translations" | "status">;
+		control: Pick<TranslationControl, "translations" | "status"> &
+			Partial<Pick<TranslationControl, "progress">>;
 		mode: ReadonlySignal<Mode>;
 		display: ReadonlySignal<Display>;
 	};
@@ -189,6 +216,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			fallback: translated?.fallback,
 			vendor: "vendor" in status ? status.vendor : undefined,
 			cloud: status.kind === "ready" ? status.name : undefined,
+			progress: t.control.progress?.value ?? undefined,
 		});
 	});
 	const host = document.createElement("div");

@@ -24,10 +24,11 @@ describe("YouTube: кнопка в панели", () => {
 		return document.getElementById("movie_player") as HTMLElement;
 	};
 
-	it("встаёт перед кнопкой субтитров, с классом ytp-button", () => {
+	it("встаёт крайней справа, после полноэкранного режима, с классом ytp-button", () => {
 		const b = button();
 		createYoutubeChrome(page()).placeButton(b);
-		expect(b.nextElementSibling?.className).toBe("ytp-subtitles-button");
+		expect(b.previousElementSibling?.className).toBe("ytp-fullscreen-button");
+		expect(b.nextElementSibling).toBeNull();
 		expect(b.classList.contains("ytp-button")).toBe(true);
 	});
 
@@ -39,11 +40,11 @@ describe("YouTube: кнопка в панели", () => {
 		right?.replaceChildren();
 		right?.insertAdjacentHTML(
 			"beforeend",
-			'<button class="ytp-subtitles-button"></button>',
+			'<button class="ytp-subtitles-button"></button><button class="ytp-fullscreen-button"></button>',
 		);
 		await tick();
 		expect(b.isConnected).toBe(true);
-		expect(b.nextElementSibling?.className).toBe("ytp-subtitles-button");
+		expect(b.previousElementSibling?.className).toBe("ytp-fullscreen-button");
 	});
 
 	it("панели ещё нет — встаёт, когда появится", async () => {
@@ -137,17 +138,17 @@ describe("YouTube: кнопка в панели", () => {
 	});
 });
 
-describe("YouTube: значок как у соседей", () => {
+describe("YouTube: значок по соседям, логотип чуть крупнее", () => {
 	it.each([
 		[
 			"новый интерфейс (24×24)",
 			'viewBox="0 0 24 24" width="24" height="24"',
-			["0 0 24 24", "24", "24"],
+			["1 1 22 22", "28", "28"],
 		],
 		[
 			"старый интерфейс (36×36 на 100%)",
 			'viewBox="0 0 36 36" width="100%" height="100%"',
-			["-6 -6 36 36", "100%", "100%"],
+			["-2.2 -2.2 28.4 28.4", "100%", "100%"],
 		],
 	])("%s", (_name, attrs, [viewBox, width, height]) => {
 		// Expand с полем 32×32 стоит первым — эталоном не берём.
@@ -183,14 +184,14 @@ describe("Netflix: кнопка в панели (разметка живой с�
 			hide: () => bottom.replaceChildren(),
 		};
 	};
-	const audio = '[data-uia="control-audio-subtitle"]';
+	const fullscreen = '[data-uia="control-fullscreen-enter"]';
 
-	it("встаёт перед «Аудио и субтитры» в такой же обёртке, с распоркой", () => {
+	it("встаёт после полноэкранного режима в такой же обёртке, через распорку", () => {
 		const { root, show } = page();
 		show();
 		const b = button();
 		createNetflixChrome(root).placeButton(b);
-		const anchor = root.querySelector(audio) as HTMLElement;
+		const anchor = root.querySelector(fullscreen) as HTMLElement;
 		const slot = b.parentElement as HTMLElement;
 		const anchorSlot = anchor.parentElement as HTMLElement;
 		expect(slot.className).toBe(anchorSlot.className);
@@ -199,8 +200,9 @@ describe("Netflix: кнопка в панели (разметка живой с�
 			anchor.firstElementChild?.className,
 		);
 		expect(b.querySelector("svg")).not.toBeNull();
-		const gap = slot.nextElementSibling as HTMLElement;
-		expect(gap.nextElementSibling).toBe(anchorSlot);
+		const gap = slot.previousElementSibling as HTMLElement;
+		expect(gap.previousElementSibling).toBe(anchorSlot);
+		expect(slot.nextElementSibling).toBeNull();
 		expect(gap.style.width).toBe("3rem");
 	});
 
@@ -217,8 +219,8 @@ describe("Netflix: кнопка в панели (разметка живой с�
 		show();
 		await tick();
 		expect(root.querySelectorAll("#words-ex-button")).toHaveLength(1);
-		expect(b.parentElement?.nextElementSibling?.nextElementSibling).toBe(
-			root.querySelector(audio)?.parentElement,
-		);
+		expect(
+			b.parentElement?.previousElementSibling?.previousElementSibling,
+		).toBe(root.querySelector(fullscreen)?.parentElement);
 	});
 });

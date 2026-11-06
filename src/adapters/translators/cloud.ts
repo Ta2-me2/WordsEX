@@ -109,13 +109,21 @@ export function serveLlmPort(
 			return t.translateBatch(req.cues, abort.signal, req.context);
 		})().then(
 			(value) => reply({ id: req.id, ok: true, value }),
-			(error: unknown) =>
+			(error: unknown) => {
+				// Сбой видно и в консоли фона, рядом с расходом токенов: так проще понять причину.
+				if (!abort.signal.aborted)
+					console.warn(
+						`[Words EX] ${req.info.label ?? req.info.provider} ${req.op}: запрос не удался`,
+						failureOf(error),
+						error,
+					);
 				reply({
 					id: req.id,
 					ok: false,
 					error: String(error),
 					...failureOf(error),
-				}),
+				});
+			},
 		);
 	});
 }

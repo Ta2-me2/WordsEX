@@ -118,34 +118,32 @@ describe("кнопка в плеере: цикл, навсегда", () => {
 	});
 });
 
-describe("E — только это видео", () => {
-	it("на выключенном включает это видео в последнем режиме; следующее — выключено", async () => {
-		const t = await setup({ on: false, mode: "always" });
-		t.power.toggleVideo();
+describe("E — тот же цикл, только для этого видео", () => {
+	it("на выключенном: E → «всегда» → «на слух» → выкл; общее не меняется", async () => {
+		const t = await setup({ on: false, mode: "hear" });
+		t.power.cycleVideo();
 		expect(t.state()).toEqual({ on: true, mode: "always", temporary: true });
-		expect(t.saved()).toMatchObject({ on: false, mode: "always" });
-		t.videoId.value = "v2";
-		expect(t.state()).toEqual({ on: false, mode: "always", temporary: false });
-	});
-
-	it("на включённом выключает только это видео", async () => {
-		const t = await setup({ on: true, mode: "hear" });
-		t.power.toggleVideo();
-		expect(t.state()).toEqual({ on: false, mode: "hear", temporary: true });
-		t.videoId.value = "v2";
-		expect(t.state()).toMatchObject({ on: true });
-	});
-
-	it("второе E возвращает видео к общему состоянию", async () => {
-		const t = await setup();
-		t.power.toggleVideo();
-		t.power.toggleVideo();
+		t.power.cycleVideo();
+		expect(t.state()).toEqual({ on: true, mode: "hear", temporary: true });
+		t.power.cycleVideo();
 		expect(t.state()).toEqual({ on: false, mode: "hear", temporary: false });
+		expect(t.saved()).toEqual({ on: false, mode: "hear" });
+	});
+
+	it("на навсегда включённом: E → «на слух» → выкл только здесь; следующее видео — по общему", async () => {
+		const t = await setup({ on: true, mode: "always" });
+		t.power.cycleVideo();
+		expect(t.state()).toEqual({ on: true, mode: "hear", temporary: true });
+		t.power.cycleVideo();
+		expect(t.state()).toEqual({ on: false, mode: "hear", temporary: true });
+		expect(t.saved()).toMatchObject({ on: true, mode: "always" });
+		t.videoId.value = "v2";
+		expect(t.state()).toEqual({ on: true, mode: "always", temporary: false });
 	});
 
 	it("открыли другое видео — временное снято, и на прежнем видео тоже", async () => {
 		const t = await setup();
-		t.power.toggleVideo();
+		t.power.cycleVideo();
 		t.videoId.value = "v2";
 		t.videoId.value = "v1";
 		expect(t.state()).toEqual({ on: false, mode: "hear", temporary: false });
@@ -153,7 +151,7 @@ describe("E — только это видео", () => {
 
 	it("ушли со страницы видео (каталог) — временное держится до другого видео", async () => {
 		const t = await setup();
-		t.power.toggleVideo();
+		t.power.cycleVideo();
 		t.videoId.value = null;
 		t.videoId.value = "v1";
 		expect(t.state()).toMatchObject({ on: true, temporary: true });
@@ -162,23 +160,28 @@ describe("E — только это видео", () => {
 	it("переживает перезагрузку вкладки на том же видео", async () => {
 		const tab = session();
 		const first = await setup(undefined, tab);
-		first.power.toggleVideo();
+		first.power.cycleVideo();
 		const again = await setup(undefined, tab);
-		expect(again.state()).toEqual({ on: true, mode: "hear", temporary: true });
+		expect(again.state()).toEqual({
+			on: true,
+			mode: "always",
+			temporary: true,
+		});
 	});
 
 	it("без видео на странице E ничего не делает", async () => {
 		const t = await setup();
 		t.videoId.value = null;
-		t.power.toggleVideo();
+		t.power.cycleVideo();
 		expect(t.state()).toMatchObject({ on: false, temporary: false });
+		expect(t.power.touched.value).toBe(0);
 	});
 });
 
 describe("кнопка на временно включённом видео", () => {
 	it("цикл продолжается, и состояние становится постоянным", async () => {
 		const t = await setup({ on: false, mode: "always" });
-		t.power.toggleVideo();
+		t.power.cycleVideo();
 		expect(t.state()).toMatchObject({
 			on: true,
 			mode: "always",
@@ -201,25 +204,6 @@ describe("крестик на вопросе о цене", () => {
 	});
 });
 
-describe("H — режим того, что действует", () => {
-	it("навсегда включённое: режим сохраняется для всех", async () => {
-		const t = await setup({ on: true, mode: "hear" });
-		t.power.setMode("always");
-		expect(t.saved()).toMatchObject({ on: true, mode: "always" });
-	});
-
-	it("временно включённое: режим видео меняется и запоминается для следующего E", async () => {
-		const t = await setup({ on: false, mode: "hear" });
-		t.power.toggleVideo();
-		t.power.setMode("always");
-		expect(t.state()).toEqual({ on: true, mode: "always", temporary: true });
-		expect(t.saved()).toMatchObject({ on: false, mode: "always" });
-		t.videoId.value = "v2";
-		t.power.toggleVideo();
-		expect(t.state()).toMatchObject({ on: true, mode: "always" });
-	});
-});
-
 describe("touched — изменения кнопкой и клавишами", () => {
 	it("растёт от нажатий, но не от чтения сохранённого и не от другой вкладки", async () => {
 		const t = await setup({ on: true, mode: "hear" });
@@ -227,10 +211,9 @@ describe("touched — изменения кнопкой и клавишами", 
 		t.external({ on: false, mode: "hear", at: Date.now() + 1000 });
 		expect(t.power.touched.value).toBe(0);
 		t.power.cycle();
-		t.power.toggleVideo();
-		t.power.setMode("hear");
+		t.power.cycleVideo();
 		t.power.offForVideo();
-		expect(t.power.touched.value).toBe(4);
+		expect(t.power.touched.value).toBe(3);
 	});
 });
 

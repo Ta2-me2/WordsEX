@@ -1,6 +1,10 @@
 import { browser } from "#imports";
 import { KNOWN_KEY, PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
-import type { KnownSummary, KnownTerms } from "../core/known";
+import {
+	type KnownSummary,
+	type KnownTerms,
+	SYNC_VERSION,
+} from "../core/known";
 import { lookupWord } from "./dictionary";
 import {
 	addWord,
@@ -165,7 +169,7 @@ export async function saveKnown(
 		expressions: terms.expressions.length,
 		file,
 		at: Date.now(),
-		...(changedAt && { changedAt }),
+		...(changedAt && { changedAt, syncVersion: SYNC_VERSION }),
 	};
 	await browser.storage.local.set({ [KNOWN_KEY]: summary });
 	return summary;

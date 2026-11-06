@@ -13,10 +13,24 @@ function fitIcon(button: HTMLElement, right: Element) {
 	const box = like?.getAttribute("viewBox")?.split(/\s+/).map(Number);
 	if (!svg || !like || box?.length !== 4) return;
 	const size = Math.max(box[2] ?? 24, box[3] ?? 24);
-	const pad = (24 - size) / 2;
-	svg.setAttribute("viewBox", `${pad} ${pad} ${size} ${size}`);
-	svg.setAttribute("width", like.getAttribute("width") ?? "24");
-	svg.setAttribute("height", like.getAttribute("height") ?? "24");
+	const width = like.getAttribute("width") ?? "24";
+	const height = like.getAttribute("height") ?? "24";
+	// Логотип — залитый квадрат: того же размера, что контурные значки соседей, он кажется мельче
+	// (живая проверка 06.11.2026). Поле значка — 1…23 (логотип и рамка «только это видео»).
+	if (size <= 24) {
+		const grow = (v: string) =>
+			/^\d+(\.\d+)?$/.test(v) ? String(Math.round((Number(v) * 7) / 6)) : v;
+		svg.setAttribute("viewBox", "1 1 22 22");
+		svg.setAttribute("width", grow(width));
+		svg.setAttribute("height", grow(height));
+		return;
+	}
+	// Старый интерфейс: значки 36×36 растянуты на всю кнопку — логотип чуть крупнее их рисунка.
+	const view = Math.round(size * 7.9) / 10;
+	const pad = Math.round((12 - view / 2) * 10) / 10;
+	svg.setAttribute("viewBox", `${pad} ${pad} ${view} ${view}`);
+	svg.setAttribute("width", width);
+	svg.setAttribute("height", height);
 }
 
 // Подсказка — на столько выше кнопки и не ближе этого к краю плеера (живая страница 27.10.2026).
@@ -112,7 +126,7 @@ export function attachYoutubeTooltip(player: HTMLElement, button: HTMLElement) {
 	});
 }
 
-/** Кнопка Words EX — в правой части панели плеера, перед кнопкой субтитров (F2). */
+/** Кнопка Words EX — крайняя справа в панели плеера, после полноэкранного режима (F2, этап 27). */
 export function createYoutubeChrome(player: HTMLElement): PlayerChrome {
 	return {
 		placeButton(button) {
@@ -123,10 +137,9 @@ export function createYoutubeChrome(player: HTMLElement): PlayerChrome {
 				const right = player.querySelector(".ytp-right-controls");
 				if (!right) return;
 				fitIcon(button, right);
-				const anchor = right.querySelector(".ytp-subtitles-button");
-				if (anchor?.parentElement)
-					anchor.parentElement.insertBefore(button, anchor);
-				else right.prepend(button);
+				const anchor = right.querySelector(".ytp-fullscreen-button");
+				if (anchor) anchor.after(button);
+				else right.append(button);
 			};
 			place();
 			// YouTube перерисовывает панель (смена видео, мини-плеер) — возвращаем кнопку.

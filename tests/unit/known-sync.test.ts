@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import type { KnownPack, KnownSummary, KnownTerms } from "../../src/core/known";
+import {
+	type KnownPack,
+	type KnownSummary,
+	type KnownTerms,
+	SYNC_VERSION,
+} from "../../src/core/known";
 import {
 	type BridgeLink,
 	createKnownSync,
 	linkOf,
+	presentTerms,
 } from "../../src/core/known-sync";
 import type { BridgeResult, WordsBridge } from "../../src/core/ports";
 
@@ -44,25 +50,30 @@ function setup(
 		snapshot,
 	} satisfies WordsBridge;
 	const applied: { terms: KnownTerms; changedAt: string }[] = [];
+	const present: ReadonlySet<string>[] = [];
 	const links: BridgeLink[] = [];
 	const sync = createKnownSync({
 		bridge,
 		summary: async () => over.summary,
-		apply: async (terms, changedAt) => {
+		apply: async (terms, changedAt, terms2) => {
 			await over.apply?.();
 			applied.push({ terms, changedAt });
+			present.push(terms2);
 		},
 		setLink: async (link) => void links.push(link),
 	});
-	return { sync: sync.sync, hello, snapshot, applied, links };
+	return { sync: sync.sync, hello, snapshot, applied, links, present };
 }
 
-const summary = (changedAt?: string): KnownSummary => ({
+const summary = (
+	changedAt?: string,
+	syncVersion = SYNC_VERSION,
+): KnownSummary => ({
 	words: 1,
 	expressions: 0,
 	file: "Words",
 	at: 1,
-	...(changedAt && { changedAt }),
+	...(changedAt && { changedAt, syncVersion }),
 });
 
 describe("createKnownSync", () => {
@@ -84,6 +95,31 @@ describe("createKnownSync", () => {
 		expect(await t.sync()).toEqual({ link: "linked" });
 		expect(t.snapshot).not.toHaveBeenCalled();
 		expect(t.applied).toEqual([]);
+	});
+	it("changedAt тот же, но сводка старой версии сверки — snapshot берём заново", async () => {
+		const t = setup({ summary: { ...summary(AT2), syncVersion: undefined } });
+		await t.sync();
+		expect(t.snapshot).toHaveBeenCalledTimes(1);
+		expect(t.applied).toHaveLength(1);
+	});
+	it("apply получает все написания профиля en→ru в нижнем регистре", async () => {
+		const t = setup();
+		await t.sync();
+		expect([...(t.present[0] ?? [])]).toEqual(["run"]);
+		expect(
+			presentTerms({
+				profiles: [
+					{ id: "p", learningCode: "en", nativeCode: "ru" },
+					{ id: "q", learningCode: "de", nativeCode: "ru" },
+				],
+				decks: [],
+				entries: [
+					{ profileID: "p", term: " Give Up " },
+					{ profileID: "p", term: "What a day", kind: "phrase" },
+					{ profileID: "q", term: "Haus" },
+				],
+			}),
+		).toEqual(new Set(["give up", "what a day"]));
 	});
 	it("changedAt другой — snapshot, apply, changedAt берётся из snapshot", async () => {
 		const t = setup({

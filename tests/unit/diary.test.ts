@@ -136,10 +136,10 @@ describe("счётчики дневника (F7)", () => {
 		expect(v.counts).toEqual({});
 	});
 
-	it("↑, правый Shift, Пробел и H не записывают", () => {
+	it("↑, правый Shift и Пробел не записывают", () => {
 		const v = viewer();
 		v.watch(0, 6000);
-		v.press("ArrowLeft", "ArrowUp", "ShiftRight", "Space", "KeyH");
+		v.press("ArrowLeft", "ArrowUp", "ShiftRight", "Space");
 		expect(v.counts).toEqual({ 1: 1 });
 	});
 });
