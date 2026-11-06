@@ -426,7 +426,7 @@ async function fakeCloudApi(
 ) {
 	let limited = 0;
 	let answered = 0;
-	const seen = { prepare: 0, batch: 0, lookup: 0, explain: 0 };
+	const seen = { prepare: 0, batch: 0, lookup: 0, explain: 0, chat: 0 };
 	const fail = (status: number) => {
 		const { headers, body } = wire.error(status);
 		return {
@@ -449,6 +449,18 @@ async function fakeCloudApi(
 		// Слой 2 попапа (этап 15): форма `base-<слово>`, значение `в сцене: <слово>`, объяснение — `(<слово клика>)`
 		// и реплика, потоком в три куска.
 		const lookup = system.includes('Return "lemma"');
+		// Мини-чат (27d): разговор после «Conversation:», ответ — «Ответ: <последний вопрос>» потоком.
+		if (all.includes("Conversation:\n")) {
+			seen.chat++;
+			const question = all.split("Learner: ").at(-1) ?? "";
+			return route
+				.fulfill({
+					headers: CORS,
+					contentType: "text/event-stream",
+					body: wire.stream(["Ответ: ", question]),
+				})
+				.catch(() => {});
+		}
 		// Объяснение — реплика под «Line:» без слова; у пачек — «Translate:».
 		if (lookup || all.includes("Line:\n")) {
 			seen[lookup ? "lookup" : "explain"]++;

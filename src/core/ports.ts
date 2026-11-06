@@ -8,6 +8,7 @@ import type {
 	BatchContext,
 	BatchMark,
 	BatchOutcome,
+	ChatRequest,
 	CueTranslation,
 	Prep,
 	SceneRequest,
@@ -101,6 +102,12 @@ export interface Translator {
 	/** Объяснение реплики по-русски (F13); текст идёт потоком в `onText`, итог — весь текст. */
 	explain?(
 		req: SceneRequest,
+		signal?: AbortSignal,
+		onText?: (delta: string) => void,
+	): Promise<string>;
+	/** Ответ на вопрос ученика о реплике (27d), потоком, как объяснение. */
+	chat?(
+		req: ChatRequest,
 		signal?: AbortSignal,
 		onText?: (delta: string) => void,
 	): Promise<string>;

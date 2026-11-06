@@ -1,7 +1,7 @@
 import type { Cue } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
 import type { LookupAnswer, Translator } from "./ports";
-import type { SceneRequest } from "./translation";
+import type { ChatRequest, SceneRequest } from "./translation";
 
 // Слой 2 попапа (F5) и «Объясни фразу» (F13): сначала кэш, потом LLM, ответ — в кэш.
 // Попадание в кэш — 0 запросов и 0 строк `usage`.
@@ -158,6 +158,18 @@ export function createScene({
 					createdAt: now(),
 				}),
 			);
+			return { kind: "text", text, cached: false };
+		},
+
+		/** Вопрос в мини-чате (27d): без кэша — вопросы у всех свои. */
+		async chat(
+			req: ChatRequest,
+			signal?: AbortSignal,
+			onText?: (delta: string) => void,
+		): Promise<SceneAnswer> {
+			const t = translator();
+			if (!t?.chat) return { kind: "needs-key" };
+			const text = await t.chat(req, signal, onText);
 			return { kind: "text", text, cached: false };
 		},
 	};

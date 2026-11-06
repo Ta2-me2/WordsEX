@@ -8,6 +8,7 @@ import {
 import type {
 	BatchContext,
 	BatchOutcome,
+	ChatRequest,
 	Prep,
 	SceneRequest,
 	TranslatorInfo,
@@ -37,6 +38,7 @@ type Request =
 	  }
 	| { id: number; op: "lookup"; info: TranslatorInfo; req: SceneRequest }
 	| { id: number; op: "explain"; info: TranslatorInfo; req: SceneRequest }
+	| { id: number; op: "chat"; info: TranslatorInfo; req: ChatRequest }
 	| { id: number; op: "cancel" }
 	| { id: number; op: "ping" };
 
@@ -102,6 +104,13 @@ export function serveLlmPort(
 			if (req.op === "explain") {
 				if (!t.explain) throw new Error("переводчик без объяснения");
 				return t.explain(req.req, abort.signal, (chunk) => {
+					if (running.has(req.id) && !closed)
+						port.postMessage({ id: req.id, chunk } satisfies Chunk);
+				});
+			}
+			if (req.op === "chat") {
+				if (!t.chat) throw new Error("переводчик без чата");
+				return t.chat(req.req, abort.signal, (chunk) => {
 					if (running.has(req.id) && !closed)
 						port.postMessage({ id: req.id, chunk } satisfies Chunk);
 				});
@@ -232,6 +241,12 @@ export function createCloudTranslator(
 		explain: async (req, signal, onText) =>
 			(await call(
 				{ id: nextId++, op: "explain", info, req },
+				signal,
+				onText,
+			)) as string,
+		chat: async (req, signal, onText) =>
+			(await call(
+				{ id: nextId++, op: "chat", info, req },
 				signal,
 				onText,
 			)) as string,

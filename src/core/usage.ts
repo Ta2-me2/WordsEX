@@ -1,7 +1,7 @@
 import type { Price } from "./translation";
 
 /** Что за запрос к LLM (SPEC §5, `usage`). */
-export type UsageKind = "prepare" | "batch" | "lookup" | "explain";
+export type UsageKind = "prepare" | "batch" | "lookup" | "explain" | "chat";
 
 /** Токены одного запроса: вход, выход, чтение и запись кэша промпта. */
 export interface Tokens {

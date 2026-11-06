@@ -270,7 +270,12 @@ export function createGeminiTranslator(
 				abortSignal: signal,
 			},
 		};
-		await limiterOf(model)?.acquire(signal);
+		// Попап ждёт человек: вне очереди пачек и с запасом мест в окне (27c).
+		const urgent =
+			request.meta.kind === "lookup" ||
+			request.meta.kind === "explain" ||
+			request.meta.kind === "chat";
+		await limiterOf(model)?.acquire(signal, urgent);
 		try {
 			const { stream } = request;
 			if (stream && client.models.generateContentStream) {

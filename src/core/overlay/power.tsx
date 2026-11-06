@@ -128,8 +128,9 @@ export function isolate(el: HTMLElement) {
 	for (const type of SWALLOWED)
 		el.addEventListener(type, (event) => {
 			event.stopPropagation();
-			// Без фокуса на кнопке: иначе Пробел «нажмёт» её ещё раз.
-			if (type === "mousedown") event.preventDefault();
+			// Без фокуса на кнопке: иначе Пробел «нажмёт» её ещё раз. Полю ввода (чат, 27d) фокус нужен.
+			if (type === "mousedown" && !(event.target instanceof HTMLInputElement))
+				event.preventDefault();
 		});
 }
 

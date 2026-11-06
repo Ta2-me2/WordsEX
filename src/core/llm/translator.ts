@@ -18,6 +18,8 @@ import {
 	BATCH_SCHEMA,
 	BATCH_SYSTEM,
 	batchText,
+	CHAT_SYSTEM,
+	chatText,
 	DIVIDE_SCHEMA,
 	DIVIDE_SYSTEM,
 	divideText,
@@ -76,6 +78,7 @@ export type LlmAsk = (
 // Слой 2 попапа отвечает коротко: потолок с запасом на мышление, а не под пачку.
 const LOOKUP_MAX_TOKENS = 1024;
 const EXPLAIN_MAX_TOKENS = 1024;
+const CHAT_MAX_TOKENS = 1024;
 const DIVIDE_MAX_TOKENS = 1024;
 
 export function createLlmTranslator(
@@ -206,6 +209,24 @@ export function createLlmTranslator(
 			if (!answer.ok) throw new Error(`объяснение: ${answer.reason}`);
 			const text = answer.text.trim();
 			if (!text) throw new Error("объяснение: пустой ответ");
+			return text;
+		},
+		// Мини-чат (27d): вопрос ученика по реплике, ответ потоком, без кэша.
+		async chat(req, signal, onText) {
+			const answer = await ask(
+				{
+					system: CHAT_SYSTEM,
+					...(req.prep && { prep: prepBlock(req.prep) }),
+					text: chatText(req),
+					maxTokens: CHAT_MAX_TOKENS,
+					stream: (delta) => onText?.(delta),
+					meta: { kind: "chat", videoKey: req.videoKey },
+				},
+				signal,
+			);
+			if (!answer.ok) throw new Error(`чат: ${answer.reason}`);
+			const text = answer.text.trim();
+			if (!text) throw new Error("чат: пустой ответ");
 			return text;
 		},
 	};

@@ -1,5 +1,10 @@
 import type { Cue } from "../cues";
-import type { BatchContext, Prep, SceneRequest } from "../translation";
+import type {
+	BatchContext,
+	ChatRequest,
+	Prep,
+	SceneRequest,
+} from "../translation";
 
 // Промпты облачного перевода (F4). Любая правка здесь, в схемах или в нумерации токенов —
 // повод поднять `promptVersion` переводчика: старый кэш переводился другим промптом.
@@ -118,6 +123,26 @@ function sceneParts(req: SceneRequest): string[] {
 		parts.push(`Context after:\n${req.after.map(plain).join("\n")}`);
 	return parts;
 }
+
+export const CHAT_SYSTEM = `You help a Russian speaker who watches an English TV episode or video by ear.
+You get one subtitle line with its neighbours for context, the word the learner clicked, and your conversation with the learner about that line: your first message explained the clicked word. Answer the learner's last question.
+
+Answer in Russian, briefly: one to three short sentences, under 60 words, unless the learner asks for more detail.
+- Stay with this line and this scene: what a word means here, why the speaker chose it and not another, grammar, tone, slang, a reference or a joke.
+- Put the English words you explain in **bold**. No other Markdown, no introductions, do not repeat the question.
+- Keep profanity and crude jokes as they are.`;
+
+/** Мини-чат: сцена, слово клика, разговор; последняя реплика — вопрос ученика. */
+export const chatText = (req: ChatRequest): string =>
+	[
+		...sceneParts(req),
+		...(req.term ? [`Clicked word: ${req.term}`] : []),
+		`Conversation:\n${req.turns
+			.map(
+				(turn) => `${turn.role === "user" ? "Learner" : "You"}: ${turn.text}`,
+			)
+			.join("\n")}`,
+	].join("\n\n");
 
 export const DIVIDE_SYSTEM = `You get one English sentence cut into numbered parts and its Russian translation.
 

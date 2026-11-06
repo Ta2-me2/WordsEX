@@ -154,6 +154,20 @@ export interface SceneRequest {
 	videoKey?: string;
 }
 
+/** Реплика мини-чата (27d): вопрос ученика или ответ компаньона. */
+export interface ChatTurn {
+	role: "user" | "assistant";
+	text: string;
+}
+
+/**
+ * Вопрос в мини-чате по реплике (27d): сцена, слово клика и разговор. Первый ответ компаньона —
+ * объяснение слова; последняя реплика — вопрос ученика.
+ */
+export interface ChatRequest extends SceneRequest {
+	turns: ChatTurn[];
+}
+
 /** Значению в сцене — реплика и две соседние (F5), объяснению — ±3 (F13). */
 export const LOOKUP_CONTEXT = 1;
 export const EXPLAIN_CONTEXT = 3;

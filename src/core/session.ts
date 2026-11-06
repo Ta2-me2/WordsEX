@@ -48,6 +48,8 @@ export interface OverlayControl {
 	setNative(visible: boolean): void;
 	/** Мышь пришла на субтитры (`true`) или ушла с них вместе с попапом. */
 	onHover?(cb: (inside: boolean) => void): void;
+	/** Мини-чат открыт (27d): видео должно стоять, пока он открыт. */
+	onHold?(cb: (holding: boolean) => void): void;
 	/** Фразы дорожки и чья она: соседи и `usage` для слоя 2 попапа (этап 15). */
 	setContext?(context: SceneContext | null): void;
 }
@@ -267,6 +269,18 @@ export function startSession(deps: {
 			console.info(
 				`[Words EX] пауза +${Math.round(mediaMs - cue.endMs)} мс после конца фразы`,
 			);
+	});
+
+	// Мини-чат (27d): открыли на идущем видео — ставим паузу и снимаем её, когда чат закроют.
+	let heldPlay = false;
+	overlay.onHold?.((holding) => {
+		if (holding && !player.paused()) {
+			player.pause();
+			heldPlay = true;
+		} else if (!holding && heldPlay) {
+			heldPlay = false;
+			player.play();
+		}
 	});
 
 	player.onAd?.((on) => {

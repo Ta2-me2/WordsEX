@@ -16,13 +16,13 @@ function fitIcon(button: HTMLElement, right: Element) {
 	const width = like.getAttribute("width") ?? "24";
 	const height = like.getAttribute("height") ?? "24";
 	// Логотип — залитый квадрат: того же размера, что контурные значки соседей, он кажется мельче
-	// (живая проверка 06.11.2026). Поле значка — 1…23 (логотип и рамка «только это видео»).
+	// (живая проверка 06.11.2026). Размер элемента — как у соседей, иначе YouTube ставит его криво;
+	// крупнее — за счёт поля: логотип (2.5…21.5) на всё поле, рамка «только это видео» — за краем.
 	if (size <= 24) {
-		const grow = (v: string) =>
-			/^\d+(\.\d+)?$/.test(v) ? String(Math.round((Number(v) * 7) / 6)) : v;
-		svg.setAttribute("viewBox", "1 1 22 22");
-		svg.setAttribute("width", grow(width));
-		svg.setAttribute("height", grow(height));
+		svg.setAttribute("viewBox", "2.5 2.5 19 19");
+		svg.setAttribute("width", width);
+		svg.setAttribute("height", height);
+		svg.style.overflow = "visible";
 		return;
 	}
 	// Старый интерфейс: значки 36×36 растянуты на всю кнопку — логотип чуть крупнее их рисунка.

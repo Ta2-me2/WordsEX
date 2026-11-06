@@ -22,7 +22,7 @@ function clock() {
 describe("createRateLimiter", () => {
 	it("14 запросов — сразу, 15-й ждёт, пока первый выйдет из окна", async () => {
 		const c = clock();
-		const limiter = createRateLimiter(14, 60_000, c);
+		const limiter = createRateLimiter(14, 60_000, { ...c, reserve: 0 });
 		for (let i = 0; i < 14; i++) {
 			await limiter.acquire();
 			c.advance(1000);
@@ -36,12 +36,24 @@ describe("createRateLimiter", () => {
 
 	it("окно скользит: через минуту место снова есть без ожидания", async () => {
 		const c = clock();
-		const limiter = createRateLimiter(2, 60_000, c);
+		const limiter = createRateLimiter(2, 60_000, { ...c, reserve: 0 });
 		await limiter.acquire();
 		await limiter.acquire();
 		c.advance(60_000);
 		await limiter.acquire();
 		expect(c.slept).toEqual([]);
+	});
+
+	it("срочные: вне очереди обычных и с запасом мест — обычные берут 11 из 14", async () => {
+		const c = clock();
+		const limiter = createRateLimiter(14, 60_000, c);
+		for (let i = 0; i < 11; i++) await limiter.acquire();
+		expect(c.slept).toEqual([]);
+		// Обычный двенадцатый ждёт, срочные три проходят сразу.
+		for (let i = 0; i < 3; i++) await limiter.acquire(undefined, true);
+		expect(c.slept).toEqual([]);
+		await limiter.acquire();
+		expect(c.slept).toEqual([60_000]);
 	});
 
 	it("отмена в очереди — исключение, место не занято", async () => {
