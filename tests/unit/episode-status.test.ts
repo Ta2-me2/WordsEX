@@ -11,9 +11,13 @@ import {
 	videoTitle,
 	watchEpisode,
 } from "../../src/core/episode-status";
+import { uiLang } from "../../src/core/i18n";
 import type { PackState } from "../../src/core/translate-runner";
 import type { CueTranslation } from "../../src/core/translation";
 import { costOf, sumUsage } from "../../src/core/usage";
+
+// Здесь проверяются русские надписи; английские — в i18n.test.ts.
+uiLang.value = "ru";
 
 const track: Subtitles = {
 	kind: "track",

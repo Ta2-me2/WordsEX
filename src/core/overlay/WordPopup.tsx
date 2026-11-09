@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import type { WordCard } from "../word-card";
 import { Companion } from "./Companion";
 import { parseInline } from "./markdown";
@@ -63,8 +64,8 @@ export interface PopupHandlers {
 	closeChat?(): void;
 }
 
-const NEEDS_KEY = "нужен ключ";
-const FAILED = "не получилось";
+const NEEDS_KEY = () => t("key needed", "нужен ключ");
+const FAILED = () => t("didn’t work out", "не получилось");
 
 // Только перевод, по слову в строке (живая проверка 14a): само слово и так видно под попапом.
 function lines(view: PopupView): string[] {
@@ -73,12 +74,12 @@ function lines(view: PopupView): string[] {
 	if (card.kind === "note") return [card.note];
 	if (card.kind === "loading") return ["…"];
 	if (view.fallback === undefined) return ["…"];
-	return [view.fallback ?? "нет в словаре"];
+	return [view.fallback ?? t("not in the dictionary", "нет в словаре")];
 }
 
 function explainText({ state, text }: ExplainView): string {
-	if (state === "needs-key") return NEEDS_KEY;
-	if (state === "error") return text ? `${text} (${FAILED})` : FAILED;
+	if (state === "needs-key") return NEEDS_KEY();
+	if (state === "error") return text ? `${text} (${FAILED()})` : FAILED();
 	return text;
 }
 
@@ -184,7 +185,7 @@ function ChatInput({
 			ref={ref}
 			class="ask"
 			data-testid="chat-input"
-			placeholder="Ask about this line…"
+			placeholder={t("Ask about this line…", "Спросите об этой реплике…")}
 			value={value}
 			onInput={(event) => setValue(event.currentTarget.value)}
 			onKeyDown={(event) => {
@@ -320,7 +321,7 @@ function Foot({
 				data-testid="word-added"
 				data-saved=""
 				data-fresh={pressed ? "" : undefined}
-				aria-label="Убрать из слов"
+				aria-label={t("Remove from words", "Убрать из слов")}
 				onClick={() => {
 					setPressed(false);
 					onRemove?.(ids);
@@ -337,8 +338,8 @@ function Foot({
 				data-testid="word-known"
 				data-saved=""
 				disabled
-				title="Уже в Words"
-				aria-label="Уже в Words"
+				title={t("Already in Words", "Уже в Words")}
+				aria-label={t("Already in Words", "Уже в Words")}
 			>
 				✓
 			</button>
@@ -348,7 +349,7 @@ function Foot({
 			type="button"
 			class="foot"
 			data-testid="word-add"
-			aria-label="В слова"
+			aria-label={t("Add to words", "В слова")}
 			onClick={() => {
 				setPressed(true);
 				onAdd?.();

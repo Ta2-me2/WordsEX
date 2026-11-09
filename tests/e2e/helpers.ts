@@ -15,6 +15,8 @@ import {
 	type Route,
 } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { readKnownPack } from "../../src/adapters/words/wordspack-reader";
+import { knownTerms } from "../../src/core/known";
 
 export const fixture = (name: string) =>
 	readFileSync(resolve("tests/fixtures", name));
@@ -38,6 +40,9 @@ export function serveVideo(route: Route) {
 
 // Встроенный Chromium: Chrome stable с версии 137 не загружает расширения флагом.
 // `profile` — папка профиля, чтобы перезапустить браузер с теми же хранилищами; по умолчанию — временная.
+/** «Поделиться вкладкой» без окна выбора; со звуком: браузер не глушится (27j). */
+export const TAB_SHARE = "--auto-accept-this-tab-capture";
+
 export async function withExtension(
 	dir: string,
 	run: (context: BrowserContext, id: string) => Promise<void>,
@@ -46,11 +51,22 @@ export async function withExtension(
 ) {
 	const context = await chromium.launchPersistentContext(profile, {
 		channel: "chromium",
+		// Запись звука страницы (27j): Playwright глушит браузер, и захват вкладки пишет тишину.
+		...(args.includes(TAB_SHARE) && { ignoreDefaultArgs: ["--mute-audio"] }),
 		args: [
 			`--disable-extensions-except=${dir}`,
 			`--load-extension=${dir}`,
 			...args,
 		],
+	});
+	// Списки «Words» и «Missed by ear» в панели по умолчанию свёрнуты (27g); тестам они нужны
+	// раскрытыми. `?folded` — увидеть панель как в первый раз.
+	await context.addInitScript(() => {
+		if (location.protocol !== "chrome-extension:") return;
+		if (new URLSearchParams(location.search).has("folded")) return;
+		for (const id of ["words", "peeks"])
+			if (localStorage.getItem(`words-ex:open-${id}`) === null)
+				localStorage.setItem(`words-ex:open-${id}`, "1");
 	});
 	try {
 		const worker =
@@ -102,6 +118,30 @@ export async function storePower(
 	}, power);
 }
 
+/**
+ * Настройки применяются сразу (27g): ждём, пока значения дойдут до `chrome.storage.local`.
+ * Значение `true` у ключа — «есть непустое».
+ */
+export async function waitStored(
+	page: Page,
+	expected: Record<string, unknown>,
+) {
+	await expect
+		.poll(async () =>
+			page.evaluate(async (keys) => {
+				const { chrome } = globalThis as unknown as {
+					chrome: {
+						storage: {
+							local: { get(k: string[]): Promise<Record<string, unknown>> };
+						};
+					};
+				};
+				return chrome.storage.local.get(keys);
+			}, Object.keys(expected)),
+		)
+		.toEqual(expected);
+}
+
 /** Способ показа перевода в «Настройках» боковой панели (этап 3c). */
 export async function chooseDisplay(
 	context: BrowserContext,
@@ -110,10 +150,9 @@ export async function chooseDisplay(
 ) {
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-	await panel.getByRole("tab", { name: "Настройки" }).click();
+	await panel.getByRole("tab", { name: "Settings" }).click();
 	await panel.getByTestId(`display-${display}`).check();
-	await panel.getByTestId("save").click();
-	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+	await waitStored(panel, { "words-ex:display": display });
 	await panel.close();
 }
 
@@ -185,17 +224,32 @@ export async function chooseProvider(
 ) {
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-	await panel.getByRole("tab", { name: "Настройки" }).click();
+	await panel.getByRole("tab", { name: "Settings" }).click();
 	await panel.getByTestId(`provider-${provider}`).check();
-	if (key) await panel.getByTestId(`${provider}-key`).fill(key);
+	if (key) {
+		await panel.getByTestId(`${provider}-key`).fill(key);
+		await panel.getByTestId(`${provider}-key`).press("Enter");
+	}
 	if (model) await panel.getByTestId("gemini-model").selectOption(model);
 	// Тесты Gemini писались под платный тариф: он у них, пока тест не попросит бесплатный.
 	const tier = free ?? (provider === "gemini" ? false : undefined);
 	if (tier !== undefined)
 		await panel.getByTestId("gemini-free").setChecked(tier);
 	await panel.getByTestId("paid-confirm").setChecked(ask);
-	await panel.getByTestId("save").click();
-	await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+	// Значения по умолчанию (спрашивать, бесплатный тариф, модель 3.5) галочка не меняет —
+	// в хранилище их нет: ждём только то, что изменилось.
+	await waitStored(panel, {
+		"words-ex:provider": provider,
+		...(!ask && { "words-ex:paid-confirm": false }),
+		...(key && {
+			[provider === "anthropic"
+				? "words-ex:anthropic-key"
+				: "words-ex:gemini-key"]: key,
+		}),
+		...(model &&
+			model !== "gemini-3.5-flash-lite" && { "words-ex:gemini-model": model }),
+		...(tier === false && { "words-ex:gemini-free": false }),
+	});
 	await panel.close();
 }
 
@@ -426,7 +480,17 @@ async function fakeCloudApi(
 ) {
 	let limited = 0;
 	let answered = 0;
-	const seen = { prepare: 0, batch: 0, lookup: 0, explain: 0, chat: 0 };
+	const seen = { prepare: 0, batch: 0, lookup: 0, explain: 0, chat: 0 } as {
+		prepare: number;
+		batch: number;
+		lookup: number;
+		explain: number;
+		chat: number;
+		/** Системные промпты всех запросов: язык значений (27h) видно по ним. */
+		readonly systems: string[];
+	};
+	// Неперечисляемое: прежние тесты сравнивают счётчики через `toEqual`.
+	Object.defineProperty(seen, "systems", { value: [], enumerable: false });
 	const fail = (status: number) => {
 		const { headers, body } = wire.error(status);
 		return {
@@ -446,6 +510,7 @@ async function fakeCloudApi(
 		if (request.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: CORS });
 		const { system, text: all } = wire.read(request.postDataJSON());
+		seen.systems.push(system);
 		// Слой 2 попапа (этап 15): форма `base-<слово>`, значение `в сцене: <слово>`, объяснение — `(<слово клика>)`
 		// и реплика, потоком в три куска.
 		const lookup = system.includes('Return "lemma"');
@@ -574,7 +639,7 @@ export const fakeGeminiApi = (
 ) => fakeCloudApi(context, GEMINI_WIRE, options);
 
 /** Все строки таблицы: читаем в service worker, где живёт БД. Таблицы ещё нет — `[]`. */
-async function readAll(
+export async function readAll(
 	context: BrowserContext,
 	table: string,
 ): Promise<Record<string, unknown>[]> {
@@ -847,14 +912,24 @@ export async function importKnownPack(
 	buffer: Buffer,
 	name = "English.wordspack",
 ) {
-	await panel.getByRole("tab", { name: "Настройки" }).click();
-	await panel
-		.getByTestId("known-file")
-		.setInputFiles({ name, mimeType: "application/zip", buffer });
+	// Импорта файлом в интерфейсе нет (27g): тот же разбор, что был у кнопки, и то же сообщение фону.
+	const terms = knownTerms(readKnownPack(new Uint8Array(buffer)));
 	// Первая загрузка словаря в IndexedDB — секунды: фон ждёт её перед импортом.
-	await expect(
-		panel.getByTestId("known-note").or(panel.getByTestId("known-error")),
-	).toBeVisible({ timeout: 30_000 });
+	await panel.evaluate(
+		async ({ terms, name }) => {
+			const { chrome } = globalThis as unknown as {
+				chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } };
+			};
+			const res = (await chrome.runtime.sendMessage({
+				channel: "words-ex:db",
+				op: "importKnown",
+				terms,
+				file: name,
+			})) as { ok: boolean; error?: string };
+			if (!res.ok) throw new Error(res.error);
+		},
+		{ terms, name },
+	);
 }
 
 /** Папки поддельного посредника для E2E моста (этап М1a). */

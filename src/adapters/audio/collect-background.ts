@@ -1,5 +1,6 @@
 import { browser } from "#imports";
 import type { EpisodeStatus } from "../../core/episode-status";
+import { meaningsLang, t } from "../../core/i18n";
 import { audioPlanOf, saveClip } from "../../db/library";
 import { enqueuePack } from "../../db/outbox";
 import type { WordsDb } from "../../db/schema";
@@ -74,17 +75,26 @@ async function videoKeyOf(tabId: number): Promise<string | null> {
 
 type Answer = { ok: boolean; error?: string; done?: number; failed?: number };
 
-async function ringClose() {
-	await send({ channel: AUDIO_CHANNEL, op: "ring-close" }).catch(
-		() => undefined,
-	);
+/** Кольцо в offscreen или, при сборе через звук страницы (27j), на самой вкладке. */
+type Via = "page" | undefined;
+const ringSend = <T>(via: Via, tabId: number, req: CollectRequest) =>
+	via === "page"
+		? (browser.tabs.sendMessage(tabId, req) as Promise<T>)
+		: send<T>(req);
+
+async function ringClose(via: Via, tabId: number) {
+	await ringSend(via, tabId, {
+		channel: AUDIO_CHANNEL,
+		op: "ring-close",
+	}).catch(() => undefined);
 }
 
 async function onCollect(req: {
 	tabId: number;
 	streamId?: string;
+	via?: "page";
 }): Promise<Answer> {
-	const { tabId } = req;
+	const { tabId, via } = req;
 	const old = await readCollectState();
 	// Кольцо одно на расширение, поэтому чужой сбор тоже мешает. Зависший (фон упал) через
 	// 10 минут не считается.
@@ -93,14 +103,30 @@ async function onCollect(req: {
 		old.finishedAt === undefined &&
 		Date.now() - old.startedAt < STALE_MS
 	)
-		return { ok: false, error: "сбор уже идёт" };
+		return {
+			ok: false,
+			error: t("collecting is already running", "сбор уже идёт"),
+		};
 	const videoKey = await videoKeyOf(tabId);
 	if (!videoKey)
-		return { ok: false, error: "на вкладке нет видео с субтитрами" };
+		return {
+			ok: false,
+			error: t(
+				"no video with subtitles in the tab",
+				"на вкладке нет видео с субтитрами",
+			),
+		};
 	const lines = await audioPlanOf(openDbRef(), videoKey);
 	if (!lines.length) {
 		// Звук записывать нечего, но недоставленные голоса слов догоняем (М4b).
-		if (await enqueuePack(openDbRef(), videoKey, lines).catch(() => false))
+		if (
+			await enqueuePack(
+				openDbRef(),
+				videoKey,
+				lines,
+				meaningsLang.peek(),
+			).catch(() => false)
+		)
 			afterCollectRef?.();
 		return { ok: true, done: 0, failed: 0 };
 	}
@@ -116,12 +142,13 @@ async function onCollect(req: {
 				startedAt,
 				finishedAt: Date.now(),
 				error,
+				...(via && { via }),
 			}),
 		);
 		return { ok: false, error };
 	};
 
-	const source = await readAudioSource();
+	const source = via ?? (await readAudioSource());
 	let streamId = req.streamId;
 	if (source === "tab" && !streamId) {
 		try {
@@ -133,8 +160,8 @@ async function onCollect(req: {
 		}
 	}
 	try {
-		await ensureOffscreen();
-		const opened = await send<RingOpenResult | undefined>({
+		if (!via) await ensureOffscreen();
+		const opened = await ringSend<RingOpenResult | undefined>(via, tabId, {
 			channel: AUDIO_CHANNEL,
 			op: "ring-open",
 			source,
@@ -153,6 +180,7 @@ async function onCollect(req: {
 			done: 0,
 			failed: 0,
 			startedAt,
+			...(via && { via }),
 		}),
 	);
 	let result: { done: number; failed: number } | undefined;
@@ -183,7 +211,12 @@ async function onCollect(req: {
 		// Клипы, что успели лечь, уходят в Words (М4b), даже если сбор остановлен. Раньше
 		// `ringClose`: закрытие записи может зависнуть, а клипам оно не нужно.
 		try {
-			const queued = await enqueuePack(openDbRef(), videoKey, lines);
+			const queued = await enqueuePack(
+				openDbRef(),
+				videoKey,
+				lines,
+				meaningsLang.peek(),
+			);
 			console.info(
 				`[Words EX] пакет сбора ${queued ? "в очереди" : "не нужен"}`,
 			);
@@ -191,7 +224,7 @@ async function onCollect(req: {
 		} catch (error) {
 			console.warn("[Words EX] пакет сбора не встал в очередь", error);
 		}
-		await ringClose();
+		await ringClose(via, tabId);
 	}
 }
 
@@ -201,13 +234,13 @@ async function onClip(
 ): Promise<{ ok: boolean; error?: string }> {
 	const state = await readCollectState();
 	if (!state || state.tabId !== tabId || state.finishedAt !== undefined)
-		return { ok: false, error: "сбор не идёт" };
+		return { ok: false, error: t("collecting isn’t running", "сбор не идёт") };
 	if ("error" in req) return { ok: false, error: req.error };
 	const tab =
 		tabId === undefined
 			? undefined
 			: await browser.tabs.get(tabId).catch(() => undefined);
-	const cut = await send<CutResult | undefined>({
+	const cut = await ringSend<CutResult | undefined>(state.via, state.tabId, {
 		channel: AUDIO_CHANNEL,
 		op: "ring-cut",
 		fromEpoch: req.fromEpoch,
@@ -218,7 +251,13 @@ async function onClip(
 	if (!cut?.ok || !cut.clip)
 		return { ok: false, error: cut?.error ?? "offscreen не ответил" };
 	if ((cut.peak ?? 0) < HEARD_PEAK)
-		return { ok: false, error: "тишина: звук вкладки не записался" };
+		return {
+			ok: false,
+			error: t(
+				"silence: the tab audio wasn’t recorded",
+				"тишина: звук вкладки не записался",
+			),
+		};
 	await saveClip(
 		openDbRef(),
 		{
@@ -249,8 +288,21 @@ export function serveAudioCollect(db: WordsDb, afterCollect?: () => void) {
 		const req = msg as CollectRequest | undefined;
 		if (req?.channel !== AUDIO_CHANNEL) return;
 		let job: Promise<unknown>;
-		if (req.op === "collect") job = onCollect(req);
-		else if (req.op === "clip") job = onClip(req, sender.tab?.id);
+		if (req.op === "collect") {
+			const tabId = req.tabId ?? sender.tab?.id;
+			job =
+				tabId === undefined
+					? Promise.resolve({ ok: false, error: "no tab" })
+					: onCollect({ ...req, tabId });
+		} else if (req.op === "clip") job = onClip(req, sender.tab?.id);
+		else if (req.op === "shortcut")
+			job = browser.commands
+				.getAll()
+				.then(
+					(all) =>
+						all.find((command) => command.name === COLLECT_COMMAND)?.shortcut ??
+						"",
+				);
 		else if (req.op === "collect-stop")
 			job = (async () => {
 				const tabId = req.tabId ?? (await readCollectState())?.tabId;
@@ -268,6 +320,7 @@ export function serveAudioCollect(db: WordsDb, afterCollect?: () => void) {
 				state.done = req.done;
 				state.failed = req.failed;
 				state.total = req.total;
+				state.leftMs = req.leftMs;
 				if (req.error) state.error = req.error;
 			});
 			return;
@@ -283,12 +336,27 @@ export function serveAudioCollect(db: WordsDb, afterCollect?: () => void) {
 	browser.tabs.onRemoved.addListener((tabId) => {
 		void readCollectState().then((state) => {
 			if (state?.tabId === tabId && state.finishedAt === undefined)
-				void ringClose();
+				void ringClose(state.via, tabId);
 		});
 	});
 	// Горячая клавиша — право на захват (`activeTab`) и сразу запуск сбора.
-	browser.commands.onCommand.addListener((command, tab) => {
-		if (command === COLLECT_COMMAND && tab?.id !== undefined)
-			void onCollect({ tabId: tab.id });
+	browser.commands.onCommand.addListener(async (command, tab) => {
+		if (command !== COLLECT_COMMAND) return;
+		// Браузеры на Chromium не всегда передают вкладку (Dia): берём активную.
+		const tabId =
+			tab?.id ??
+			(await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+				?.id;
+		if (tabId === undefined) return;
+		// Плашка на странице покажет, если сбор не начался: иначе клавиша «молчит» (27j).
+		void onCollect({ tabId }).then((answer) =>
+			browser.tabs
+				.sendMessage(tabId, {
+					channel: AUDIO_CHANNEL,
+					op: "collect-result",
+					...answer,
+				} satisfies CollectRequest)
+				.catch(() => undefined),
+		);
 	});
 }

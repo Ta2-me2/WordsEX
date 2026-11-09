@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { CHROME_INFO } from "../../src/adapters/translators/chrome";
 import type { Cue } from "../../src/core/cues";
+import { uiLang } from "../../src/core/i18n";
 import {
 	BATCH_SIZE,
 	batchesOf,
@@ -22,6 +23,9 @@ import {
 	translationView,
 	WORDS_PER_CUE,
 } from "../../src/core/translation";
+
+// Здесь проверяются русские надписи; английские — в i18n.test.ts.
+uiLang.value = "ru";
 
 const cue = (id: string): Cue => ({ id, startMs: 0, endMs: 1, text: id });
 

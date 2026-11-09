@@ -1,4 +1,5 @@
 import { browser } from "#imports";
+import { meaningsLang } from "../../core/i18n";
 import { isKnownSummary } from "../../core/known";
 import { type BridgeLink, createKnownSync } from "../../core/known-sync";
 import { forgetGoneFromWords } from "../../db/library";
@@ -31,12 +32,14 @@ export function serveBridgeSync(
 			const value = await settings.get(KNOWN_KEY);
 			return isKnownSummary(value) ? value : undefined;
 		},
+		native: () => meaningsLang.peek(),
 		apply: async (terms, changedAt, present) => {
-			await saveKnown(db, dictionary, terms, "Words", changedAt);
+			const native = meaningsLang.peek();
+			await saveKnown(db, dictionary, terms, "Words", changedAt, native);
 			// Words — главный: удалённое там уходит и из коллекции (решение 06.11.2026).
 			const at = Date.parse(changedAt);
 			if (Number.isNaN(at)) return;
-			const gone = await forgetGoneFromWords(db, present, at);
+			const gone = await forgetGoneFromWords(db, present, at, native);
 			if (gone) {
 				console.info(
 					`[Words EX] удалены в Words — убраны из коллекции: ${gone}`,

@@ -381,7 +381,13 @@ export type PackState =
 	| { kind: "needs-key" | "bad-key"; vendor?: string }
 	| { kind: "downloading"; progress: number }
 	| { kind: "ready"; by?: string; name?: string }
-	| { kind: "confirm"; by: string; cost: CostEstimate };
+	| {
+			kind: "confirm";
+			by: string;
+			cost: CostEstimate;
+			/** Значения по-английски (27h): бесплатного Chrome нет — только «да» или выключить. */
+			noFree?: true;
+	  };
 
 /**
  * Переводчик из настроек (F12): ещё читаем; Chrome без ключа; Claude без ключа; Claude.
@@ -498,7 +504,11 @@ export function createTranslation(deps: {
 				retry: deps.retry,
 				batchSize: deps.batchSize,
 				// Запасной — Chrome, если пакет готов; берём на каждой пачке: пакет могли докачать.
-				fallback: usingPack ? undefined : () => packTranslator,
+				// По-английски Chrome не переводит (27h): запасного нет.
+				fallback:
+					usingPack || cloud?.info.lang === "en"
+						? undefined
+						: () => packTranslator,
 				onCues: (byCue) => {
 					const next = new Map(translations.peek());
 					for (const [id, t] of Object.entries(byCue)) next.set(id, t);
@@ -590,15 +600,16 @@ export function createTranslation(deps: {
 					by,
 					...(cloud.info.name && { name: cloud.info.name }),
 				};
-			} else if (state === "no") {
+			} else if (state === "no" && cloud.info.lang !== "en") {
 				next = packTranslator;
 				usingPack = true;
 				status.value = packState;
-			} else if (state === "ask")
+			} else if (state === "ask" || state === "no")
 				status.value = {
 					kind: "confirm",
 					by,
 					cost: estimateCost(cueUnits(wanted?.cues ?? []), cloud.info.price),
+					...(cloud.info.lang === "en" && { noFree: true as const }),
 				};
 			else status.value = { kind: "checking" };
 		}

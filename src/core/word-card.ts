@@ -1,5 +1,6 @@
 import { type DictEntry, dictKey } from "./dictionary";
 import { ARTICLE, functionWord } from "./function-words";
+import type { MeaningsLang } from "./i18n";
 import type { TranslatorPack } from "./ports";
 
 // Карточка слова для попапа (F5, слой 1): 1–3 русских слова — читается за полсекунды
@@ -56,14 +57,47 @@ function inOrder(entries: readonly DictEntry[]): string[] {
 	return out;
 }
 
+// Английские значения (27h): подписи таблиц переводов Викисловаря — короткие определения
+// («to move quickly on two feet»). Пометки и отсылки срезаем, длинные — в конец очереди.
+const MAX_GLOSS_WORDS = 8;
+
+export function cleanGloss(gloss: string): string {
+	return gloss
+		.replace(/^\([^)]*\)\s*/, "")
+		.replace(/\s+—\s+see also.*$/i, "")
+		.replace(/;\s*hence$/i, "")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+function englishCard(word: string, entries: readonly DictEntry[]): WordCard {
+	if (functionWord(dictKey(word))?.[0] === ARTICLE)
+		return { kind: "note", word, note: "article" };
+	const all: string[] = [];
+	const senses = Math.max(0, ...entries.map((e) => e.senses.length));
+	for (let i = 0; i < senses; i++)
+		for (const entry of entries) {
+			const gloss = cleanGloss(entry.senses[i]?.gloss ?? "");
+			if (gloss && !all.includes(gloss)) all.push(gloss);
+		}
+	const short = all.filter((g) => g.split(" ").length <= MAX_GLOSS_WORDS);
+	const words = (short.length ? short : all).slice(0, MAX_WORDS);
+	return words.length
+		? { kind: "words", word, words }
+		: { kind: "unknown", word };
+}
+
 /**
  * Слово как в реплике и его статьи (`lookup`) → 1–3 перевода. Служебные слова — свои переводы,
- * а не словарные (`function-words.ts`). Нет переводов — `unknown`.
+ * а не словарные (`function-words.ts`). Нет переводов — `unknown`. Значения по-английски (27h) —
+ * короткие определения из той же статьи.
  */
 export function wordCard(
 	word: string,
 	entries: readonly DictEntry[],
+	lang: MeaningsLang = "ru",
 ): WordCard {
+	if (lang === "en") return englishCard(word, entries);
 	const own = functionWord(dictKey(word));
 	if (own?.[0] === ARTICLE) return { kind: "note", word, note: ARTICLE };
 	if (own) return { kind: "words", word, words: [...own] };

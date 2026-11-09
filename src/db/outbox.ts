@@ -138,13 +138,20 @@ export async function enqueuePack(
 	db: WordsDb,
 	videoKey: string,
 	lines: readonly AudioLine[],
+	/** Язык значений сейчас (27h): пакет уходит в профиль этого языка, слова — только его. */
+	lang: "ru" | "en" = "ru",
 ): Promise<boolean> {
 	const words = await wordsOf(db, videoKey);
 	const peeks = await peeksOf(db, videoKey);
 	const plannedPeeks = new Set(lines.flatMap((line) => line.peekKeys));
 	// Все слова серии, чей клип ещё не уходил: потерянный пакет догоняется следующим сбором.
 	const wordIds = words
-		.filter((word) => word.audioKey && word.audioKey !== word.clipSentKey)
+		.filter(
+			(word) =>
+				word.audioKey &&
+				word.audioKey !== word.clipSentKey &&
+				(word.lang ?? "ru") === lang,
+		)
 		.map((word) => word.id);
 	const peekKeys = phraseCards(peeks, words)
 		.filter(
@@ -152,7 +159,13 @@ export async function enqueuePack(
 		)
 		.map((peek) => peek.key);
 	if (!wordIds.length && !peekKeys.length) return false;
-	await db.outbox.add({ kind: "pack", videoKey, wordIds, peekKeys });
+	await db.outbox.add({
+		kind: "pack",
+		videoKey,
+		wordIds,
+		peekKeys,
+		...(lang === "en" && { lang: "en" as const }),
+	});
 	return true;
 }
 
@@ -170,12 +183,14 @@ export async function packDraft(
 				row.wordIds.includes(word.id) &&
 				word.sentDeck &&
 				word.sentTerm &&
-				word.audioKey,
+				word.audioKey &&
+				// Голос — к слову в профиле того же языка (27h).
+				(word.lang ?? "ru") === (row.lang ?? "ru"),
 		)
 		.map((word) => ({ ...word, term: word.sentTerm as string }));
 	const peeks = phraseCards(await peeksOf(db, row.videoKey), all).filter(
 		(peek) => row.peekKeys.includes(peek.key),
 	);
 	if (!words.length && !peeks.length) return null;
-	return draftOf(db, video, words, peeks);
+	return draftOf(db, video, words, peeks, row.lang ?? "ru");
 }

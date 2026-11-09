@@ -35,6 +35,29 @@ export const RING_WARMUP_MS = 1000;
 /** Звук есть, если пик не ниже этого. */
 export const HEARD_PEAK = 0.01;
 
+/** Сверх проигрывания фразы: перемотка, догрузка, вырезка и кодирование клипа — на глаз. */
+export const STEP_OVERHEAD_MS = 800;
+
+/** Сколько займёт шаг сбора по плану: проигрывание от перемотки до конца плюс накладные. */
+export const stepPlanMs = (step: { seekMs: number; untilMs: number }) =>
+	Math.max(0, step.untilMs - step.seekMs) + STEP_OVERHEAD_MS;
+
+/**
+ * Сколько ещё ждать (27j): план оставшихся шагов, поправленный на настоящий темп — отношение
+ * прошедшего времени к плану пройденных шагов (сайт догружает, клипы кодируются дольше).
+ */
+export function estimateLeftMs(
+	plans: readonly number[],
+	processed: number,
+	elapsedMs: number,
+): number {
+	const sum = (from: number, to: number) =>
+		plans.slice(from, to).reduce((a, b) => a + b, 0);
+	const past = sum(0, processed);
+	const pace = processed > 0 && past > 0 ? elapsedMs / past : 1;
+	return Math.max(0, Math.round(sum(processed, plans.length) * pace));
+}
+
 /** Ответ offscreen на `ring-cut`. */
 export interface CutResult {
 	ok: boolean;
@@ -85,6 +108,10 @@ export interface CollectState {
 	startedAt: number;
 	finishedAt?: number;
 	error?: string;
+	/** Сколько примерно осталось, мс (27j). */
+	leftMs?: number;
+	/** Кольцо на странице (27j): `ring-*` идут вкладке. */
+	via?: "page";
 }
 
 /** Ошибка `getMediaStreamId`: расширение не «вызвано» на странице (SPEC F8). */
@@ -95,8 +122,11 @@ export type CollectRequest =
 	| {
 			channel: typeof AUDIO_CHANNEL;
 			op: "collect";
-			tabId: number;
+			/** Нет — вкладка, приславшая запрос (плашка в конце серии, 27j). */
+			tabId?: number;
 			streamId?: string;
+			/** Звук страницы (`getDisplayMedia`, 27j): кольцо уже открыто на вкладке. */
+			via?: "page";
 	  }
 	| {
 			channel: typeof AUDIO_CHANNEL;
@@ -105,6 +135,17 @@ export type CollectRequest =
 			lines: AudioLine[];
 	  }
 	| { channel: typeof AUDIO_CHANNEL; op: "collect-stop"; tabId?: number }
+	/** Горячая клавиша сбора для плашки на странице (27j): `commands` в контент-скрипте нет. */
+	| { channel: typeof AUDIO_CHANNEL; op: "shortcut" }
+	/** Чем кончился сбор, начатый клавишей (27j): плашка на странице покажет ошибку. */
+	| {
+			channel: typeof AUDIO_CHANNEL;
+			op: "collect-result";
+			ok: boolean;
+			error?: string;
+			done?: number;
+			failed?: number;
+	  }
 	| {
 			channel: typeof AUDIO_CHANNEL;
 			op: "progress";
@@ -112,6 +153,7 @@ export type CollectRequest =
 			failed: number;
 			total: number;
 			error?: string;
+			leftMs?: number;
 	  }
 	| ({
 			channel: typeof AUDIO_CHANNEL;
@@ -121,7 +163,8 @@ export type CollectRequest =
 	| {
 			channel: typeof AUDIO_CHANNEL;
 			op: "ring-open";
-			source: "tab" | "tone";
+			/** `page` — кольцо на вкладке (`page-ring.ts`), запрос идёт ей, а не offscreen. */
+			source: "tab" | "tone" | "page";
 			streamId?: string;
 	  }
 	| { channel: typeof AUDIO_CHANNEL; op: "ring-close" }

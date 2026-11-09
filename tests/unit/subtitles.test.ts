@@ -369,7 +369,7 @@ describe("exportSubtitles", () => {
 				},
 				"v",
 			),
-		).rejects.toThrow("субтитров этой серии нет");
+		).rejects.toThrow("this episode has no subtitles");
 		expect(save).not.toHaveBeenCalled();
 	});
 
@@ -498,11 +498,11 @@ describe("виды файлов", () => {
 
 	it("пустой вид — ошибка с причиной", () => {
 		expect(() => subtitleFiles(draft, ["words-new"])).toThrow(
-			"новых слов в серии нет",
+			"no new words in this episode",
 		);
 		expect(() =>
 			subtitleFiles({ ...draft, lines: [line()] }, ["txt-ru"]),
-		).toThrow("перевода этой серии нет");
+		).toThrow("this episode has no translation");
 	});
 
 	it("новые слова — и без субтитров", () => {

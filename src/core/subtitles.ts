@@ -6,6 +6,7 @@ import { tokenize } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
 import { videoTitle } from "./episode-status";
 import { peekTranslation, type WordsFile } from "./export";
+import { t } from "./i18n";
 import type { TranslationRecord } from "./translation";
 import {
 	coversVideo,
@@ -42,6 +43,8 @@ export interface SubtitlesDraft {
 	lines: SubtitleLine[];
 	marked: MarkedTerm[];
 	fresh: MarkedTerm[];
+	/** Язык значений (27h): `en` — «перевод» в файлах — простой английский. Нет — русский. */
+	lang?: "en";
 }
 
 /** Хранилище экспорта субтитров; БД живёт в фоне. */
@@ -297,16 +300,16 @@ export const DEFAULT_KINDS: readonly SubtitleKind[] = [
 ];
 
 /** Подпись вида для панели. */
-export const KIND_LABELS: Record<SubtitleKind, string> = {
-	"srt-en": "SRT оригинал",
-	"srt-en-ru": "SRT оригинал + перевод",
+export const KIND_LABELS = (): Record<SubtitleKind, string> => ({
+	"srt-en": t("SRT original", "SRT оригинал"),
+	"srt-en-ru": t("SRT original + translation", "SRT оригинал + перевод"),
 	md: "Markdown",
-	"txt-en": "Текст оригинала",
-	"txt-ru": "Текст перевода",
-	"txt-en-ru": "Текст оригинала + перевода",
-	"words-all": "Все зелёные слова серии",
-	"words-new": "Новые слова серии",
-};
+	"txt-en": t("Original text", "Текст оригинала"),
+	"txt-ru": t("Translation text", "Текст перевода"),
+	"txt-en-ru": t("Original + translation text", "Текст оригинала + перевода"),
+	"words-all": t("All green words of the episode", "Все зелёные слова серии"),
+	"words-new": t("New words of the episode", "Новые слова серии"),
+});
 
 const SUFFIX: Record<SubtitleKind, string> = {
 	"srt-en": "en.srt",
@@ -318,6 +321,13 @@ const SUFFIX: Record<SubtitleKind, string> = {
 	"words-all": "words.txt",
 	"words-new": "new-words.txt",
 };
+
+/**
+ * Хвост имени файла вида: `en-ru.srt`, `md`, `new-words.txt`. Значения по-английски (27h) —
+ * `simple` вместо `ru`: `en-simple.srt`, `simple.txt`.
+ */
+export const fileSuffix = (kind: SubtitleKind, lang: "ru" | "en" = "ru") =>
+	lang === "en" ? SUFFIX[kind].replace(/\bru\b/, "simple") : SUFFIX[kind];
 
 /** Текст файла вида; пусто — файлу нечего содержать. */
 function contentOf(
@@ -337,15 +347,21 @@ function contentOf(
 	return toTermList(draft.fresh);
 }
 
-const EMPTY: Record<SubtitleKind, string> = {
-	"srt-en": "субтитров этой серии нет",
-	"srt-en-ru": "субтитров этой серии нет",
-	md: "субтитров этой серии нет",
-	"txt-en": "субтитров этой серии нет",
-	"txt-ru": "перевода этой серии нет",
-	"txt-en-ru": "субтитров этой серии нет",
-	"words-all": "зелёных слов в серии нет",
-	"words-new": "новых слов в серии нет",
+const EMPTY = (): Record<SubtitleKind, string> => {
+	const none = t("this episode has no subtitles", "субтитров этой серии нет");
+	return {
+		"srt-en": none,
+		"srt-en-ru": none,
+		md: none,
+		"txt-en": none,
+		"txt-ru": t("this episode has no translation", "перевода этой серии нет"),
+		"txt-en-ru": none,
+		"words-all": t(
+			"no green words in this episode",
+			"зелёных слов в серии нет",
+		),
+		"words-new": t("no new words in this episode", "новых слов в серии нет"),
+	};
 };
 
 /** Файлы выбранных видов. Пустой вид — исключение с причиной, ни одного файла. */
@@ -357,9 +373,9 @@ export function subtitleFiles(
 	const base = fileBase(draft.video);
 	return kinds.map((kind) => {
 		const text = contentOf(draft, kind, linkAt);
-		if (!text) throw new Error(EMPTY[kind]);
+		if (!text) throw new Error(EMPTY()[kind]);
 		return {
-			name: `${base}.${SUFFIX[kind]}`,
+			name: `${base}.${fileSuffix(kind, draft.lang)}`,
 			bytes: new TextEncoder().encode(text),
 		};
 	});

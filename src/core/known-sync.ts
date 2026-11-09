@@ -23,11 +23,14 @@ export function linkOf(code: string, error: string): BridgeLink {
 	return { link: "error", code, error };
 }
 
-/** Все написания профиля en→ru в снимке, в нижнем регистре: слова, выражения, фразы. */
-export function presentTerms(pack: KnownPack): Set<string> {
+/** Все написания профиля en→`native` в снимке, в нижнем регистре: слова, выражения, фразы. */
+export function presentTerms(
+	pack: KnownPack,
+	native: "ru" | "en" = "ru",
+): Set<string> {
 	const profiles = new Set(
 		pack.profiles
-			.filter((p) => p.learningCode === "en" && p.nativeCode === "ru")
+			.filter((p) => p.learningCode === "en" && p.nativeCode === native)
 			.map((p) => p.id),
 	);
 	return new Set(
@@ -51,6 +54,8 @@ export function createKnownSync(deps: {
 		present: ReadonlySet<string>,
 	): Promise<void>;
 	setLink(link: BridgeLink): Promise<void>;
+	/** Язык значений (27h): сверяемся с профилем Words этого языка. Нет — русский. */
+	native?: () => "ru" | "en";
 }): { sync(): Promise<BridgeLink> } {
 	const finish = async (link: BridgeLink) => {
 		await deps.setLink(link);
@@ -62,16 +67,18 @@ export function createKnownSync(deps: {
 			const hello = await deps.bridge.hello();
 			if (!hello.ok) return finish(linkOf(hello.code, hello.error));
 			const known = await deps.summary();
+			const native = deps.native?.() ?? "ru";
 			if (
 				known?.changedAt === hello.value.changedAt &&
-				known.syncVersion === SYNC_VERSION
+				known.syncVersion === SYNC_VERSION &&
+				(known.native ?? "ru") === native
 			)
 				return finish({ link: "linked" });
 			const snap = await deps.bridge.snapshot();
 			if (!snap.ok) return finish(linkOf(snap.code, snap.error));
 			let terms: KnownTerms;
 			try {
-				terms = knownTerms(snap.value, { allowEmpty: true });
+				terms = knownTerms(snap.value, { allowEmpty: true, native });
 			} catch (e) {
 				return finish({
 					link: "error",
@@ -79,7 +86,12 @@ export function createKnownSync(deps: {
 					error: e instanceof Error ? e.message : String(e),
 				});
 			}
-			await deps.apply(terms, snap.value.changedAt, presentTerms(snap.value));
+			// Профиля языка нет — `knownTerms` уже вернул ошибку выше: удалённое не ищем.
+			await deps.apply(
+				terms,
+				snap.value.changedAt,
+				presentTerms(snap.value, native),
+			);
 			return finish({ link: "linked" });
 		} catch (e) {
 			return finish({ link: "error", code: "unknown", error: String(e) });

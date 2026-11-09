@@ -163,5 +163,25 @@ export function createYoutubeChrome(player: HTMLElement): PlayerChrome {
 			});
 			new ResizeObserver(changed).observe(player);
 		},
+		// Плашки — над панелью, а на весь экран — над полосой лайков и «Поделиться» (27j). Панель
+		// при `ytp-autohide` лишь прозрачна: замер тот же, плашка не прыгает.
+		onAskSpace(cb) {
+			const changed = watchInset(
+				() =>
+					Math.max(
+						insetOf(player, player.querySelector(".ytp-chrome-bottom")),
+						insetOf(
+							player,
+							player.querySelector(".ytp-fullscreen-quick-actions"),
+						),
+					),
+				cb,
+			);
+			new MutationObserver(changed).observe(player, {
+				attributes: true,
+				attributeFilter: ["class"],
+			});
+			new ResizeObserver(changed).observe(player);
+		},
 	};
 }

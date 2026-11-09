@@ -58,7 +58,7 @@ describe("chooseTranslator", () => {
 	it("Claude с ключом — облачный переводчик, по умолчанию спрашиваем о цене", () => {
 		const values = { [PROVIDER_KEY]: "anthropic", [ANTHROPIC_KEY]: "k" };
 		expect(choose(values)).toMatchObject({ kind: "cloud", confirm: true });
-		expect(infoOf(values)).toBe(CLAUDE_INFO);
+		expect(infoOf(values)).toEqual(CLAUDE_INFO);
 		expect(choose({ ...values, [PAID_CONFIRM_KEY]: "мусор" })).toMatchObject({
 			confirm: true,
 		});

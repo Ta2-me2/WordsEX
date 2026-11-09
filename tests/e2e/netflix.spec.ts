@@ -12,12 +12,10 @@ import {
 	openEpisodePanel,
 	readAudio,
 	readDb,
-	readPacks,
 	readPeeks,
 	readWords,
 	serveVideo,
 	setPower,
-	spyDownloads,
 	translatedLines,
 	useTone,
 	withExtension,
@@ -423,7 +421,7 @@ test("Netflix: CC с пометками — пустые реплики проп
 		await expect(cueText(page)).toHaveText("First line.");
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("First line.");
-		expect(await cueText(page).innerText()).not.toMatch(/[[\]()♪]|JOEY/);
+		expect(await cueText(page).textContent()).not.toMatch(/[[\]()♪]|JOEY/);
 	});
 });
 
@@ -669,7 +667,7 @@ test("Netflix: сеть пропала посреди перевода — се�
 		await page.keyboard.press("ArrowLeft");
 		await page.keyboard.press("ArrowUp");
 		await expect(page.getByTestId("fallback-tip")).toContainText(
-			"не было сети",
+			"there was no network",
 		);
 
 		options.offlineAfter = undefined;
@@ -693,7 +691,7 @@ test("Netflix: «спрашивать» — до ответа 0 запросов
 		const { page, logs } = await openFakeNetflix(context);
 		const ask = page.locator("#words-ex-controls").getByTestId("confirm");
 		await expect(ask).toContainText(
-			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов",
+			"Translate the episode with Claude Haiku 5.5? ≈ 1K tokens",
 		);
 		// Над «Skip Intro»: не ниже 190 px от низа плеера.
 		expect(
@@ -1101,7 +1099,7 @@ test("Netflix: после автоперехода дневник прошлой
 	});
 });
 
-test("Netflix: экспорт прошлой серии после автоперехода; плеер не тронут", async () => {
+test("Netflix: прошлая серия после автоперехода — её слова и фразы в панели; плеер не тронут", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { page, logs } = await openFakeNetflix(context);
 		await expect
@@ -1133,21 +1131,10 @@ test("Netflix: экспорт прошлой серии после автопе�
 
 		await panel.bringToFront();
 		await panel.getByTestId("episode-picker").selectOption("netflix:1001");
-		await spyDownloads(panel);
-		await expect(panel.getByTestId("export-count")).toHaveText(
-			"Слов: 1, фраз: 1",
+		await expect(panel.getByTestId("words-title")).toHaveText("Words 1");
+		await expect(panel.getByTestId("peeks-title")).toHaveText(
+			"Missed by ear 2",
 		);
-		await panel.getByTestId("export-button").click();
-		await expect(panel.getByTestId("export-note")).toBeVisible();
-
-		const [pack] = await readPacks(panel);
-		expect(pack?.name).toBe("Fake Show S01E01.wordspack");
-		expect((pack?.manifest.decks ?? []).map((d) => d.name).sort()).toEqual([
-			"Fake Show",
-			"S01E01",
-			"S01E01 · на слух",
-		]);
-		expect(pack?.manifest.entries).toHaveLength(2);
 		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
 	});
 });
@@ -1199,5 +1186,48 @@ test("Netflix: слово из импорта Words зелёное; плеер �
 			"line",
 		]);
 		expect(await pageValue<number>(page, "__playerClicks")).toBe(0);
+	});
+});
+
+// Конец серии (27j): Netflix показал «Следующая серия» — плашка записи сразу, справа над ней.
+test("Netflix: кнопка «Следующая серия» — сразу «Save audio to Words?», над кнопками Netflix; наведение держит паузу", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 2500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("First line.");
+		const prompt = page.getByTestId("audio-prompt");
+		await page.waitForTimeout(1500);
+		await expect(prompt).toHaveCount(0);
+		// Кнопка Netflix в правом нижнем углу плеера, как на живом сайте.
+		await page.evaluate(() => {
+			const button = document.createElement("button");
+			button.dataset.uia = "next-episode-seamless-button";
+			button.textContent = "Next Episode";
+			Object.assign(button.style, {
+				position: "absolute",
+				right: "3%",
+				bottom: "15%",
+				zIndex: "100",
+			});
+			document.querySelector(".watch-video")?.append(button);
+		});
+		await page.keyboard.press("Space");
+		await expect(prompt).toContainText("Save audio for 1 phrase to Words?", {
+			timeout: 10_000,
+		});
+		const ours = await prompt.boundingBox();
+		const theirs = await page
+			.locator('[data-uia="next-episode-seamless-button"]')
+			.boundingBox();
+		if (!ours || !theirs) throw new Error("нет плашки или кнопки");
+		// Справа, но выше кнопок Netflix: не перекрывает их.
+		expect(ours.y + ours.height).toBeLessThan(theirs.y);
+		// Мышь над плашкой — видео стоит, ушла — играет.
+		await page.keyboard.press("Space");
+		await prompt.hover();
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		await page.mouse.move(5, 5);
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
 	});
 });

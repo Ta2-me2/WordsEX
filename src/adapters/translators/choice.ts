@@ -1,5 +1,6 @@
 import { type ReadonlySignal, signal } from "@preact/signals";
 import { browser } from "#imports";
+import { MEANINGS_KEY, meaningsOf } from "../../core/i18n";
 import type { Translator } from "../../core/ports";
 import type { TranslatorChoice } from "../../core/translate-runner";
 import type { TranslatorInfo } from "../../core/translation";
@@ -25,12 +26,16 @@ export const TRANSLATOR_SETTINGS = [
 	GEMINI_MODEL_KEY,
 	GEMINI_FREE_KEY,
 	PAID_CONFIRM_KEY,
+	MEANINGS_KEY,
 ];
 
 /**
  * Переводчик по настройкам: Chrome — по умолчанию; облачный без ключа — «нужен ключ».
  * Перед платным переводом спрашиваем, пока настройка не выключена явно; бесплатный тариф
  * Gemini не спрашивает — платить не за что.
+ *
+ * Значения по-английски (27h) Chrome не даст — он переводит только en→ru: тогда «нужен ключ»
+ * рекомендуемого Gemini, без тихого перехода на облако, которое не выбирали.
  */
 export function chooseTranslator(
 	values: Record<string, unknown>,
@@ -38,8 +43,15 @@ export function chooseTranslator(
 ): TranslatorChoice {
 	const ask = values[PAID_CONFIRM_KEY] !== false;
 	const provider = values[PROVIDER_KEY];
+	const english = meaningsOf(values[MEANINGS_KEY]) === "en";
+	const lang = english ? ({ lang: "en" } as const) : {};
 	if (provider === "anthropic")
-		return withKey(values[ANTHROPIC_KEY], CLAUDE_INFO, ask, cloud);
+		return withKey(
+			values[ANTHROPIC_KEY],
+			{ ...CLAUDE_INFO, ...lang },
+			ask,
+			cloud,
+		);
 	if (provider === "gemini") {
 		const model = values[GEMINI_MODEL_KEY];
 		const free = isGeminiFree(values[GEMINI_FREE_KEY]);
@@ -47,8 +59,14 @@ export function chooseTranslator(
 			isGeminiModel(model) ? model : DEFAULT_GEMINI_MODEL,
 			free,
 		);
-		return withKey(values[GEMINI_KEY], info, ask && !free, cloud);
+		return withKey(
+			values[GEMINI_KEY],
+			{ ...info, ...lang },
+			ask && !free,
+			cloud,
+		);
 	}
+	if (english) return { kind: "needs-key", vendor: "Gemini" };
 	return { kind: "pack" };
 }
 

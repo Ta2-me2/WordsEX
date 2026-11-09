@@ -18,11 +18,13 @@ export function createNetflixChrome(initial: HTMLElement): NetflixChrome {
 	let root = initial;
 	let replace = () => {};
 	let reinset = () => {};
+	let reask = () => {};
 	return {
 		moveTo(next) {
 			root = next;
 			replace();
 			reinset();
+			reask();
 		},
 		placeButton(button) {
 			const slot = document.createElement("div");
@@ -78,5 +80,43 @@ export function createNetflixChrome(initial: HTMLElement): NetflixChrome {
 			};
 			reinset();
 		},
+		// Плашки — прямо над панелью или над «Следующей серией» (27j); ничего нет — у низа.
+		onAskSpace(cb) {
+			const changed = watchInset(
+				() =>
+					Math.max(
+						insetOf(
+							root,
+							root.querySelector(BOTTOM)?.firstElementChild ?? null,
+						),
+						insetOf(root, root.querySelector(END_BUTTONS)),
+					),
+				cb,
+			);
+			const mutations = new MutationObserver(changed);
+			const resize = new ResizeObserver(changed);
+			reask = () => {
+				mutations.disconnect();
+				resize.disconnect();
+				mutations.observe(root, { childList: true, subtree: true });
+				resize.observe(root);
+				changed();
+			};
+			reask();
+		},
 	};
 }
+
+/**
+ * Netflix показывает свои кнопки конца серии (27j): «Следующая серия» в титрах и «Смотреть титры».
+ * Селекторы — по `data-uia`, как остальные; живой сайт их может переименовать — тогда запись
+ * предложится по времени, за 30 с до конца (`episodeEnded`).
+ */
+const END_BUTTONS = [
+	'[data-uia^="next-episode-seamless-button"]',
+	'[data-uia="watch-credits-seamless-button"]',
+	'[data-uia*="next-episode"]',
+].join(", ");
+
+export const netflixEndShown = () =>
+	document.querySelector(END_BUTTONS) !== null;

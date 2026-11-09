@@ -4,7 +4,7 @@ import { deckPath, type VideoMeta } from "./video";
 
 export interface RemoveItem {
 	learningCode: "en";
-	nativeCode: "ru";
+	nativeCode: "ru" | "en";
 	deck: string;
 	term: string;
 }
@@ -28,6 +28,8 @@ export type OutboxRow =
 			wordIds: string[];
 			/** Фразы-карточки, ещё не ушедшие, и получившие клип этим сбором. */
 			peekKeys: string[];
+			/** Язык значений на момент сбора (27h): пакет — в профиль этого языка. Нет — русский. */
+			lang?: "en";
 	  };
 
 export type AddRow = Extract<OutboxRow, { kind: "add" }>;
@@ -39,9 +41,13 @@ export function deckFullName(video: VideoMeta, hear = false): string {
 	return parent ? `${parent} › ${name}` : name;
 }
 
-export const removeItemOf = (deck: string, term: string): RemoveItem => ({
+export const removeItemOf = (
+	deck: string,
+	term: string,
+	nativeCode: "ru" | "en" = "ru",
+): RemoveItem => ({
 	learningCode: "en",
-	nativeCode: "ru",
+	nativeCode,
 	deck,
 	term,
 });

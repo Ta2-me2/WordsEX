@@ -15,7 +15,7 @@ async function openProbe(
 ) {
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-	await panel.getByRole("tab", { name: "Настройки" }).click();
+	await panel.getByRole("tab", { name: "Settings" }).click();
 	return panel;
 }
 

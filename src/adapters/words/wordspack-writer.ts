@@ -182,7 +182,7 @@ export function createWordspackSink(deps: {
 						id: profileID,
 						name: "English",
 						learningCode: "en",
-						nativeCode: "ru",
+						nativeCode: pack.nativeCode ?? "ru",
 					},
 				],
 				decks,

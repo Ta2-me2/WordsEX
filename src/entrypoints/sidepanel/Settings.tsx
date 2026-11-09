@@ -1,11 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
+import { browser } from "#imports";
+import { COLLECT_COMMAND } from "../../adapters/audio/collect";
 import {
 	ANTHROPIC_KEY,
+	AUDIO_PROMPT_KEY,
 	DEFAULT_PROVIDER,
 	extensionSettings,
 	GEMINI_FREE_KEY,
 	GEMINI_KEY,
 	GEMINI_MODEL_KEY,
+	isAudioPrompt,
 	isGeminiFree,
 	isProvider,
 	PAID_CONFIRM_KEY,
@@ -20,6 +24,9 @@ import {
 	geminiInfo,
 	isGeminiModel,
 } from "../../adapters/translators/gemini";
+import claudeIcon from "../../assets/providers/claude.png";
+import geminiIcon from "../../assets/providers/gemini.png";
+import googleIcon from "../../assets/providers/google.png";
 import {
 	DEFAULT_DISPLAY,
 	DISPLAY_KEY,
@@ -27,96 +34,180 @@ import {
 	isDisplay,
 	isHoverPause,
 } from "../../core/display";
+import { t } from "../../core/i18n";
 import type { Display } from "../../core/translation";
+import { LanguageRow } from "./LanguageSheet";
 
-const PROVIDERS: { id: Provider; label: string; hint: string }[] = [
+const PROVIDERS = (): {
+	id: Provider;
+	label: string;
+	hint: string;
+	icon: string;
+}[] => [
 	{
 		id: "chrome",
 		label: "Chrome",
-		hint: "Без ключа, на устройстве. Только фразы: без идиом и контекста.",
+		icon: googleIcon,
+		hint: t("Free, on device", "Бесплатно, на устройстве"),
 	},
 	// Рекомендуемый — первым облачным (этап 12).
 	{
 		id: "gemini",
 		label: "Gemini",
-		hint: "Нужен ключ Gemini из Google AI Studio — бесплатно, без карты. Контекст серии, имена, идиомы. Данные бесплатного тарифа Google использует для своих продуктов.",
+		icon: geminiIcon,
+		hint: t(
+			"Free key, context and idioms",
+			"Бесплатный ключ, контекст и идиомы",
+		),
 	},
 	{
 		id: "anthropic",
 		label: "Claude Haiku 5.5",
-		hint: "Платно: нужен ключ Anthropic с оплатой. Контекст серии, имена, идиомы; ≈ $0,03–0,06 за серию.",
+		icon: claudeIcon,
+		hint: t("Paid, ≈ $0.03–0.06 per episode", "Платно, ≈ $0,03–0,06 за серию"),
 	},
 ];
 
 // Способ показа перевода в «всегда» (F2): раньше — в меню кнопки плеера, с этапа 3c — здесь.
-const DISPLAYS: { id: Display; label: string; hint: string }[] = [
-	{ id: "open", label: "Открыт", hint: "Перевод виден сразу под строкой." },
+const DISPLAYS = (): { id: Display; label: string; hint: string }[] => [
+	{
+		id: "open",
+		label: t("Shown", "Открыт"),
+		hint: t(
+			"The translation is visible right under the line.",
+			"Перевод виден сразу под строкой.",
+		),
+	},
 	{
 		id: "blur",
-		label: "Размыт",
-		hint: "Проступает при наведении мыши или по ↑.",
+		label: t("Blurred", "Размыт"),
+		hint: t(
+			"Shows through on mouse hover or with ↑.",
+			"Проступает при наведении мыши или по ↑.",
+		),
 	},
-	{ id: "hidden", label: "Скрыт", hint: "Только по ↑." },
+	{
+		id: "hidden",
+		label: t("Hidden", "Скрыт"),
+		hint: t("Only with ↑.", "Только по ↑."),
+	},
 ];
 
 // Цена серии ~45 мин — по оценке `estimateCost` на 400–700 реплик.
-const MODEL_HINTS: Record<GeminiModel, string> = {
-	"gemini-3.5-flash-lite": "≈ $0,05–0,10 за серию",
-	"gemini-2.5-flash-lite":
+const MODEL_HINTS = (): Record<GeminiModel, string> => ({
+	"gemini-3.5-flash-lite": t(
+		"≈ $0.05–0.10 per episode",
+		"≈ $0,05–0,10 за серию",
+	),
+	"gemini-2.5-flash-lite": t(
+		"≈ $0.01 per episode; Google may not offer it to a new key",
 		"≈ $0,01 за серию; новому ключу Google может её не дать",
-};
+	),
+});
 
-/** Хвост ключа: видно, какой сохранён, а сам ключ на экран не попадает. */
-const tail = (key: string) => `…${key.slice(-4)}`;
-
-/** Поле ключа: пустое при сохранении не стирает сохранённый. */
+/**
+ * Поле ключа (27g): ключ уходит в настройки по Enter или уходу из поля; справа — ✓, если ключ
+ * сохранён, ✗ — если нет. Сам ключ на экран не возвращается; пустое поле сохранённый не стирает.
+ * Хранится только в этом браузере.
+ */
 function KeyField(props: {
 	vendor: string;
 	testId: string;
 	placeholder: string;
-	saved: string;
-	value: string;
-	onInput(value: string): void;
+	saved: boolean;
+	onSave(value: string): void;
+}) {
+	const [value, setValue] = useState("");
+	const commit = () => {
+		const key = value.trim();
+		if (!key) return;
+		props.onSave(key);
+		setValue("");
+	};
+	return (
+		<label class="row">
+			<span>{t("API key", "Ключ API")}</span>
+			<span class="key-field">
+				<input
+					type="password"
+					class="key"
+					autocomplete="off"
+					spellcheck={false}
+					data-testid={props.testId}
+					aria-label={t(`${props.vendor} key`, `Ключ ${props.vendor}`)}
+					title={t(
+						`Stored only in this browser and sent only to ${props.vendor}.`,
+						`Хранится только в этом браузере и уходит только в ${props.vendor}.`,
+					)}
+					placeholder={props.saved ? "••••••••" : props.placeholder}
+					value={value}
+					onInput={(e) => setValue(e.currentTarget.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") {
+							e.preventDefault();
+							commit();
+						}
+					}}
+					onBlur={commit}
+				/>
+				<span
+					class={props.saved ? "key-state ok" : "key-state no"}
+					data-testid={`${props.testId}-state`}
+					data-saved={props.saved ? "" : undefined}
+					title={
+						props.saved
+							? t("Key saved", "Ключ сохранён")
+							: t("No key", "Ключа нет")
+					}
+				>
+					{props.saved ? "✓" : "✕"}
+				</span>
+			</span>
+		</label>
+	);
+}
+
+/** Переключатель macOS: настоящий чекбокс, нарисованный тумблером. */
+function Toggle(props: {
+	label: string;
+	testId: string;
+	checked: boolean;
+	disabled?: boolean;
+	onChange(checked: boolean): void;
 }) {
 	return (
-		<label class="field">
-			<span>Ключ {props.vendor}</span>
+		<label class="row">
+			<span>{props.label}</span>
 			<input
-				type="password"
-				autocomplete="off"
-				spellcheck={false}
+				type="checkbox"
+				class="switch"
 				data-testid={props.testId}
-				placeholder={
-					props.saved ? `сохранён ${tail(props.saved)}` : props.placeholder
-				}
-				value={props.value}
-				onInput={(e) => props.onInput(e.currentTarget.value)}
+				disabled={props.disabled}
+				checked={props.checked}
+				onChange={(e) => props.onChange(e.currentTarget.checked)}
 			/>
-			<small>
-				Хранится только в этом браузере и уходит только в {props.vendor}.
-			</small>
 		</label>
 	);
 }
 
 /**
- * «Настройки» (F12): провайдер, модель, ключи, вопрос перед платным переводом и способ показа
- * перевода (этап 3c); остальное — этап 27.
+ * «Настройки» (F12): язык, провайдер, модель, ключи, вопрос перед платным переводом, способ
+ * показа перевода, связь с Words. Каждое изменение применяется сразу, как в настройках macOS
+ * (решение пользователя 09.11.2026): кнопки «Сохранить» нет, открытые вкладки подхватывают на лету.
  */
 export function Settings() {
 	const store = extensionSettings();
 	const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
-	const [saved, setSaved] = useState({ anthropic: "", gemini: "" });
-	const [anthropicKey, setAnthropicKey] = useState("");
-	const [geminiKey, setGeminiKey] = useState("");
+	const [saved, setSaved] = useState({ anthropic: false, gemini: false });
 	const [model, setModel] = useState<GeminiModel>(DEFAULT_GEMINI_MODEL);
 	const [free, setFree] = useState(true);
 	const [confirm, setConfirm] = useState(true);
 	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
 	const [hoverPause, setHoverPause] = useState(true);
+	const [audioPrompt, setAudioPrompt] = useState(true);
+	const [shortcut, setShortcut] = useState("");
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
 	const [loaded, setLoaded] = useState(false);
-	const [note, setNote] = useState("");
 
 	useEffect(() => {
 		void Promise.all(
@@ -129,12 +220,14 @@ export function Settings() {
 				PAID_CONFIRM_KEY,
 				DISPLAY_KEY,
 				HOVER_PAUSE_KEY,
+				AUDIO_PROMPT_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c, d, h]) => {
+		).then(([p, a, g, m, f, c, d, h, r]) => {
+			setAudioPrompt(isAudioPrompt(r));
 			if (isProvider(p)) setProvider(p);
 			setSaved({
-				anthropic: typeof a === "string" ? a : "",
-				gemini: typeof g === "string" ? g : "",
+				anthropic: typeof a === "string" && Boolean(a),
+				gemini: typeof g === "string" && Boolean(g),
 			});
 			if (isGeminiModel(m)) setModel(m);
 			setFree(isGeminiFree(f));
@@ -143,199 +236,197 @@ export function Settings() {
 			setHoverPause(isHoverPause(h));
 			setLoaded(true);
 		});
+		// Клавиша сбора: поменять её расширение не может — только страница Chrome (27j).
+		const readShortcut = () =>
+			void browser.commands.getAll().then((all) => {
+				setShortcut(
+					all.find((command) => command.name === COLLECT_COMMAND)?.shortcut ??
+						"",
+				);
+			});
+		readShortcut();
+		window.addEventListener("focus", readShortcut);
+		return () => window.removeEventListener("focus", readShortcut);
 	}, []);
 
-	const save = async (event: Event) => {
-		event.preventDefault();
-		const next = {
-			anthropic: anthropicKey.trim() || saved.anthropic,
-			gemini: geminiKey.trim() || saved.gemini,
+	/** Значение — сразу в состояние и в настройки. */
+	const put =
+		<T,>(key: string, set: (value: T) => void) =>
+		(value: T) => {
+			set(value);
+			void store.set(key, value);
 		};
-		await store.set(PROVIDER_KEY, provider);
-		await store.set(PAID_CONFIRM_KEY, confirm);
-		await store.set(GEMINI_MODEL_KEY, model);
-		await store.set(GEMINI_FREE_KEY, free);
-		await store.set(DISPLAY_KEY, display);
-		await store.set(HOVER_PAUSE_KEY, hoverPause);
-		if (anthropicKey.trim()) await store.set(ANTHROPIC_KEY, next.anthropic);
-		if (geminiKey.trim()) await store.set(GEMINI_KEY, next.gemini);
-		setSaved(next);
-		setAnthropicKey("");
-		setGeminiKey("");
-		const missing =
-			(provider === "anthropic" && !next.anthropic && "Anthropic") ||
-			(provider === "gemini" && !next.gemini && "Gemini");
-		setNote(
-			missing
-				? `Сохранено, но без ключа ${missing} переводить не будет.`
-				: "Сохранено. Открытые вкладки переключатся сами.",
-		);
-	};
 
 	return (
-		<form onSubmit={save} data-testid="settings">
-			<fieldset disabled={!loaded}>
-				<legend>Перевод</legend>
-				{PROVIDERS.map((p) => (
-					<div key={p.id}>
-						<label class="option">
-							<input
-								type="radio"
-								name="provider"
-								value={p.id}
-								data-testid={`provider-${p.id}`}
-								checked={provider === p.id}
-								onChange={() => setProvider(p.id)}
-							/>
-							<span>
-								{p.label}
-								{p.id === RECOMMENDED_PROVIDER && (
-									<span class="badge" data-testid="recommended">
-										{" "}
-										рекомендуем
-									</span>
-								)}
-								<small>{p.hint}</small>
-							</span>
-						</label>
-						{provider === "anthropic" && p.id === "anthropic" && (
-							<div class="sub">
-								<KeyField
-									vendor="Anthropic"
-									testId="anthropic-key"
-									placeholder="sk-ant-…"
-									saved={saved.anthropic}
-									value={anthropicKey}
-									onInput={setAnthropicKey}
-								/>
-							</div>
-						)}
-						{provider === "gemini" && p.id === "gemini" && (
-							<div class="sub">
-								<label class="field">
-									<span>Модель</span>
-									<select
-										data-testid="gemini-model"
-										value={model}
-										onChange={(e) => {
-											const m = e.currentTarget.value;
-											if (isGeminiModel(m)) setModel(m);
-										}}
-									>
-										{GEMINI_MODELS.map((m) => (
-											<option key={m} value={m}>
-												{geminiInfo(m).label}
-											</option>
-										))}
-									</select>
-									<small>{MODEL_HINTS[model]}</small>
-								</label>
-								<KeyField
-									vendor="Gemini"
-									testId="gemini-key"
-									placeholder="AIza…"
-									saved={saved.gemini}
-									value={geminiKey}
-									onInput={setGeminiKey}
-								/>
-								<label class="option">
-									<input
-										type="checkbox"
-										data-testid="gemini-free"
-										checked={free}
-										onChange={(e) => setFree(e.currentTarget.checked)}
-									/>
-									<span>
-										Ключ бесплатного тарифа
-										<small>
-											Без привязанной оплаты в Google. Words EX не спрашивает о
-											цене и переводит по одной пачке: у тарифа лимит запросов в
-											минуту.
-										</small>
-									</span>
-								</label>
-								{free && (
-									<p class="warning" role="note" data-testid="gemini-warning">
-										На бесплатном тарифе Google использует отправленные тексты
-										субтитров для улучшения своих продуктов.
-									</p>
-								)}
-							</div>
-						)}
-					</div>
-				))}
-			</fieldset>
-			<label class="option">
-				<input
-					type="checkbox"
-					data-testid="paid-confirm"
-					disabled={!loaded}
-					checked={confirm}
-					onChange={(e) => setConfirm(e.currentTarget.checked)}
-				/>
-				<span>
-					Спрашивать перед платным переводом
-					<small>
-						На новой серии Words EX покажет цену и спросит: платный перевод или
-						бесплатно через Chrome. Без галочки платный переводит сразу.
-					</small>
-				</span>
-			</label>
-			<fieldset disabled={!loaded}>
-				<legend>Перевод в режиме «всегда»</legend>
-				{DISPLAYS.map((d) => (
-					<label class="option" key={d.id}>
+		<div class="settings" data-testid="settings">
+			<LanguageRow />
+
+			<h2 class="section">{t("Translation", "Перевод")}</h2>
+			<fieldset class="group" disabled={!loaded}>
+				{PROVIDERS().map((p) => (
+					<label class="row pick" key={p.id}>
 						<input
 							type="radio"
-							name="display"
-							value={d.id}
-							data-testid={`display-${d.id}`}
-							checked={display === d.id}
-							onChange={() => setDisplay(d.id)}
+							name="provider"
+							value={p.id}
+							data-testid={`provider-${p.id}`}
+							checked={provider === p.id}
+							onChange={() => put(PROVIDER_KEY, setProvider)(p.id)}
 						/>
-						<span>
-							{d.label}
-							<small>{d.hint}</small>
+						<img class="provider-icon" src={p.icon} alt="" />
+						<span class="pick-text">
+							{p.label}
+							{p.id === RECOMMENDED_PROVIDER && (
+								<span class="badge" data-testid="recommended">
+									{t("recommended", "рекомендуем")}
+								</span>
+							)}
+							<small>{p.hint}</small>
 						</span>
+						<span class="check" aria-hidden="true" />
 					</label>
 				))}
-				<label class="option">
-					<input
-						type="checkbox"
-						data-testid="hover-pause"
-						checked={hoverPause}
-						onChange={(e) => setHoverPause(e.currentTarget.checked)}
-					/>
-					<span>
-						Пауза при наведении на субтитры
-						<small>
-							Навёл мышь на строку — видео встаёт, увёл — играет дальше. Паузу,
-							поставленную вручную, уход мыши не снимает.
-						</small>
-					</span>
-				</label>
-				<small>
-					В «на слух» перевод всегда скрыт до ↑. Кнопка Words EX в плеере: выкл
-					→ «всегда» → «на слух» → выкл, для всех видео. E — тот же цикл, но
-					только для этого видео.
-				</small>
 			</fieldset>
-			<button type="submit" data-testid="save" disabled={!loaded}>
-				Сохранить
-			</button>
-			{note && (
-				<p role="status" data-testid="settings-note">
-					{note}
-				</p>
+			{provider === "gemini" && (
+				<>
+					<fieldset class="group" disabled={!loaded}>
+						<label class="row">
+							<span>{t("Model", "Модель")}</span>
+							<select
+								data-testid="gemini-model"
+								value={model}
+								title={MODEL_HINTS()[model]}
+								onChange={(e) => {
+									const m = e.currentTarget.value;
+									if (isGeminiModel(m)) put(GEMINI_MODEL_KEY, setModel)(m);
+								}}
+							>
+								{GEMINI_MODELS.map((m) => (
+									<option key={m} value={m}>
+										{geminiInfo(m).label}
+									</option>
+								))}
+							</select>
+						</label>
+						<KeyField
+							vendor="Gemini"
+							testId="gemini-key"
+							placeholder="AIza…"
+							saved={saved.gemini}
+							onSave={(key) => {
+								void store.set(GEMINI_KEY, key);
+								setSaved({ ...saved, gemini: true });
+							}}
+						/>
+						<Toggle
+							label={t("Free tier", "Бесплатный тариф")}
+							testId="gemini-free"
+							checked={free}
+							onChange={put(GEMINI_FREE_KEY, setFree)}
+						/>
+					</fieldset>
+					{free && (
+						<p class="footnote" role="note" data-testid="gemini-warning">
+							{t(
+								"On the free tier Google uses the subtitle text you send to improve its products.",
+								"На бесплатном тарифе Google использует отправленные тексты субтитров для улучшения своих продуктов.",
+							)}
+						</p>
+					)}
+				</>
 			)}
-			{/* Этап 12: слепое сравнение провайдеров, страницы нет в выпускной сборке. */}
-			{import.meta.env.DEV && (
-				<p>
-					<a href="/compare.html" target="_blank" rel="noopener">
-						Сравнение провайдеров
-					</a>
-				</p>
+			{provider === "anthropic" && (
+				<fieldset class="group" disabled={!loaded}>
+					<KeyField
+						vendor="Anthropic"
+						testId="anthropic-key"
+						placeholder="sk-ant-…"
+						saved={saved.anthropic}
+						onSave={(key) => {
+							void store.set(ANTHROPIC_KEY, key);
+							setSaved({ ...saved, anthropic: true });
+						}}
+					/>
+				</fieldset>
 			)}
-		</form>
+			<div class="group">
+				<Toggle
+					label={t(
+						"Ask before paid translation",
+						"Спрашивать перед платным переводом",
+					)}
+					testId="paid-confirm"
+					disabled={!loaded}
+					checked={confirm}
+					onChange={put(PAID_CONFIRM_KEY, setConfirm)}
+				/>
+				<Toggle
+					label={t(
+						"Offer to record audio at the end",
+						"Предлагать запись аудио в конце",
+					)}
+					testId="audio-prompt-setting"
+					disabled={!loaded}
+					checked={audioPrompt}
+					onChange={put(AUDIO_PROMPT_KEY, setAudioPrompt)}
+				/>
+				<button
+					type="button"
+					class="row link"
+					data-testid="shortcut-row"
+					title={t(
+						"Chrome lets you change it on its shortcuts page.",
+						"Сменить её можно на странице сочетаний клавиш Chrome.",
+					)}
+					onClick={() =>
+						void browser.tabs.create({
+							url: "chrome://extensions/shortcuts",
+						})
+					}
+				>
+					<span>{t("Record shortcut", "Клавиша записи")}</span>
+					<span class="value" data-testid="shortcut-value">
+						{shortcut || t("Not set", "Не назначена")}
+						<span class="disclosure" aria-hidden="true">
+							›
+						</span>
+					</span>
+				</button>
+			</div>
+
+			<h2 class="section">{t("Subtitles", "Субтитры")}</h2>
+			<fieldset class="group" disabled={!loaded}>
+				<div class="row">
+					<span>{t("Translation", "Перевод")}</span>
+					<div class="seg" role="radiogroup">
+						{DISPLAYS().map((d) => (
+							<label key={d.id} title={d.hint}>
+								<input
+									type="radio"
+									name="display"
+									value={d.id}
+									data-testid={`display-${d.id}`}
+									checked={display === d.id}
+									onChange={() => put(DISPLAY_KEY, setDisplay)(d.id)}
+								/>
+								<span>{d.label}</span>
+							</label>
+						))}
+					</div>
+				</div>
+				<Toggle
+					label={t("Pause on hover", "Пауза при наведении")}
+					testId="hover-pause"
+					checked={hoverPause}
+					onChange={put(HOVER_PAUSE_KEY, setHoverPause)}
+				/>
+			</fieldset>
+			<p class="footnote">
+				{t(
+					"Right-click the subtitles to change their size, font and color; drag to move.",
+					"ПКМ по субтитрам — размер, шрифт и цвет; перетащите, чтобы сдвинуть.",
+				)}
+			</p>
+		</div>
 	);
 }

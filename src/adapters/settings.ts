@@ -42,6 +42,14 @@ export const isGeminiFree = (v: unknown) => v !== false;
  */
 export const PAID_CONFIRM_KEY = "words-ex:paid-confirm";
 
+/**
+ * Предлагать запись аудио в конце серии (27j): плашка «Save audio to Words?». Нет значения —
+ * предлагать.
+ */
+export const AUDIO_PROMPT_KEY = "words-ex:audio-prompt";
+
+export const isAudioPrompt = (v: unknown) => v !== false;
+
 export const isProvider = (v: unknown): v is Provider =>
 	v === "chrome" || v === "anthropic" || v === "gemini";
 

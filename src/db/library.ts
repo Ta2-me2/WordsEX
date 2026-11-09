@@ -1,13 +1,14 @@
 import { type AudioRow, audioPlan } from "../core/audio-plan";
 import type { SavedWord, WordRefine, WordRow } from "../core/collection";
 import type { NewPeek, PeekRow } from "../core/diary";
+import { dictKey } from "../core/dictionary";
 import {
 	type ExportClip,
 	type ExportDraft,
 	pickExport,
 	toPhrase,
 } from "../core/export";
-import { type KnownTerms, knownRows } from "../core/known";
+import { type KnownTerms, knownRows, knownTerm } from "../core/known";
 import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import {
@@ -26,6 +27,7 @@ import type {
 	TranslationHead,
 	TranslationRecord,
 } from "../core/translation";
+import { recordLang } from "../core/translation";
 import { sumUsage, type UsageRow, type UsageTotal } from "../core/usage";
 import { type TrackRecord, type VideoMeta, videoKey } from "../core/video";
 import { lookupWord } from "./dictionary";
@@ -149,11 +151,17 @@ export function tracksOf(
 }
 
 /** Переводы дорожки всеми провайдерами и версиями промпта. */
-export function translationsOf(
+/** Переводы дорожки; `lang` (27h) — только на этом языке значений. */
+export async function translationsOf(
 	db: WordsDb,
 	trackKey: string,
+	lang?: "ru" | "en",
 ): Promise<TranslationRecord[]> {
-	return db.translations.where("trackKey").equals(trackKey).toArray();
+	const all = await db.translations
+		.where("trackKey")
+		.equals(trackKey)
+		.toArray();
+	return lang ? all.filter((record) => recordLang(record) === lang) : all;
 }
 
 /** Строки `usage` видео: по ним цена серии у каждого провайдера. */
@@ -244,6 +252,7 @@ export function deleteWord(
 		db.peeks,
 		db.audio,
 		db.outbox,
+		db.known,
 		async () => {
 			const row = await db.words.get(id);
 			await db.words.delete(id);
@@ -253,12 +262,17 @@ export function deleteWord(
 				.equals(id)
 				.filter((task) => task.kind === "add" && !task.sending)
 				.delete();
-			if (inWords && row?.sentDeck && row.sentTerm)
+			if (inWords && row?.sentDeck && row.sentTerm) {
 				await db.outbox.add({
 					kind: "remove",
 					wordId: id,
-					item: removeItemOf(row.sentDeck, row.sentTerm),
+					item: removeItemOf(row.sentDeck, row.sentTerm, row.lang ?? "ru"),
 				});
+				// Снимок Words мог уже принести это слово в `known` (после перезагрузки): гасим и его,
+				// иначе оно горит зелёным до следующей сверки.
+				const sent = dictKey(knownTerm(row.sentTerm));
+				await db.known.filter((known) => dictKey(known.term) === sent).delete();
+			}
 			const key = row?.audioKey;
 			if (!key || !row) return;
 			const used =
@@ -287,6 +301,8 @@ export async function forgetGoneFromWords(
 	db: WordsDb,
 	present: ReadonlySet<string>,
 	changedAt: number,
+	/** Профиль снимка (27h): сверяем только слова, ушедшие в профиль этого языка. */
+	native: "ru" | "en" = "ru",
 ): Promise<number> {
 	const queued = new Set(
 		(await db.outbox.toArray()).flatMap((task) =>
@@ -296,6 +312,7 @@ export async function forgetGoneFromWords(
 	const gone = (await db.words.toArray()).filter(
 		(row) =>
 			row.sentTerm !== undefined &&
+			(row.lang ?? "ru") === native &&
 			!present.has(row.sentTerm.trim().toLowerCase()) &&
 			!queued.has(row.id) &&
 			(row.exportedAt ?? 0) < changedAt,
@@ -340,10 +357,12 @@ export async function draftOf(
 	video: VideoRow,
 	words: WordRow[],
 	peeks: PeekRow[],
+	/** Язык значений пакета (27h): перевод фраз — на нём. */
+	lang: "ru" | "en" = "ru",
 ): Promise<ExportDraft> {
 	const records = new Map<string, TranslationRecord[]>();
 	for (const trackKey of new Set(peeks.map((peek) => peek.trackKey)))
-		records.set(trackKey, await translationsOf(db, trackKey));
+		records.set(trackKey, await translationsOf(db, trackKey, lang));
 	const audioKeys = [
 		...new Set(
 			[...words, ...peeks].flatMap((row) =>
@@ -462,6 +481,8 @@ export const knownLemmas = (db: WordsDb) =>
 export async function collectSubtitles(
 	db: WordsDb,
 	videoKey: string,
+	/** Язык значений (27h): строка «перевода» в файлах — на нём. */
+	lang: "ru" | "en" = "ru",
 ): Promise<SubtitlesDraft | null> {
 	const video = await getVideo(db, videoKey);
 	if (!video) return null;
@@ -471,7 +492,7 @@ export async function collectSubtitles(
 		video.durationMs,
 	);
 	const lines = track
-		? subtitleLines(track, await translationsOf(db, track.key))
+		? subtitleLines(track, await translationsOf(db, track.key, lang))
 		: [];
 	const tokens = subtitleTokens(lines);
 	const articles = await Promise.all(tokens.map((t) => lookupWord(db, t)));
@@ -496,5 +517,6 @@ export async function collectSubtitles(
 		lines,
 		marked: markedTerms(lines, found, terms),
 		fresh: freshTerms(own),
+		...(lang === "en" && { lang: "en" as const }),
 	};
 }

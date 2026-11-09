@@ -1,6 +1,7 @@
 import { signal } from "@preact/signals";
 import type { Cue, Token } from "./cues";
 import { contraction, type DictEntry, dictKey } from "./dictionary";
+import { meaningsLang, t } from "./i18n";
 import type { LookupAnswer, WordLookup } from "./ports";
 import { type WordCard, wordCard } from "./word-card";
 
@@ -29,6 +30,11 @@ export interface WordRow {
 	sentDeck?: string;
 	/** Клип, чей голос уже ушёл в Words пакетом сбора (М4b): повторно его не шлём. */
 	clipSentKey?: string;
+	/**
+	 * Язык значения (27h): `en` — значение по-английски, слово идёт в профиль Words en→en, туда
+	 * же — отмена. Нет — русский.
+	 */
+	lang?: "en";
 }
 
 /** Сохранённое слово на вкладке: подсветка и ✓ в попапе. */
@@ -186,7 +192,11 @@ export function firstMeaning(
 
 /** Статус слова (F6). */
 export const wordStatus = (row: Pick<WordRow, "exportedAt" | "sentDeck">) =>
-	row.sentDeck ? "в Words" : row.exportedAt ? "экспортировано" : "сохранено";
+	row.sentDeck
+		? t("in Words", "в Words")
+		: row.exportedAt
+			? t("exported", "экспортировано")
+			: t("saved", "сохранено");
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -222,7 +232,7 @@ export function createCollection(deps: {
 		async add(word: NewWord): Promise<string> {
 			const { term, cue } = word;
 			const entries = (await deps.lookup.lookupWords([term]))[term] ?? [];
-			const card = wordCard(term, entries);
+			const card = wordCard(term, entries, meaningsLang.peek());
 			const ipa = entries[0]?.ipa;
 			const id = crypto.randomUUID();
 			await deps.store.addWord({
@@ -241,6 +251,7 @@ export function createCollection(deps: {
 					exampleTranslation: word.exampleTranslation,
 				}),
 				createdAt: (deps.now ?? Date.now)(),
+				...(meaningsLang.peek() === "en" && { lang: "en" as const }),
 			});
 			await refresh();
 			return id;
@@ -264,7 +275,7 @@ export function createCollection(deps: {
 		) {
 			const base = contraction(dictKey(word.term)) ? word.term : lemma;
 			const entries = (await deps.lookup.lookupWords([base]))[base] ?? [];
-			const card = wordCard(base, entries);
+			const card = wordCard(base, entries, meaningsLang.peek());
 			const ipa = entries[0]?.ipa;
 			await deps.store.refineWord(id, word.meaning, {
 				term: base,

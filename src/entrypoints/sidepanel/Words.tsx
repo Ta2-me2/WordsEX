@@ -1,7 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { onSettingsChange, WORDS_AT_KEY } from "../../adapters/settings";
 import { timeCode, type WordRow, wordStatus } from "../../core/collection";
+import { t } from "../../core/i18n";
 import { createDbClient } from "../../db/messages";
+import { Fold } from "./Fold";
 
 const db = createDbClient();
 
@@ -30,13 +32,18 @@ export function Words({ videoKey }: { videoKey: string }) {
 	};
 
 	return (
-		<>
-			<h3 data-testid="words-title">
-				Слова{rows.length ? ` (${rows.length})` : ""}
-			</h3>
+		<Fold
+			id="words"
+			testId="words-title"
+			title={t("Words", "Слова")}
+			count={rows.length}
+		>
 			{!rows.length && (
 				<p class="empty" data-testid="words-empty">
-					Слов пока нет: наведите на слово в субтитрах и нажмите «+».
+					{t(
+						"No words yet: hover a word in the subtitles and press “+”.",
+						"Слов пока нет: наведите на слово в субтитрах и нажмите «+».",
+					)}
 				</p>
 			)}
 			<ul class="words">
@@ -71,7 +78,7 @@ export function Words({ videoKey }: { videoKey: string }) {
 								data-testid="word-meaning-save"
 								onClick={save}
 							>
-								Сохранить
+								{t("Save", "Сохранить")}
 							</button>
 						) : (
 							<button
@@ -79,7 +86,7 @@ export function Words({ videoKey }: { videoKey: string }) {
 								data-testid="word-edit"
 								onClick={() => setEditing({ id: row.id, text: row.meaning })}
 							>
-								Править
+								{t("Edit", "Править")}
 							</button>
 						)}
 						<button
@@ -87,11 +94,11 @@ export function Words({ videoKey }: { videoKey: string }) {
 							data-testid="word-delete"
 							onClick={() => void db.deleteWord(row.id)}
 						>
-							Удалить
+							{t("Delete", "Удалить")}
 						</button>
 					</li>
 				))}
 			</ul>
-		</>
+		</Fold>
 	);
 }

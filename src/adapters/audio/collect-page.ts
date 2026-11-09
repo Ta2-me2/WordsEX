@@ -1,11 +1,14 @@
 import { browser } from "#imports";
 import { timeCode } from "../../core/collection";
 import type { Cue } from "../../core/cues";
+import { t } from "../../core/i18n";
 import type { PlayerControl } from "../../core/ports";
 import {
 	AUDIO_CHANNEL,
 	type CollectRequest,
 	type CollectStep,
+	estimateLeftMs,
+	stepPlanMs,
 	toSteps,
 } from "./collect";
 import { createTimeline, EDGE_MS, LIVE_GAP_MS, locate } from "./timeline";
@@ -36,6 +39,15 @@ export function attachAudioCollect(deps: {
 	release: () => void;
 	/** Серия вкладки и её фразы после очистки и перенарезки. */
 	context: () => { videoKey?: string; cues: readonly Cue[] };
+	/** Ход сбора на этой странице (27j): плашка над плеером показывает его. */
+	onProgress?: (p: {
+		done: number;
+		failed: number;
+		total: number;
+		finished: boolean;
+		/** Сколько примерно осталось, мс. */
+		leftMs?: number;
+	}) => void;
 }): void {
 	const timeline = createTimeline();
 
@@ -71,22 +83,30 @@ export function attachAudioCollect(deps: {
 		lines,
 	}: Extract<CollectRequest, { op: "collect-run" }>) => {
 		const total = lines.length;
-		const progress = (done: number, failed: number, error?: string) =>
+		const runStart = epoch();
+		let plans: number[] = [];
+		const progress = (done: number, failed: number, error?: string) => {
+			const leftMs = estimateLeftMs(plans, done + failed, epoch() - runStart);
+			deps.onProgress?.({ done, failed, total, finished: false, leftMs });
 			void send({
 				channel: AUDIO_CHANNEL,
 				op: "progress",
 				done,
 				failed,
 				total,
+				leftMs,
 				...(error && { error }),
 			});
+		};
 		if (deps.context().videoKey !== videoKey) {
-			progress(0, total, "серия сменилась");
+			progress(0, total, t("the episode changed", "серия сменилась"));
 			return { done: 0, failed: total };
 		}
 		deps.release();
 		stopped = false;
 		const steps = toSteps(lines, deps.context().cues);
+		plans = steps.map(stepPlanMs);
+		progress(0, 0);
 		const origin = deps.player.currentMs();
 		let done = 0;
 		let failed = 0;
@@ -103,11 +123,13 @@ export function attachAudioCollect(deps: {
 		for (const [i, step] of steps.entries()) {
 			if (stopped) break;
 			if (deps.context().videoKey !== videoKey) {
-				for (let n = i; n < steps.length; n++) fail("серия сменилась");
+				for (let n = i; n < steps.length; n++)
+					fail(t("the episode changed", "серия сменилась"));
 				break;
 			}
 			if (deps.video().playbackRate !== 1) {
-				for (let n = i; n < steps.length; n++) fail("скорость не 1×");
+				for (let n = i; n < steps.length; n++)
+					fail(t("speed isn’t 1×", "скорость не 1×"));
 				break;
 			}
 			const startedAt = epoch();
@@ -119,7 +141,13 @@ export function attachAudioCollect(deps: {
 			deps.player.pause();
 			if (stopped) break;
 			if (!arrived(step, startedAt)) {
-				fail(`не доиграла до конца фразы (${where(step)})`, step);
+				fail(
+					t(
+						`didn’t play to the end of the phrase (${where(step)})`,
+						`не доиграла до конца фразы (${where(step)})`,
+					),
+					step,
+				);
 				progress(done, failed, lastError);
 				continue;
 			}
@@ -158,6 +186,7 @@ export function attachAudioCollect(deps: {
 		}
 		deps.player.pause();
 		deps.player.seek(origin);
+		deps.onProgress?.({ done, failed, total, finished: true });
 		return { done, failed };
 	};
 

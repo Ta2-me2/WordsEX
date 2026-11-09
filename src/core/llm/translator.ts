@@ -33,6 +33,15 @@ import {
 	prepBlock,
 	prepText,
 } from "./prompt";
+import {
+	ASR_SYSTEM_EN,
+	BATCH_SYSTEM_EN,
+	CHAT_SYSTEM_EN,
+	DIVIDE_SYSTEM_EN,
+	EXPLAIN_SYSTEM_EN,
+	LOOKUP_SYSTEM_EN,
+	PREP_SYSTEM_EN,
+} from "./prompt-en";
 import { translateWithSplit } from "./split";
 
 // Облачный переводчик (F4, F14) без SDK: промпты, разбор ответа, повтор и деление пачки — общие.
@@ -85,6 +94,17 @@ export function createLlmTranslator(
 	info: TranslatorInfo,
 	ask: LlmAsk,
 ): Translator {
+	// Значения по-английски (27h) — свой набор промптов; схемы и разбор те же.
+	const en = info.lang === "en";
+	const P = {
+		prep: en ? PREP_SYSTEM_EN : PREP_SYSTEM,
+		batch: en ? BATCH_SYSTEM_EN : BATCH_SYSTEM,
+		asr: en ? ASR_SYSTEM_EN : ASR_SYSTEM,
+		lookup: en ? LOOKUP_SYSTEM_EN : LOOKUP_SYSTEM,
+		explain: en ? EXPLAIN_SYSTEM_EN : EXPLAIN_SYSTEM,
+		chat: en ? CHAT_SYSTEM_EN : CHAT_SYSTEM,
+		divide: en ? DIVIDE_SYSTEM_EN : DIVIDE_SYSTEM,
+	};
 	const parsed = async <T>(
 		request: LlmRequest,
 		parse: (text: string) => Parsed<T>,
@@ -105,7 +125,7 @@ export function createLlmTranslator(
 		try {
 			const answer = await parsed(
 				{
-					system: DIVIDE_SYSTEM,
+					system: P.divide,
 					text: divideText(
 						run.map((item) => item.en ?? ""),
 						ru,
@@ -132,7 +152,7 @@ export function createLlmTranslator(
 		async prepare(cues, signal, scope) {
 			const answer = await parsed(
 				{
-					system: PREP_SYSTEM,
+					system: P.prep,
 					text: prepText(cues),
 					schema: PREP_SCHEMA,
 					meta: { kind: "prepare", videoKey: scope?.videoKey },
@@ -153,7 +173,7 @@ export function createLlmTranslator(
 				(part: readonly Cue[], around) =>
 					parsed(
 						{
-							system: asr ? ASR_SYSTEM : BATCH_SYSTEM,
+							system: asr ? P.asr : P.batch,
 							prep,
 							text: asr ? asrBatchText(part, around) : batchText(part, around),
 							schema: asr ? ASR_SCHEMA : BATCH_SCHEMA,
@@ -181,7 +201,7 @@ export function createLlmTranslator(
 		async lookup(req, signal) {
 			const answer = await parsed(
 				{
-					system: LOOKUP_SYSTEM,
+					system: P.lookup,
 					...(req.prep && { prep: prepBlock(req.prep) }),
 					text: lookupText(req),
 					schema: LOOKUP_SCHEMA,
@@ -197,7 +217,7 @@ export function createLlmTranslator(
 		async explain(req, signal, onText) {
 			const answer = await ask(
 				{
-					system: EXPLAIN_SYSTEM,
+					system: P.explain,
 					...(req.prep && { prep: prepBlock(req.prep) }),
 					text: explainText(req),
 					maxTokens: EXPLAIN_MAX_TOKENS,
@@ -215,7 +235,7 @@ export function createLlmTranslator(
 		async chat(req, signal, onText) {
 			const answer = await ask(
 				{
-					system: CHAT_SYSTEM,
+					system: P.chat,
 					...(req.prep && { prep: prepBlock(req.prep) }),
 					text: chatText(req),
 					maxTokens: CHAT_MAX_TOKENS,

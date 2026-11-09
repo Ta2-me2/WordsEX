@@ -377,7 +377,7 @@ describe("geminiInfo", () => {
 			cacheRead: 0,
 			cacheWrite: 0,
 		});
-		expect(free.label).toBe("Gemini 3.5 Flash-Lite (бесплатно)");
+		expect(free.label).toBe("Gemini 3.5 Flash-Lite (free)");
 	});
 
 	it("бесплатный тариф: 14 запросов в минуту при лимите 15; платный — без ограничения", () => {

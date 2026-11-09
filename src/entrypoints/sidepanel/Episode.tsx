@@ -8,11 +8,11 @@ import {
 	translationText,
 	videoTitle,
 } from "../../core/episode-status";
+import { t } from "../../core/i18n";
 import type { UsageTotal } from "../../core/usage";
 import { createDbClient } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
-import { Export } from "./Export";
 import { ExportSubtitles } from "./ExportSubtitles";
 import { Peeks } from "./Peeks";
 import { Words } from "./Words";
@@ -88,13 +88,15 @@ export function Episode() {
 		<section class="episode" data-testid="episode">
 			{recent.length > 0 && (
 				<label class="field">
-					Серия
+					{t("Episode", "Серия")}
 					<select
 						data-testid="episode-picker"
 						value={picked ?? ""}
 						onChange={(e) => setPicked(e.currentTarget.value || null)}
 					>
-						<option value="">Видео этой вкладки</option>
+						<option value="">
+							{t("This tab’s video", "Видео этой вкладки")}
+						</option>
 						{recent.map((video) => (
 							<option key={video.key} value={video.key}>
 								{videoTitle(video)}
@@ -107,19 +109,19 @@ export function Episode() {
 			<dl>
 				{live && (
 					<>
-						<dt>Субтитры</dt>
+						<dt>{t("Subtitles", "Субтитры")}</dt>
 						<dd data-testid="episode-subtitles">{subtitlesText(status)}</dd>
 					</>
 				)}
 				{translation && (
 					<>
-						<dt>Перевод</dt>
+						<dt>{t("Translation", "Перевод")}</dt>
 						<dd data-testid="episode-translation">{translation}</dd>
 					</>
 				)}
 				{usage && (
 					<>
-						<dt>Стоимость</dt>
+						<dt>{t("Cost", "Стоимость")}</dt>
 						<dd data-testid="episode-cost">{costLine(usage)}</dd>
 					</>
 				)}
@@ -137,7 +139,6 @@ export function Episode() {
 						videoKey={videoKey}
 						tabId={live ? tabId : null}
 					/>
-					<Export key={`export-${videoKey}`} videoKey={videoKey} />
 					<ExportSubtitles key={`subtitles-${videoKey}`} videoKey={videoKey} />
 				</>
 			) : (
@@ -150,8 +151,10 @@ export function Episode() {
 function Hint() {
 	return (
 		<p class="empty" data-testid="episode-empty">
-			Откройте видео на YouTube или Netflix и включите Words EX кнопкой в
-			плеере.
+			{t(
+				"Open a video on YouTube or Netflix and turn on Words EX with the button in the player.",
+				"Откройте видео на YouTube или Netflix и включите Words EX кнопкой в плеере.",
+			)}
 		</p>
 	);
 }

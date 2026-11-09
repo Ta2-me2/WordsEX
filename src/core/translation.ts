@@ -1,5 +1,6 @@
 import { coveredByLlm, llmPhrases, wordCount } from "./asr";
 import type { Cue } from "./cues";
+import { t, uiLang } from "./i18n";
 
 /** Кто переводит (F14): по провайдеру, модели и версии промпта живёт кэш. */
 export interface TranslatorInfo {
@@ -20,6 +21,11 @@ export interface TranslatorInfo {
 	rpm?: number;
 	/** Цена за 1M токенов (F14); есть только у платных. */
 	price?: Price;
+	/**
+	 * Язык значений (27h): `en` — пересказ простым английским и ответы по-английски. Нет — русский:
+	 * так у прежних переводов тот же ключ кэша.
+	 */
+	lang?: "en";
 }
 
 /** Цена за 1M токенов: вход, выход, чтение и запись кэша промпта. */
@@ -172,8 +178,12 @@ export interface ChatRequest extends SceneRequest {
 export const LOOKUP_CONTEXT = 1;
 export const EXPLAIN_CONTEXT = 3;
 
+/** Запись перевода на этом языке значений (27h): английские — с хвостом `:en` в ключе. */
+export const recordLang = (record: { key: string }): "ru" | "en" =>
+	record.key.endsWith(":en") ? "en" : "ru";
+
 export const translationKey = (trackKey: string, info: TranslatorInfo) =>
-	`${trackKey}:${info.provider}:${info.model}:${info.promptVersion}`;
+	`${trackKey}:${info.provider}:${info.model}:${info.promptVersion}${info.lang ? `:${info.lang}` : ""}`;
 
 export const headOf = (
 	trackKey: string,
@@ -288,9 +298,16 @@ export function estimateCost(
 /** «≈ 37 тыс. токенов, ≈ $0,01» — для вопроса о платном переводе. */
 export function costText({ tokens, usd }: CostEstimate): string {
 	const thousands = Math.max(1, Math.round(tokens / 1000));
+	const ru = uiLang.value === "ru";
+	const cents = usd.toFixed(2);
 	const money =
-		usd < 0.005 ? "< $0,01" : `≈ $${usd.toFixed(2).replace(".", ",")}`;
-	return `≈ ${thousands} тыс. токенов, ${money}`;
+		usd < 0.005
+			? t("< $0.01", "< $0,01")
+			: `≈ $${ru ? cents.replace(".", ",") : cents}`;
+	return t(
+		`≈ ${thousands}K tokens, ${money}`,
+		`≈ ${thousands} тыс. токенов, ${money}`,
+	);
 }
 
 /** Перевод в «всегда» (F2): открыт, размыт до наведения или ↑, скрыт до ↑. */
@@ -323,8 +340,18 @@ export interface TranslationView {
  */
 export function fallbackLabel(
 	reason: FallbackReason,
-	cloud = "облачный переводчик",
+	cloud = t("the cloud translator", "облачный переводчик"),
 ): string {
+	if (uiLang.value !== "ru") {
+		const again = `${cloud} will translate it again next time you open the episode`;
+		const why = {
+			network: `there was no network. ${again}`,
+			limit: `${cloud} hit its request limit. ${again}`,
+			refusal: `${cloud} refused to translate this line`,
+			invalid: `${cloud} answered this line with an error`,
+		}[reason];
+		return `Free Chrome translation: ${why}.`;
+	}
 	const again = `${cloud} переведёт заново при следующем открытии серии`;
 	const why = {
 		network: `не было сети. ${again}`,

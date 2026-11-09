@@ -1,6 +1,8 @@
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
 import LOGO from "../../assets/logo-96.png?inline";
+import { type AudioPrompt, leftText } from "../audio-prompt";
+import { plural, t } from "../i18n";
 import type { PowerState } from "../power-state";
 import type { PackState, TranslationControl } from "../translate-runner";
 import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
@@ -17,7 +19,23 @@ button {
 	padding: 8px 14px; border-radius: 8px; background: rgba(28, 28, 28, 0.9); color: #fff;
 	font: 500 15px/1.3 system-ui, sans-serif; white-space: nowrap;
 }
-.ask .progress { opacity: 0.7; font-size: 13px; }
+.ask .progress { opacity: 0.7; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* Ход записи (27j) — как полоса перевода: доля пройденных фраз и бегущий блик. */
+.ask .bar {
+	position: relative; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14);
+	overflow: hidden;
+}
+.ask .fill {
+	position: absolute; inset: 0 auto 0 0; border-radius: 2px;
+	background: linear-gradient(90deg, #4f7cff, #ffe9a8); transition: width 0.4s ease;
+}
+.ask .bar::after {
+	content: ""; position: absolute; inset: 0; width: 30%;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+	animation: ask-sweep 1.4s ease-in-out infinite;
+}
+@keyframes ask-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .ask .bar::after { animation: none; } }
 ${CONFIRM_STYLE}`;
 
 type TranslationUi = Pick<TranslationControl, "status" | "gesture" | "answer">;
@@ -26,19 +44,36 @@ type TranslationUi = Pick<TranslationControl, "status" | "gesture" | "answer">;
 function packText(state: PackState): string {
 	switch (state.kind) {
 		case "checking":
-			return "Перевод: проверяем…";
+			return t("Translation: checking…", "Перевод: проверяем…");
 		case "unavailable":
-			return "Перевод недоступен в этом браузере";
+			return t(
+				"Translation is unavailable in this browser",
+				"Перевод недоступен в этом браузере",
+			);
 		case "needs-download":
-			return "Перевод: нужен языковой пакет";
+			return t(
+				"Translation: language pack needed",
+				"Перевод: нужен языковой пакет",
+			);
 		case "downloading":
-			return `Перевод: скачивается ${Math.round(state.progress * 100)} %`;
+			return t(
+				`Translation: downloading ${Math.round(state.progress * 100)}%`,
+				`Перевод: скачивается ${Math.round(state.progress * 100)} %`,
+			);
 		case "ready":
-			return state.by ? `Перевод: ${state.by}` : "Перевод готов";
+			return state.by
+				? t(`Translation: ${state.by}`, `Перевод: ${state.by}`)
+				: t("Translation ready", "Перевод готов");
 		case "needs-key":
-			return `Перевод: нужен ключ ${state.vendor ?? "провайдера"} в настройках`;
+			return t(
+				`Translation: ${state.vendor ?? "provider"} key needed in Settings`,
+				`Перевод: нужен ключ ${state.vendor ?? "провайдера"} в настройках`,
+			);
 		case "bad-key":
-			return `Перевод: ключ ${state.vendor ?? "провайдера"} не подошёл`;
+			return t(
+				`Translation: the ${state.vendor ?? "provider"} key didn’t work`,
+				`Перевод: ключ ${state.vendor ?? "провайдера"} не подошёл`,
+			);
 		case "confirm":
 			return confirmText(state);
 	}
@@ -50,10 +85,128 @@ function powerText(power: PowerState): string {
 	const temporary = power.temporary.value;
 	if (!on)
 		return temporary
-			? "Words EX выключен для этого видео"
-			: "Words EX выключен";
-	const mode = power.mode.value === "always" ? "всегда" : "на слух";
-	return `Words EX: ${mode}${temporary ? " · только это видео" : ""}`;
+			? t("Words EX is off for this video", "Words EX выключен для этого видео")
+			: t("Words EX is off", "Words EX выключен");
+	const mode =
+		power.mode.value === "always"
+			? t("always", "всегда")
+			: t("by ear", "на слух");
+	const only = temporary ? t(" · this video only", " · только это видео") : "";
+	return `Words EX: ${mode}${only}`;
+}
+
+/** Плашка «Save audio to Words?» в конце серии (27j): то же место и вид, что вопрос о цене. */
+function AudioBar({ prompt }: { prompt: AudioPrompt }) {
+	const view = prompt.view.value;
+	if (!view) return null;
+	const close = (
+		<button
+			type="button"
+			class="close"
+			title={t("Not now", "Не сейчас")}
+			aria-label={t("Not now", "Не сейчас")}
+			data-testid="audio-prompt-close"
+			onClick={() => prompt.dismiss()}
+		>
+			×
+		</button>
+	);
+	if (view.kind === "recording")
+		return (
+			<div class="ask audio" role="status" data-testid="audio-prompt">
+				<span>
+					{t("Recording audio for Words", "Записываю аудио для Words")}
+				</span>
+				<RecordBar {...view} />
+			</div>
+		);
+	if (view.kind === "done")
+		return (
+			<div class="ask audio" role="status" data-testid="audio-prompt">
+				<div class="head">
+					<span data-testid="audio-prompt-done">
+						{view.failed
+							? t(
+									`Sent to Words: ${view.total - view.failed} of ${view.total}`,
+									`Ушло в Words: ${view.total - view.failed} из ${view.total}`,
+								)
+							: t("Audio sent to Words ✓", "Аудио ушло в Words ✓")}
+					</span>
+					{close}
+				</div>
+			</div>
+		);
+	if (view.kind === "nothing")
+		return (
+			<div class="ask audio" role="status" data-testid="audio-prompt">
+				<div class="head">
+					<span data-testid="audio-prompt-nothing">
+						{t("Every phrase already has audio", "У всех фраз уже есть звук")}
+					</span>
+					{close}
+				</div>
+			</div>
+		);
+	if (view.kind === "error")
+		return (
+			<div class="ask audio" role="alert" data-testid="audio-prompt">
+				<div class="head">
+					<span>{view.error}</span>
+					{close}
+				</div>
+			</div>
+		);
+	const n = view.phrases;
+	return (
+		<div
+			class="ask audio"
+			role="alertdialog"
+			data-testid="audio-prompt"
+			onPointerEnter={() => prompt.hover(true)}
+			onPointerLeave={() => prompt.hover(false)}
+		>
+			<div class="head">
+				<span>
+					{t(
+						`Save audio for ${n} ${n === 1 ? "phrase" : "phrases"} to Words?`,
+						`Сохранить аудио ${n} ${plural(n, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])} в Words?`,
+					)}
+				</span>
+				{close}
+			</div>
+			{view.kind === "shortcut" ? (
+				<span class="progress" data-testid="audio-prompt-shortcut">
+					{view.shortcut
+						? t(
+								`Press ${view.shortcut} — Chrome allows recording only after the extension’s shortcut.`,
+								`Нажмите ${view.shortcut} — Chrome разрешает запись только после клавиши расширения.`,
+							)
+						: t(
+								"Set a shortcut in Settings → Record shortcut, then press it.",
+								"Назначьте клавишу в «Настройках» → «Клавиша записи» и нажмите её.",
+							)}
+				</span>
+			) : (
+				<div class="buttons">
+					<button
+						type="button"
+						class="yes"
+						data-testid="audio-prompt-record"
+						onClick={() => void prompt.record()}
+					>
+						{t("Record", "Записать")}
+					</button>
+					<button
+						type="button"
+						data-testid="audio-prompt-later"
+						onClick={() => prompt.dismiss()}
+					>
+						{t("Not now", "Не сейчас")}
+					</button>
+				</div>
+			)}
+		</div>
+	);
 }
 
 // Плашки поверх плеера, только пока включено: вопрос о платном переводе и скачивание пакета.
@@ -78,16 +231,24 @@ function Bars({
 	if (state.kind === "downloading")
 		return (
 			<div class="ask" data-testid="download">
-				<span>Перевод en→ru</span>
+				<span>{t("Translation en→ru", "Перевод en→ru")}</span>
 				<span class="progress">
-					Скачивается {Math.round(state.progress * 100)} %
+					{t(
+						`Downloading ${Math.round(state.progress * 100)}%`,
+						`Скачивается ${Math.round(state.progress * 100)} %`,
+					)}
 				</span>
 			</div>
 		);
 	if (state.kind !== "needs-download") return null;
 	return (
 		<div class="ask" data-testid="download">
-			<span>Перевод en→ru: нужен языковой пакет Chrome</span>
+			<span>
+				{t(
+					"Translation en→ru: Chrome language pack needed",
+					"Перевод en→ru: нужен языковой пакет Chrome",
+				)}
+			</span>
 			<div class="buttons">
 				<button
 					type="button"
@@ -96,7 +257,7 @@ function Bars({
 					// Клик — жест: пакет качается только по нему (F14).
 					onClick={() => translation.gesture()}
 				>
-					Скачать
+					{t("Download", "Скачать")}
 				</button>
 			</div>
 		</div>
@@ -139,6 +300,44 @@ export function isolate(el: HTMLElement) {
  * Куда поставить кнопку, решает платформа (`PlayerChrome`). Плашки и вспышка живут в контейнере
  * плеера и уезжают в полноэкранный режим. Настройки — в боковой панели.
  */
+/** Зазор плашки над кнопками сайта и её наименьшая высота над низом плеера, px. */
+const ASK_GAP_PX = 14;
+const ASK_MIN_PX = 24;
+
+/** Полоса записи (27j): «2 of 5 phrases · about 20 s left». */
+function RecordBar({
+	done,
+	failed,
+	total,
+	leftMs,
+}: {
+	done: number;
+	failed: number;
+	total: number;
+	leftMs?: number;
+}) {
+	const processed = done + failed;
+	const pct = total ? Math.round((processed / total) * 100) : 0;
+	return (
+		<>
+			<div
+				class="bar"
+				role="progressbar"
+				aria-valuemin={0}
+				aria-valuemax={100}
+				aria-valuenow={pct}
+				data-testid="audio-prompt-bar"
+			>
+				<div class="fill" style={{ width: `${pct}%` }} />
+			</div>
+			<span class="progress" data-testid="audio-prompt-progress">
+				{`${processed} ${t("of", "из")} ${total} ${plural(total, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])}`}
+				{leftMs !== undefined && ` · ${leftText(leftMs)}`}
+			</span>
+		</>
+	);
+}
+
 export function mountPowerButton(
 	initial: HTMLElement,
 	power: PowerState,
@@ -147,11 +346,18 @@ export function mountPowerButton(
 	askBottom?: string,
 	/** Подсказку над кнопкой рисует сайт (YouTube): системную `title` не ставим. */
 	siteTooltip = false,
+	/** Предложение записать аудио в конце серии (27j). */
+	audioPrompt?: AudioPrompt,
 ): {
 	button: HTMLButtonElement;
 	moveTo(container: HTMLElement): void;
 	/** Сообщение поверх плеера на 4 с (F1): субтитров нет или недоступны. */
 	notice(text: string): void;
+	/**
+	 * Сколько пикселей над низом плеера заняли кнопки сайта справа (27j): панель, полоса лайков
+	 * YouTube на весь экран, «Следующая серия» Netflix. Плашки встают прямо над ними.
+	 */
+	setAskSpace(px: number): void;
 } {
 	let container = initial;
 	const button = document.createElement("button");
@@ -234,6 +440,7 @@ export function mountPowerButton(
 		render(
 			<>
 				{translation && <Bars power={power} translation={translation} />}
+				{audioPrompt && <AudioBar prompt={audioPrompt} />}
 				{shown && (
 					<div class="flash" role="status" data-testid="flash">
 						{shown}
@@ -253,6 +460,12 @@ export function mountPowerButton(
 		notice(text) {
 			if (touching) queued = text;
 			else showNotice(text);
+		},
+		setAskSpace(px) {
+			host.style.setProperty(
+				"--words-ex-ask-bottom",
+				`${Math.max(ASK_MIN_PX, px + ASK_GAP_PX)}px`,
+			);
 		},
 		// Сайт заменил контейнер плеера: плашки переезжают за ним.
 		moveTo(next) {

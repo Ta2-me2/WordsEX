@@ -5,7 +5,6 @@ import {
 	type ExportDraft,
 	type ExportStore,
 	exportEpisode,
-	exportLine,
 	peekTranslation,
 	phraseCards,
 	pickExport,
@@ -13,8 +12,12 @@ import {
 	toPhrase,
 	type WordsFile,
 } from "../../src/core/export";
+import { uiLang } from "../../src/core/i18n";
 import type { WordsSink } from "../../src/core/ports";
 import type { TranslationRecord } from "../../src/core/translation";
+
+// Здесь проверяются русские надписи; английские — в i18n.test.ts.
+uiLang.value = "ru";
 
 const peek = (over: Partial<PeekRow> = {}): PeekRow => ({
 	key: "v:1",
@@ -185,7 +188,7 @@ describe("pickExport", () => {
 	});
 });
 
-describe("toPhrase и exportLine", () => {
+describe("toPhrase", () => {
 	const record = {
 		key: "k",
 		trackKey: "v:en.human",
@@ -209,10 +212,6 @@ describe("toPhrase и exportLine", () => {
 	it("audioKey только если есть", () => {
 		expect("audioKey" in toPhrase(peek(), [])).toBe(false);
 		expect(toPhrase(peek({ audioKey: "a" }), []).audioKey).toBe("a");
-	});
-
-	it("строка под кнопкой", () => {
-		expect(exportLine({ words: [word()], peeks: [] })).toBe("Слов: 1, фраз: 0");
 	});
 });
 

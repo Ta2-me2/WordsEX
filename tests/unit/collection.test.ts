@@ -14,6 +14,10 @@ import {
 } from "../../src/core/collection";
 import { type Cue, tokenize } from "../../src/core/cues";
 import type { DictEntry } from "../../src/core/dictionary";
+import { uiLang } from "../../src/core/i18n";
+
+// Здесь проверяются русские надписи; английские — в i18n.test.ts.
+uiLang.value = "ru";
 
 const entry = (lemma: string, ru: string[] = ["слово"], ipa?: string) =>
 	({

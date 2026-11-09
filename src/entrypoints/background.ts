@@ -3,7 +3,12 @@ import { GoogleGenAI } from "@google/genai";
 import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { serveAudioCollect } from "../adapters/audio/collect-background";
-import { ANTHROPIC_KEY, GEMINI_KEY } from "../adapters/settings";
+import {
+	ANTHROPIC_KEY,
+	extensionSettings,
+	GEMINI_KEY,
+	onSettingsChange,
+} from "../adapters/settings";
 import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
 import { createClaudeTranslator } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
@@ -12,6 +17,12 @@ import { serveBridgeProbe } from "../adapters/words/bridge-probe";
 import { serveOutbox } from "../adapters/words/bridge-push";
 import { serveBridgeSync } from "../adapters/words/bridge-sync";
 import type { DictBundle, DictMeta } from "../core/dictionary";
+import {
+	loadMeanings,
+	loadUiLang,
+	MEANINGS_KEY,
+	UI_LANG_KEY,
+} from "../core/i18n";
 import type { UsageMeta } from "../core/llm/translator";
 import type { Translator } from "../core/ports";
 import type { TranslatorInfo } from "../core/translation";
@@ -87,6 +98,7 @@ function createTranslator(info: TranslatorInfo, key: string): Translator {
 			timeout: REQUEST_TIMEOUT_MS,
 		}),
 		recordUsage(info),
+		info,
 	);
 }
 
@@ -132,6 +144,12 @@ async function loadDictionary(db: WordsDb) {
 
 export default defineBackground(() => {
 	console.info("[Words EX] background");
+	// Язык интерфейса (этап 27): ошибки фона видны в панели.
+	loadUiLang(extensionSettings(), (cb) => onSettingsChange([UI_LANG_KEY], cb));
+	// Язык значений (27h): пакет сбора и сверка с Words — по профилю этого языка.
+	loadMeanings(extensionSettings(), (cb) =>
+		onSettingsChange([MEANINGS_KEY], cb),
+	);
 	browser.sidePanel
 		.setPanelBehavior({ openPanelOnActionClick: true })
 		.catch(console.error);

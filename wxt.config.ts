@@ -16,8 +16,7 @@ export default defineConfig({
 	imports: false,
 	manifest: {
 		name: "Words EX",
-		description:
-			"Смотреть сериалы на английском на слух и уносить слова в Words",
+		description: "Watch English shows by ear and take the words to Words",
 		minimum_chrome_version: "138",
 		key: MANIFEST_KEY,
 		action: { default_title: "Words EX" },
@@ -35,8 +34,10 @@ export default defineConfig({
 		// странице видео даёт право на захват вкладки и сразу запускает «Собрать аудио».
 		commands: {
 			"collect-audio": {
-				suggested_key: { default: "Alt+Shift+A" },
-				description: "Собрать аудио фраз для Words",
+				// ⌃R / Alt+R — «record» (27j): ⌥⇧A на Mac не срабатывал. Chrome берёт это сочетание только
+				// при установке; у установленного расширения его меняют в chrome://extensions/shortcuts.
+				suggested_key: { default: "Alt+R", mac: "MacCtrl+R" },
+				description: "Collect phrase audio for Words",
 			},
 		},
 	},

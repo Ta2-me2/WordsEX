@@ -71,8 +71,10 @@ export const claudeTokens = (usage: Anthropic.Usage): Tokens => ({
 export function createClaudeTranslator(
 	client: MessagesClient,
 	onUsage?: OnUsage,
+	/** `info` от вкладки: с ним — язык значений (27h). Нет — Claude с русскими значениями. */
+	info: TranslatorInfo = CLAUDE_INFO,
 ): Translator {
-	return createLlmTranslator(CLAUDE_INFO, async (request, signal) => {
+	return createLlmTranslator(info, async (request, signal) => {
 		// Подготовка — первым блоком: общий префикс всех пачек дорожки, его кэширует API.
 		const content: Anthropic.TextBlockParam[] = [
 			...(request.prep !== undefined

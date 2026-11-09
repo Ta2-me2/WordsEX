@@ -67,6 +67,7 @@ export function createOutboxDrain(deps: {
 						words: [data.word],
 						phrases: [],
 						clips: new Map(),
+						nativeCode: data.word.lang ?? "ru",
 					});
 					await store.begin(row, {
 						term: data.word.term,
@@ -84,6 +85,7 @@ export function createOutboxDrain(deps: {
 						words: draft.words,
 						phrases: draft.phrases,
 						clips: new Map(Object.entries(draft.clips)),
+						nativeCode: row.lang ?? "ru",
 					});
 					phrases = {
 						peekKeys: draft.peekKeys,

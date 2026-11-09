@@ -1,176 +1,369 @@
+/* Панель в стиле Words (этап 27): системный шрифт, группы строк, сегменты, тумблеры, синий акцент. */
 :root {
 	color-scheme: light dark;
-	--fg: #1c1c1c;
-	--muted: #6b6b6b;
-	--bg: #fff;
-	--line: #ddd;
-	--accent: #e50914;
+	--fg: rgba(0, 0, 0, 0.85);
+	--muted: rgba(0, 0, 0, 0.5);
+	--bg: #f2f2f7;
+	--group: #fff;
+	--line: rgba(0, 0, 0, 0.1);
+	--control: rgba(0, 0, 0, 0.06);
+	--control-on: #fff;
+	--accent: #007aff;
+	--warn: #ff9f0a;
 	font:
-		14px / 1.4 system-ui,
+		13px / 1.35 -apple-system,
+		BlinkMacSystemFont,
+		system-ui,
 		sans-serif;
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--fg: #eee;
-		--muted: #9a9a9a;
-		--bg: #1c1c1c;
-		--line: #3a3a3a;
+		--fg: rgba(255, 255, 255, 0.88);
+		--muted: rgba(255, 255, 255, 0.5);
+		--bg: #1e1e1e;
+		--group: rgba(255, 255, 255, 0.055);
+		--line: rgba(255, 255, 255, 0.08);
+		--control: rgba(255, 255, 255, 0.08);
+		--control-on: rgba(255, 255, 255, 0.22);
+		--accent: #0a84ff;
 	}
 }
 body {
 	margin: 0;
 	background: var(--bg);
 	color: var(--fg);
+	-webkit-font-smoothing: antialiased;
 }
 main {
-	padding: 12px 16px;
+	padding: 14px 14px 24px;
 }
 h1 {
-	font-size: 18px;
-	margin: 0 0 8px;
+	font-size: 13px;
+	font-weight: 600;
+	margin: 0 2px 10px;
 }
+a {
+	color: var(--accent);
+}
+small,
+.empty,
+[role="status"] {
+	color: var(--muted);
+}
+.empty {
+	margin: 6px 2px;
+}
+
+/* Вкладки — сегменты на всю ширину. */
 .tabs {
 	display: flex;
-	gap: 4px;
-	border-bottom: 1px solid var(--line);
-	margin-bottom: 12px;
+	padding: 2px;
+	margin-bottom: 16px;
+	border-radius: 8px;
+	background: var(--control);
 }
 .tabs button {
 	all: unset;
-	cursor: pointer;
-	padding: 6px 10px;
-	border-bottom: 2px solid transparent;
+	flex: 1;
+	padding: 4px 8px;
+	border-radius: 6px;
+	text-align: center;
+	cursor: default;
 }
 .tabs button[aria-selected="true"] {
-	border-color: var(--accent);
+	background: var(--control-on);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+	font-weight: 500;
 }
-.empty,
-small {
+
+/* Заголовок секции над группой, как «Voice» в настройках Words. */
+h2,
+.section {
+	font-size: 13px;
+	font-weight: 600;
+	margin: 18px 2px 8px;
+}
+h2:first-child,
+.section:first-child {
+	margin-top: 0;
+}
+h3 {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
+	margin: 18px 2px 6px;
+}
+
+/* Группа строк: подпись слева, контрол справа, тонкие разделители. */
+.group,
+fieldset.group {
+	margin: 0 0 12px;
+	padding: 0 12px;
+	border: none;
+	border-radius: 10px;
+	background: var(--group);
+	min-width: 0;
+}
+.row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 38px;
+	padding: 4px 0;
+	box-sizing: border-box;
+	border-bottom: 0.5px solid var(--line);
+}
+.group > .row:last-child {
+	border-bottom: none;
+}
+.row > span:first-child {
+	flex: none;
+}
+.footnote {
+	margin: -4px 2px 12px;
+	font-size: 11px;
 	color: var(--muted);
 }
-fieldset {
-	border: none;
-	padding: 0;
-	margin: 0 0 12px;
+
+/* Выбор из списка (провайдер): строка целиком нажимается, выбранная — с синей галочкой. */
+.pick {
+	position: relative;
+	cursor: default;
 }
-legend {
-	font-weight: 600;
-	margin-bottom: 6px;
+.pick input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
 }
-.option {
-	display: flex;
-	gap: 8px;
-	align-items: flex-start;
-	margin-bottom: 8px;
-	cursor: pointer;
-}
-.option small,
-.field small {
+.pick-text {
 	display: block;
+}
+.pick-text small {
+	display: block;
+	font-size: 11px;
+}
+.check {
+	width: 14px;
+	height: 14px;
+	flex: none;
+}
+.pick input:checked ~ .check {
+	background: var(--accent);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 7.5 5.5 10.5 11.5 3.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+}
+.badge {
+	margin-left: 6px;
+	padding: 1px 6px;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--accent) 18%, transparent);
+	color: var(--accent);
+	font-size: 10px;
+	font-weight: 600;
+	vertical-align: 1px;
+}
+
+/* Сегменты на радиокнопках: настоящий input прозрачен поверх подписи. */
+.seg {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--control);
+}
+.seg label {
+	position: relative;
+	display: block;
+}
+.seg input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+}
+.seg span {
+	display: block;
+	padding: 2px 9px;
+	border-radius: 5px;
 	font-size: 12px;
+	white-space: nowrap;
+}
+.seg input:checked + span {
+	background: var(--control-on);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+/* Тумблер macOS на чекбоксе. */
+.switch {
+	appearance: none;
+	position: relative;
+	flex: none;
+	width: 32px;
+	height: 18px;
+	margin: 0;
+	border-radius: 9px;
+	background: var(--control);
+	box-shadow: inset 0 0 0 0.5px var(--line);
+	transition: background 0.15s;
+}
+.switch::after {
+	content: "";
+	position: absolute;
+	top: 1px;
+	left: 1px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+	transition: transform 0.15s;
+}
+.switch:checked {
+	background: var(--accent);
+}
+.switch:checked::after {
+	transform: translateX(14px);
+}
+
+/* Поля и списки: без рамок, текст справа, как в настройках Words. */
+input.key,
+.row select {
+	min-width: 0;
+	flex: 1;
+	max-width: 60%;
+	padding: 3px 6px;
+	border: none;
+	border-radius: 5px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: right;
+}
+input.key:focus,
+.row select:focus {
+	outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+	background: var(--control);
+}
+.row select {
+	text-align-last: right;
+	cursor: default;
 }
 .field {
 	display: block;
 	margin-bottom: 12px;
 }
-.field input {
+.field select,
+.words input {
 	display: block;
 	width: 100%;
 	box-sizing: border-box;
 	margin: 4px 0;
-	padding: 6px 8px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: transparent;
+	padding: 5px 8px;
+	border: none;
+	border-radius: 7px;
+	background: var(--group);
 	color: inherit;
 	font: inherit;
 }
-button[type="submit"],
-.export button,
-.known button {
-	padding: 6px 14px;
+
+/* Кнопки: серые, основная — синяя. */
+button {
+	padding: 4px 12px;
 	border: none;
 	border-radius: 6px;
+	background: var(--control);
+	color: var(--fg);
+	font: inherit;
+	cursor: default;
+}
+button:disabled {
+	opacity: 0.4;
+}
+button.primary,
+.export > button:first-child,
+.known > button {
 	background: var(--accent);
 	color: #fff;
-	font: inherit;
-	cursor: pointer;
 }
-.export {
-	margin-top: 12px;
-}
-.known {
-	margin-top: 16px;
-}
-.known small {
-	display: block;
+.actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
 	margin-top: 4px;
 }
-.known button:disabled,
-.export button:disabled {
-	cursor: default;
-	opacity: 0.5;
+.actions [role="status"] {
+	flex: 1;
+	font-size: 11px;
 }
-.export small {
-	display: block;
-	margin-top: 4px;
+
+.warning {
+	margin: 6px 0 10px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--warn) 14%, transparent);
+	font-size: 12px;
 }
-[role="status"] {
-	color: var(--muted);
-}
+
+/* «Серия»: статус — группа строк. */
 .episode h2 {
 	font-size: 15px;
-	margin: 0 0 8px;
+	margin: 0 2px 10px;
 }
 .episode dl {
 	margin: 0 0 12px;
+	padding: 2px 12px;
+	border-radius: 10px;
+	background: var(--group);
+}
+.episode dl:empty {
+	display: none;
 }
 .episode dt {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 	margin-top: 8px;
 }
 .episode dd {
-	margin: 2px 0 0;
+	margin: 1px 0 0;
+	padding-bottom: 8px;
+	border-bottom: 0.5px solid var(--line);
 }
-.episode h3 {
-	font-size: 14px;
-	margin: 12px 0 4px;
+.episode dd:last-child {
+	border-bottom: none;
 }
+
 .words {
 	list-style: none;
-	margin: 0;
-	padding: 0;
+	margin: 0 0 8px;
+	padding: 0 12px;
+	border-radius: 10px;
+	background: var(--group);
+}
+.words:empty {
+	display: none;
 }
 .words li {
-	padding: 8px 0;
-	border-bottom: 1px solid var(--line);
+	padding: 9px 0;
+	border-bottom: 0.5px solid var(--line);
+}
+.words li:last-child {
+	border-bottom: none;
 }
 .words .example {
 	display: block;
 }
 .words button {
 	all: unset;
-	cursor: pointer;
-	color: var(--muted);
+	cursor: default;
+	color: var(--accent);
 	font-size: 12px;
-	margin: 4px 10px 0 0;
-}
-.words input {
-	display: block;
-	width: 100%;
-	box-sizing: border-box;
-	margin: 4px 0;
-	padding: 4px 6px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: transparent;
-	color: inherit;
-	font: inherit;
+	margin: 4px 12px 0 0;
 }
 .words button:disabled {
-	cursor: default;
-	opacity: 0.5;
+	opacity: 0.4;
 }
 .peeks input {
 	display: inline-block;
@@ -181,30 +374,38 @@ button[type="submit"],
 .peek-text {
 	white-space: pre-line;
 }
-.sub {
-	margin: 0 0 12px 24px;
+
+.export {
+	margin-top: 12px;
 }
-.field select {
+.export small,
+.known small {
 	display: block;
-	width: 100%;
-	box-sizing: border-box;
-	margin: 4px 0;
-	padding: 6px 8px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: transparent;
-	color: inherit;
-	font: inherit;
+	margin-top: 4px;
+	font-size: 11px;
 }
-.badge {
+.export details {
+	margin-top: 8px;
+}
+.export summary {
 	color: var(--accent);
-	font-size: 12px;
+	cursor: default;
 }
-.warning {
-	margin: 0 0 8px;
-	padding: 8px 10px;
-	border-left: 3px solid var(--accent);
-	font-size: 12px;
+.export details button {
+	display: block;
+	margin-top: 6px;
+}
+.option {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-top: 6px;
+}
+.known {
+	margin-top: 22px;
+}
+.known > button {
+	margin-top: 8px;
 }
 
 .bridge-probe pre {
@@ -212,10 +413,235 @@ button[type="submit"],
 	max-height: 20em;
 	overflow: auto;
 }
-.export details {
+
+/* Сворачиваемые списки (27g): заголовок со стрелкой, по умолчанию свёрнуты. */
+.fold > summary {
+	list-style: none;
+	cursor: default;
+}
+.fold > summary::-webkit-details-marker {
+	display: none;
+}
+.fold > summary h3 {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.fold > summary h3::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	margin: 0 2px 0 1px;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
+	transition: transform 0.15s;
+}
+.fold[open] > summary h3::before {
+	transform: rotate(45deg);
+}
+.fold .count {
+	font-weight: 400;
+}
+
+/* Экспорт субтитров (27g): формат, что это за файл, язык, имя файла — и одна кнопка. */
+.subtitles-export {
 	margin-top: 8px;
 }
-.export details button {
+.subtitles-export .about {
+	margin: -2px 0 0;
+	padding: 0 0 8px;
+	border-bottom: 0.5px solid var(--line);
+	font-size: 11px;
+	color: var(--muted);
+}
+.subtitles-export .file {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--muted);
+	font:
+		11px / 1.3 ui-monospace,
+		Menlo,
+		monospace;
+}
+
+/* «Collect audio» (27g): карточка — кнопка, сколько фраз без звука и что будет. */
+.collect {
+	margin-top: 14px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--group);
+}
+.collect > button:first-child {
+	background: var(--accent);
+	color: #fff;
+}
+.collect small {
 	display: block;
-	margin-top: 6px;
+	margin-top: 4px;
+	font-size: 11px;
+}
+.collect [role="status"] {
+	margin: 6px 0 0;
+	font-size: 12px;
+}
+/* Ход записи (27j): полоса как у перевода на странице. */
+.collect-run {
+	margin-top: 8px;
+}
+.collect-run .bar {
+	position: relative;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line);
+	overflow: hidden;
+}
+.collect-run .fill {
+	position: absolute;
+	inset: 0 auto 0 0;
+	border-radius: 2px;
+	background: var(--accent);
+	transition: width 0.4s ease;
+}
+.collect-run small {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Строка-ссылка «Language ›» (27h): вся строка — кнопка, значение справа серым. */
+.row.link {
+	width: 100%;
+	padding: 4px 0;
+	border-radius: 0;
+	background: none;
+	text-align: left;
+}
+.row .value {
+	color: var(--muted);
+}
+.disclosure {
+	margin-left: 6px;
+	font-size: 15px;
+}
+
+/* Лист поверх панели, как «Language» в Words. */
+.sheet-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	padding: 48px 14px;
+	background: rgba(0, 0, 0, 0.35);
+}
+.sheet {
+	width: 100%;
+	max-width: 340px;
+	padding: 16px 14px 14px;
+	border-radius: 14px;
+	background: var(--bg);
+	box-shadow:
+		0 0 0 0.5px var(--line),
+		0 18px 50px rgba(0, 0, 0, 0.35);
+}
+.sheet h2 {
+	margin: 0 2px 12px;
+}
+
+/* Всплывающая кнопка: значение и ⌃⌄, список с галочкой под ней. */
+.popup {
+	position: relative;
+}
+.popup-button {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 4px 2px 8px;
+	background: none;
+}
+.popup-button:hover {
+	background: var(--control);
+}
+.chev {
+	width: 9px;
+	height: 13px;
+	opacity: 0.7;
+}
+.popup-list {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 4px);
+	z-index: 2;
+	min-width: 140px;
+	padding: 5px;
+	border-radius: 9px;
+	background: var(--group);
+	backdrop-filter: blur(20px);
+	box-shadow:
+		0 0 0 0.5px var(--line),
+		0 10px 30px rgba(0, 0, 0, 0.3);
+}
+@media (prefers-color-scheme: dark) {
+	.popup-list {
+		background: #2c2c2c;
+	}
+}
+.popup-list button {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	padding: 4px 8px;
+	background: none;
+	text-align: left;
+}
+.popup-list button:hover {
+	background: var(--accent);
+	color: #fff;
+}
+.popup-list .tick {
+	width: 16px;
+	font-size: 11px;
+}
+
+/* Иконка провайдера слева от названия (27g). */
+.provider-icon {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	object-fit: contain;
+}
+.pick .pick-text {
+	flex: 1;
+}
+/* Ключ: поле и состояние справа — ✓ есть, ✕ нет. */
+.key-field {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	justify-content: flex-end;
+	min-width: 0;
+}
+.key-field input.key {
+	max-width: none;
+}
+.key-state {
+	flex: none;
+	font-size: 12px;
+	font-weight: 600;
+}
+.key-state.ok {
+	color: #34c759;
+}
+.key-state.no {
+	color: var(--muted);
+}
+.warning-text {
+	color: var(--warn);
+}
+/* Строка с иконкой слева (Words, 27g): название тянется, значение и ✓ — справа. */
+.row .row-title {
+	flex: 1;
 }

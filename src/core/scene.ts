@@ -1,5 +1,6 @@
 import type { Cue } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
+import type { MeaningsLang } from "./i18n";
 import type { LookupAnswer, Translator } from "./ports";
 import type { ChatRequest, SceneRequest } from "./translation";
 
@@ -51,12 +52,22 @@ async function sha256(text: string): Promise<string> {
 export const lemmaOf = (word: string, entries: readonly DictEntry[]) =>
 	entries[0]?.lemma ?? dictKey(word);
 
-/** Ключ `lookups`: лемма и текст реплики (SPEC §5). Соседи в ключ не входят. */
-export const lookupKey = (lemma: string, cue: Cue) =>
-	sha256(JSON.stringify([SCENE_PROMPT_VERSION, lemma, cue.text]));
+/**
+ * Ключ `lookups`: лемма и текст реплики (SPEC §5). Соседи в ключ не входят. Язык значений (27h)
+ * входит, только если он не русский: прежние ключи остаются прежними.
+ */
+export const lookupKey = (lemma: string, cue: Cue, lang: MeaningsLang = "ru") =>
+	sha256(
+		JSON.stringify([
+			SCENE_PROMPT_VERSION,
+			lemma,
+			cue.text,
+			...(lang === "ru" ? [] : [lang]),
+		]),
+	);
 
 /** Ключ `explanations`: текст реплики, соседей и слово клика (SPEC §5) — у каждого слова своё объяснение. */
-export const explainKey = (req: SceneRequest) =>
+export const explainKey = (req: SceneRequest, lang: MeaningsLang = "ru") =>
 	sha256(
 		JSON.stringify([
 			SCENE_PROMPT_VERSION,
@@ -64,6 +75,7 @@ export const explainKey = (req: SceneRequest) =>
 			req.cue.text,
 			req.after.map((cue) => cue.text),
 			req.term ? dictKey(req.term) : null,
+			...(lang === "ru" ? [] : [lang]),
 		]),
 	);
 
@@ -96,10 +108,13 @@ export function createScene({
 	translator,
 	store,
 	now = Date.now,
+	lang = () => "ru",
 }: {
 	translator: () => Translator | null;
 	store: SceneStore;
 	now?: () => number;
+	/** Язык значений (27h): по нему — свой кэш. */
+	lang?: () => MeaningsLang;
 }) {
 	return {
 		async meaning(
@@ -107,7 +122,7 @@ export function createScene({
 			lemma: string,
 			signal?: AbortSignal,
 		): Promise<MeaningAnswer> {
-			const key = await lookupKey(lemma, req.cue);
+			const key = await lookupKey(lemma, req.cue, lang());
 			const cached = await quietly("чтение", store.getLookup(key));
 			signal?.throwIfAborted();
 			if (cached)
@@ -139,7 +154,7 @@ export function createScene({
 			signal?: AbortSignal,
 			onText?: (delta: string) => void,
 		): Promise<SceneAnswer> {
-			const key = await explainKey(req);
+			const key = await explainKey(req, lang());
 			const cached = await quietly("чтение", store.getExplanation(key));
 			signal?.throwIfAborted();
 			if (cached) {

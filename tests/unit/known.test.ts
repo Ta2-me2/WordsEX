@@ -5,6 +5,7 @@ import { readKnownPack } from "../../src/adapters/words/wordspack-reader";
 import { savedTokens } from "../../src/core/collection";
 import { tokenize } from "../../src/core/cues";
 import type { DictEntry } from "../../src/core/dictionary";
+import { uiLang } from "../../src/core/i18n";
 import {
 	createKnown,
 	isKnownSummary,
@@ -14,6 +15,9 @@ import {
 	knownTerm,
 	knownTerms,
 } from "../../src/core/known";
+
+// Здесь проверяются русские надписи; английские — в i18n.test.ts.
+uiLang.value = "ru";
 
 const entry = (lemma: string, ru: string[] = ["слово"]) =>
 	({

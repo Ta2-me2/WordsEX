@@ -29,6 +29,8 @@ export interface ExportPack {
 	phrases: readonly ExportPhrase[];
 	/** По `audioKey`. Клипа нет — запись уходит без звука. */
 	clips: ReadonlyMap<string, ExportClip>;
+	/** Язык значений (27h): профиль Words `en → nativeCode`. Нет — русский. */
+	nativeCode?: "ru" | "en";
 }
 
 /** Готовый файл. */
@@ -104,9 +106,6 @@ export function toPhrase(
 }
 
 /** Строка под кнопкой. Склонения нет нарочно: «Слов: 1» читается при любом числе. */
-export const exportLine = (pick: ExportPick) =>
-	`Слов: ${pick.words.length}, фраз: ${pick.peeks.length}`;
-
 /** Что нужно для файла и кому потом поставить статус. */
 export interface ExportDraft {
 	video: VideoMeta;

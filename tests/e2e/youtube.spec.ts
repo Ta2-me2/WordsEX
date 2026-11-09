@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { deckFullName } from "../../src/core/outbox";
-import { deckPath, type VideoMeta } from "../../src/core/video";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
 	AUTOPLAY,
@@ -21,11 +20,11 @@ import {
 	openEpisodePanel,
 	peekCounts,
 	powerMode,
+	readAll,
 	readAudio,
 	readDb,
 	readDownloads,
 	readKnown,
-	readPacks,
 	readPeeks,
 	readUsage,
 	readWords,
@@ -33,9 +32,11 @@ import {
 	setPower,
 	spyDownloads,
 	storePower,
+	TAB_SHARE,
 	translatedLines,
 	translatorStatus,
 	useTone,
+	waitStored,
 	withBridge,
 	withExtension,
 	wordsPack,
@@ -389,7 +390,7 @@ test("«всегда»: фраза видна по ходу видео, ← → 
 		expect(await powerMode(page)).toBe("hear");
 		await expect(
 			page.locator("#words-ex-controls").getByTestId("flash"),
-		).toHaveText("Words EX: на слух");
+		).toHaveText("Words EX: by ear");
 	});
 });
 
@@ -441,19 +442,19 @@ test("кнопка: выкл → «всегда» → «на слух» → вы
 		const flash = page.locator("#words-ex-controls").getByTestId("flash");
 		await button.click();
 		await expect(button).toHaveAttribute("data-mode", "always");
-		await expect(flash).toHaveText("Words EX: всегда");
+		await expect(flash).toHaveText("Words EX: always");
 		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
 		await setTime(page, 4500);
 		await expect(cueText(page)).toHaveText("Second line.");
 
 		await button.click();
 		await expect(button).toHaveAttribute("data-mode", "hear");
-		await expect(flash).toHaveText("Words EX: на слух");
+		await expect(flash).toHaveText("Words EX: by ear");
 		await expect(cueText(page)).toHaveCount(0);
 
 		await button.click();
 		await expect(button).toHaveAttribute("data-mode", "off");
-		await expect(flash).toHaveText("Words EX выключен");
+		await expect(flash).toHaveText("Words EX is off");
 		await expect(nativeCaptions(page)).toBeVisible();
 		await expect(page.locator("#words-ex-controls [role=menu]")).toHaveCount(0);
 		// Вспышка гаснет сама.
@@ -471,10 +472,10 @@ test("E: цикл только для этого видео — «всегда»
 		await page.keyboard.press("e");
 		await expect(button).toHaveAttribute("data-mode", "always");
 		await expect(button).toHaveAttribute("data-temporary", "true");
-		await expect(flash).toHaveText("Words EX: всегда · только это видео");
+		await expect(flash).toHaveText("Words EX: always · this video only");
 		await page.keyboard.press("e");
 		await expect(button).toHaveAttribute("data-mode", "hear");
-		await expect(flash).toHaveText("Words EX: на слух · только это видео");
+		await expect(flash).toHaveText("Words EX: by ear · this video only");
 		await expect.poll(() => logs.join("\n")).toContain("5 фраз для e2e");
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
@@ -546,7 +547,7 @@ test("подсказка кнопки — в стиле YouTube: состоян�
 		await expect(tip).toBeVisible();
 		await expect(
 			tip.locator(".ytp-tooltip-bottom-text .ytp-tooltip-text"),
-		).toHaveText("Words EX: на слух");
+		).toHaveText("Words EX: by ear");
 		await expect(
 			tip.locator(".ytp-tooltip-bottom-text .ytp-tooltip-keyboard-shortcut"),
 		).toHaveText("E");
@@ -561,7 +562,7 @@ test("подсказка кнопки — в стиле YouTube: состоян�
 		expect(box.x + box.width).toBeLessThanOrEqual(player.x + player.width);
 		await button.click();
 		await expect(tip.locator(".ytp-tooltip-text").last()).toHaveText(
-			"Words EX выключен",
+			"Words EX is off",
 		);
 		await page.mouse.move(5, 5);
 		await expect(tip).toBeHidden();
@@ -703,8 +704,8 @@ test("перевод: пакет не скачан — включение кно
 		await page.locator("#words-ex-button").click();
 		await expect(
 			page.locator("#words-ex-controls").getByTestId("download"),
-		).toContainText("Скачивается");
-		await expect.poll(() => translatorStatus(page)).toBe("Перевод готов");
+		).toContainText("Downloading");
+		await expect.poll(() => translatorStatus(page)).toBe("Translation ready");
 		await expect(
 			page.locator("#words-ex-controls").getByTestId("download"),
 		).toHaveCount(0);
@@ -731,7 +732,7 @@ test("перевод: пакет не скачан и жеста не было �
 			.locator("#words-ex-controls")
 			.getByTestId("download-start")
 			.click();
-		await expect.poll(() => translatorStatus(page)).toBe("Перевод готов");
+		await expect.poll(() => translatorStatus(page)).toBe("Translation ready");
 		await expect.poll(() => translatedLines(page)).toBe(5);
 		expect(await powerMode(page)).toBe("hear");
 	});
@@ -920,7 +921,7 @@ test("Claude: подготовка и перевод с идиомами лож�
 		});
 		// Встроенный переводчик не звали.
 		expect(await translatedLines(page)).toBe(0);
-		expect(await translatorStatus(page)).toBe("Перевод: Claude Haiku 5.5");
+		expect(await translatorStatus(page)).toBe("Translation: Claude Haiku 5.5");
 
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
@@ -968,7 +969,7 @@ test("Claude без ключа: ↑ — «нужен ключ», запросо�
 			"Add your Anthropic key in Words EX settings",
 		);
 		expect(await translatorStatus(page)).toBe(
-			"Перевод: нужен ключ Anthropic в настройках",
+			"Translation: Anthropic key needed in Settings",
 		);
 		expect(api).toEqual({
 			prepare: 0,
@@ -1010,7 +1011,7 @@ test("Claude: ключ отвергнут (401) — в меню «ключ не 
 		const { page } = await openFakeYoutube(context);
 		await expect
 			.poll(() => translatorStatus(page))
-			.toBe("Перевод: ключ Anthropic не подошёл");
+			.toBe("Translation: the Anthropic key didn’t work");
 		expect(api.batch).toBe(1);
 	});
 });
@@ -1024,12 +1025,19 @@ test("Claude, «спрашивать»: вопрос плашкой и в под
 		const { page, logs } = await openFakeYoutube(context);
 		const ask = page.locator("#words-ex-controls").getByTestId("confirm");
 		await expect(ask).toBeVisible();
-		// Правый нижний угол, над панелью YouTube.
-		expect(await ask.evaluate((el) => getComputedStyle(el).bottom)).toBe(
-			"80px",
-		);
+		// Правый нижний угол, прямо над панелью YouTube (27j: замер, а не постоянная высота).
+		const gap = await ask.evaluate((el) => {
+			const panel = document.querySelector(".ytp-chrome-bottom");
+			if (!panel) return null;
+			return (
+				panel.getBoundingClientRect().top - el.getBoundingClientRect().bottom
+			);
+		});
+		expect(gap).not.toBeNull();
+		expect(gap).toBeGreaterThanOrEqual(10);
+		expect(gap).toBeLessThanOrEqual(20);
 		expect(await translatorStatus(page)).toBe(
-			"Перевести серию через Claude Haiku 5.5? ≈ 1 тыс. токенов, < $0,01",
+			"Translate the episode with Claude Haiku 5.5? ≈ 1K tokens, < $0.01",
 		);
 		expect(api).toEqual({
 			prepare: 0,
@@ -1068,17 +1076,16 @@ test("Claude, «спрашивать»: вопрос плашкой и в под
 	});
 });
 
-test("настройки: «спрашивать» включено по умолчанию и держится после сохранения", async () => {
+test("настройки: «спрашивать» включено по умолчанию, снятое — сразу и после перезагрузки", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("paid-confirm")).toBeChecked();
 		await panel.getByTestId("paid-confirm").uncheck();
-		await panel.getByTestId("save").click();
-		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await waitStored(panel, { "words-ex:paid-confirm": false });
 		await panel.reload();
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("paid-confirm")).not.toBeChecked();
 	});
 });
@@ -1109,14 +1116,14 @@ test("usage: строка на каждый запрос к Claude; панель
 			"E2E video e2e",
 		);
 		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
-			"5 фраз, en.human",
+			"5 lines, en.human",
 		);
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"Claude Haiku 5.5: 5 из 5 — готово",
+			"Claude Haiku 5.5: 5 of 5 — done",
 		);
 		// 2 запроса по 100 + 50 токенов: (200 × 0,1 + 100 × 0,5) / 1M ≈ $0,0001.
 		await expect(panel.getByTestId("episode-cost")).toHaveText(
-			"2 запроса: вход 200, выход 100 токенов, ≈ $0,0001",
+			"2 requests: in 200, out 100 tokens, ≈ $0.0001",
 		);
 
 		logs.length = 0;
@@ -1126,7 +1133,7 @@ test("usage: строка на каждый запрос к Claude; панель
 			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
 		expect(await readUsage(context, "youtube:e2e")).toHaveLength(2);
 		await expect(panel.getByTestId("episode-cost")).toHaveText(
-			"2 запроса: вход 200, выход 100 токенов, ≈ $0,0001",
+			"2 requests: in 200, out 100 tokens, ≈ $0.0001",
 		);
 	});
 });
@@ -1138,21 +1145,21 @@ test("панель «Серия» обновляется сама: ждёт от
 		const { page } = await openFakeYoutube(context);
 		const panel = await openEpisodePanel(context, id, "youtube:e2e");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			/^ждёт ответа: Claude Haiku 5\.5, ≈ 1 тыс\. токенов/,
+			/^awaiting your answer: Claude Haiku 5\.5, ≈ 1K tokens/,
 		);
 		await expect(panel.getByTestId("episode-cost")).toHaveText(
-			"запросов к платному переводчику не было",
+			"no requests to the paid translator",
 		);
 
 		await page.locator("#words-ex-controls").getByTestId("confirm-yes").click();
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"Claude Haiku 5.5: 5 из 5 — готово",
+			"Claude Haiku 5.5: 5 of 5 — done",
 		);
-		await expect(panel.getByTestId("episode-cost")).toContainText("2 запроса");
+		await expect(panel.getByTestId("episode-cost")).toContainText("2 requests");
 
 		await setPower(page, false);
 		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
-			"Words EX выключен на этой вкладке",
+			"Words EX is off in this tab",
 		);
 	});
 });
@@ -1251,7 +1258,7 @@ test("Claude: сеть пропала посреди перевода — сер
 
 		await revealAt(page, Number(spare[0]));
 		await expect(page.getByTestId("fallback-tip")).toContainText(
-			"не было сети",
+			"there was no network",
 		);
 		await expect(ruText(page)).toContainText("ru: ");
 		// Подсказка своя: скрыта, видна по наведению на значок.
@@ -1263,7 +1270,7 @@ test("Claude: сеть пропала посреди перевода — сер
 
 		const panel = await openEpisodePanel(context, id, "youtube:e2e");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			`Claude Haiku 5.5: 5 из 5 — готово, из них запасной Chrome: ${spare.length}`,
+			`Claude Haiku 5.5: 5 of 5 — done, of them by fallback Chrome: ${spare.length}`,
 		);
 
 		// Сеть вернулась: при открытии к API уходят только помеченные строки.
@@ -1283,7 +1290,7 @@ test("Claude: сеть пропала посреди перевода — сер
 		const again = await claudeCues(context);
 		expect(Object.values(again).filter((t) => t.fallback)).toEqual([]);
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"Claude Haiku 5.5: 5 из 5 — готово",
+			"Claude Haiku 5.5: 5 of 5 — done",
 		);
 		await revealAt(page, Number(spare[0]));
 		await expect(ruText(page)).toHaveText(/^claude: /);
@@ -1319,7 +1326,7 @@ test("Claude: 429 всегда — после повторов Chrome с под�
 		await revealAt(page, 1);
 		await expect(ruText(page)).toContainText("ru: Second line.");
 		await expect(page.getByTestId("fallback-tip")).toContainText(
-			"лимит запросов",
+			"request limit",
 		);
 	});
 });
@@ -1341,7 +1348,7 @@ test("Claude: отказ модели — Chrome с подписью «отка�
 		});
 		await revealAt(page, 1);
 		await expect(page.getByTestId("fallback-tip")).toContainText(
-			"отказался переводить",
+			"refused to translate",
 		);
 
 		logs.length = 0;
@@ -1363,7 +1370,7 @@ test("«всегда», размыт: подпись запасного пере
 		await setTime(page, 4500);
 		await expect(ruText(page)).toHaveAttribute("data-look", "blur");
 		await expect(ruText(page).getByTestId("fallback-tip")).toContainText(
-			"отказался переводить",
+			"refused to translate",
 		);
 	});
 });
@@ -1395,7 +1402,9 @@ test("Gemini: подготовка и перевод с идиомами лож�
 			idioms: [{ tokens: [0, 1], expr: "Second line.", meaning: "идиома" }],
 		});
 		expect(await translatedLines(page)).toBe(0);
-		expect(await translatorStatus(page)).toBe("Перевод: Gemini 3.5 Flash-Lite");
+		expect(await translatorStatus(page)).toBe(
+			"Translation: Gemini 3.5 Flash-Lite",
+		);
 
 		await setTime(page, 5500);
 		await page.keyboard.press("ArrowLeft");
@@ -1609,7 +1618,7 @@ test("Gemini без ключа — «нужен ключ Gemini», запрос�
 			"Add your Gemini key in Words EX settings",
 		);
 		expect(await translatorStatus(page)).toBe(
-			"Перевод: нужен ключ Gemini в настройках",
+			"Translation: Gemini key needed in Settings",
 		);
 		expect(api).toEqual({
 			prepare: 0,
@@ -1629,7 +1638,7 @@ test("Gemini: ключ отвергнут (401) — в меню «ключ Gemin
 		const { page } = await openFakeYoutube(context);
 		await expect
 			.poll(() => translatorStatus(page))
-			.toBe("Перевод: ключ Gemini не подошёл");
+			.toBe("Translation: the Gemini key didn’t work");
 		expect(api.batch).toBe(1);
 	});
 });
@@ -1644,7 +1653,7 @@ test("Gemini платный, «спрашивать», модель 2.5: воп�
 		const { page, logs } = await openFakeYoutube(context);
 		const ask = page.locator("#words-ex-controls").getByTestId("confirm");
 		await expect(ask).toContainText(
-			"Перевести серию через Gemini 2.5 Flash-Lite? ≈ 1 тыс. токенов, < $0,01",
+			"Translate the episode with Gemini 2.5 Flash-Lite? ≈ 1K tokens, < $0.01",
 		);
 		await page.waitForTimeout(500);
 		expect(api).toEqual({
@@ -1698,10 +1707,10 @@ test("Gemini, бесплатный тариф: без вопроса даже с
 
 		const panel = await openEpisodePanel(context, id, "youtube:e2e");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"Gemini 3.5 Flash-Lite (бесплатно): 5 из 5 — готово",
+			"Gemini 3.5 Flash-Lite (free): 5 of 5 — done",
 		);
 		await expect(panel.getByTestId("episode-cost")).toHaveText(
-			"2 запроса: вход 200, выход 100 токенов, ≈ $0,0000",
+			"2 requests: in 200, out 100 tokens, ≈ $0.0000",
 		);
 	});
 });
@@ -1725,7 +1734,7 @@ test("Gemini: сеть пропала посреди перевода — зап
 		expect(spare.length).toBe(5 - sent.flat().length);
 		await revealAt(page, Number(spare[0]));
 		await expect(page.getByTestId("fallback-tip")).toContainText(
-			"не было сети. Gemini переведёт заново при следующем открытии серии",
+			"there was no network. Gemini will translate it again next time you open the episode",
 		);
 	});
 });
@@ -1997,6 +2006,46 @@ test("попап в «на слух»: 1–3 перевода, без слова
 		await page.waitForTimeout(1000);
 		expect((await state(page)).paused).toBe(true);
 		await expect(cueText(page)).toHaveText("Tyler ran away.");
+	});
+});
+
+// Попап не убегает из-под мыши (27j): по пути к нему мышь задевает соседние слова (на второй
+// строке — слова первой). Целится в попап — переключение ждёт; ведут по словам — сразу.
+test("попап: путь к попапу через соседнее слово его не переключает, ведение по словам — сразу", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		const box = async (el: ReturnType<typeof popup>) => {
+			const r = await el.boundingBox();
+			if (!r) throw new Error("нет рамки");
+			return r;
+		};
+		const ran = await box(word(page, "ran"));
+		// Мышь у нижнего левого края «ran»: попап над ним.
+		await page.mouse.move(ran.x + 3, ran.y + ran.height - 3);
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("бегать");
+		const tyler = await box(word(page, "Tyler"));
+		const pop = await box(popup(page));
+		// Наискосок вверх через угол «Tyler» — и в попап: он тот же.
+		await page.mouse.move(tyler.x + tyler.width - 3, tyler.y + 3);
+		await page.mouse.move(pop.x + pop.width / 2, pop.y + pop.height / 2, {
+			steps: 3,
+		});
+		await page.waitForTimeout(500);
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("бегать");
+		// Вбок по строке — попап у нового слова сразу, без задержки.
+		await page.mouse.move(ran.x + ran.width / 2, ran.y + ran.height / 2);
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("бегать");
+		const away = await box(word(page, "away"));
+		await page.mouse.move(away.x + away.width / 2, away.y + away.height / 2);
+		await expect(popup(page).locator(".ru-word").first()).toHaveText("прочь", {
+			timeout: 150,
+		});
+		// Попап выше слов: приглушённые слова не перекрывают его.
+		expect(
+			await popup(page).evaluate((el) => Number(getComputedStyle(el).zIndex)),
+		).toBeGreaterThan(0);
 	});
 });
 
@@ -2334,7 +2383,7 @@ test("без ключа (Chrome): клик — «нужен ключ», 0 зап
 		await word(page, "ran").hover();
 		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
 		await word(page, "ran").click();
-		await expect(explanation(page)).toHaveText("нужен ключ");
+		await expect(explanation(page)).toHaveText("key needed");
 		expect(api).toEqual({
 			prepare: 0,
 			batch: 0,
@@ -2439,11 +2488,10 @@ test("настройка «пауза при наведении»: по умол
 		const { page } = await openFakeYoutube(context);
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("hover-pause")).toBeChecked();
 		await panel.getByTestId("hover-pause").uncheck();
-		await panel.getByTestId("save").click();
-		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await waitStored(panel, { "words-ex:hover-pause": false });
 		await panel.close();
 
 		await page.bringToFront();
@@ -2948,7 +2996,7 @@ test("панель: слово появляется без перезагруз�
 		await expect(panel.getByTestId("word-term")).toHaveText("run");
 		await expect(panel.getByTestId("word-meaning")).toHaveText(/^бегать/);
 		await expect(panel.getByTestId("word-time")).toHaveText("0:01");
-		await expect(panel.getByTestId("word-status")).toHaveText("сохранено");
+		await expect(panel.getByTestId("word-status")).toHaveText("saved");
 	});
 });
 
@@ -3186,7 +3234,9 @@ test("панель: фразы появляются без перезагруз�
 			"Second line.",
 		]);
 		await expect(panel.getByTestId("peek-time")).toHaveText(["0:01", "0:04"]);
-		await expect(panel.getByTestId("peeks-title")).toContainText("(2)");
+		await expect(panel.getByTestId("peeks-title")).toHaveText(
+			"Missed by ear 2",
+		);
 		await expect(panel.getByTestId("peeks-empty")).toHaveCount(0);
 		for (const box of await panel.getByTestId("peek-selected").all())
 			await expect(box).toBeChecked();
@@ -3298,10 +3348,7 @@ test("перезапуск браузера: счётчики и снятая г
 	}
 });
 
-// Экспорт в Words (этап 20). Фразы `e2s`: 0 «Tyler ran away.» — в ней слово «ran», 1 — без слова.
-const exportButton = (panel: Page) => panel.getByTestId("export-button");
-const exportCount = (panel: Page) => panel.getByTestId("export-count");
-
+// Фразы `e2s`: 0 «Tyler ran away.» — в ней слово «ran», 1 — без слова.
 // Слово «ran» из реплики 0, затем реплика 1 без слова: в дневнике две фразы, карточка одна.
 async function saveRanAndPeekNext(page: Page) {
 	await peekIdiomCue(page, 0);
@@ -3311,93 +3358,52 @@ async function saveRanAndPeekNext(page: Page) {
 	await peekIdiomCue(page, 1);
 }
 
-test("экспорт: файл серии, статус; повторно — нечего, потом только новые", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const { page } = await openSavedWithClaude(context, id);
-		await saveRanAndPeekNext(page);
-		await expect.poll(() => meaningOf(context)).toBe("в сцене: ran");
-		const panel = await openEpisodePanel(context, id, "youtube:e2s");
-		await spyDownloads(panel);
-		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 1");
-		await exportButton(panel).click();
-		await expect(panel.getByTestId("export-note")).toBeVisible();
-
-		await expect(panel.getByTestId("word-status")).toHaveText("экспортировано");
-		await expect(panel.getByTestId("peek-status")).toHaveCount(1);
-		await expect(exportButton(panel)).toBeDisabled();
-		await expect(exportCount(panel)).toHaveText("Нового нет");
-
-		const [pack] = await readPacks(panel);
-		const video = (await readDb(
-			context,
-			"videos",
-			"youtube:e2s",
-		)) as unknown as VideoMeta;
-		expect(pack?.name).toMatch(/\.wordspack$/);
-		const names = (pack?.manifest.decks ?? []).map((d) => d.name).sort();
-		const plain = deckPath(video);
-		const hear = deckPath(video, true);
-		expect(names).toEqual([plain.parent, plain.name, hear.name].sort());
-		const entries = pack?.manifest.entries ?? [];
-		expect(entries).toHaveLength(2);
-		expect(entries.find((e) => e.kind !== "phrase")).toMatchObject({
-			term: "base-ran",
-			meaning: "в сцене: ran",
-			exampleTranslation: "claude: Tyler ran away.",
-			source: { url: expect.stringContaining("t=") },
-		});
-		expect(entries.find((e) => e.kind === "phrase")).toMatchObject({
-			term: "They run every day.",
-			meaning: expect.stringMatching(/^claude: /),
-		});
-
-		// Слово из реплики 2 (сама она карточкой не станет) — второй пакет только с ним.
-		await page.bringToFront();
-		await page.keyboard.press("Space");
-		await peekIdiomCue(page, 2);
-		await saveWord(page, "gave");
-		await panel.bringToFront();
-		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 0");
-		await exportButton(panel).click();
-		await expect.poll(async () => (await readPacks(panel)).length).toBe(2);
-		const second = (await readPacks(panel))[1]?.manifest.entries ?? [];
-		expect(second).toHaveLength(1);
-		expect(second[0]?.example).toContain("gave up");
-	});
-});
-
-test("экспорт субтитров: три файла, тайминги и перевод", async () => {
+test("экспорт субтитров: формат и язык — один файл; что за файл и его имя видно заранее", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await openSavedWithClaude(context, id);
 		const panel = await openEpisodePanel(context, id, "youtube:e2s");
 		await spyDownloads(panel);
-		await panel.getByTestId("subtitles-button").click();
 		const note = panel.getByTestId("subtitles-note");
-		await expect(note).toBeVisible();
-		await expect(note).toContainText("Перевод есть у 5 из 5");
+		const file = panel.getByTestId("subtitles-file");
+		const download = async (n: number) => {
+			await panel.getByTestId("subtitles-button").click();
+			await expect
+				.poll(async () => (await readDownloads(panel)).length)
+				.toBe(n);
+			return (await readDownloads(panel))[n - 1];
+		};
 
-		await expect.poll(async () => (await readDownloads(panel)).length).toBe(3);
-		const files = await readDownloads(panel);
-		const named = (suffix: string) =>
-			files.find((f) => f.name.endsWith(suffix))?.text ?? "";
-		expect(files.map((f) => f.name.replace(/^.*?\.(en|md)/, "$1"))).toEqual([
-			"en.srt",
-			"en-ru.srt",
-			"md",
-		]);
-		expect(named(".en.srt")).toContain(
+		// По умолчанию — SRT с переводом.
+		await expect(panel.getByTestId("subtitles-format-srt")).toBeChecked();
+		await expect(panel.getByTestId("subtitles-about")).toContainText("VLC");
+		await expect(file).toHaveText(/\.en-ru\.srt$/);
+		const both = await download(1);
+		await expect(note).toContainText("5 of 5 lines are translated");
+		expect(both?.name).toMatch(/\.en-ru\.srt$/);
+		expect(both?.text).toContain("Tyler ran away.\nclaude: Tyler ran away.");
+
+		await panel.getByTestId("subtitles-lang-en").check();
+		await expect(file).toHaveText(/\.en\.srt$/);
+		const en = await download(2);
+		expect(en?.text).toContain(
 			"1\n00:00:01,000 --> 00:00:03,000\nTyler ran away.",
 		);
-		expect(named(".en-ru.srt")).toContain(
-			"Tyler ran away.\nclaude: Tyler ran away.",
-		);
-		const md = named(".md");
-		expect(md).toContain("&t=1s");
-		expect(md).toContain("*claude: Tyler ran away.*");
+
+		// Markdown — без выбора языка.
+		await panel.getByTestId("subtitles-format-md").check();
+		await expect(panel.getByTestId("subtitles-lang-en")).toHaveCount(0);
+		await expect(file).toHaveText(/\.md$/);
+		const md = await download(3);
+		expect(md?.text).toContain("&t=1s");
+		expect(md?.text).toContain("*claude: Tyler ran away.*");
+
+		// Выбор панель помнит.
+		await panel.reload();
+		await expect(panel.getByTestId("subtitles-format-md")).toBeChecked();
 	});
 });
 
-test("экспорт субтитров по отдельности: текст оригинала и перевода, зелёные и новые слова", async () => {
+test("экспорт субтитров: текст оригинала и перевода, зелёные и новые слова", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { page } = await openSavedWithClaude(context, id);
 		await peekIdiomCue(page, 0);
@@ -3405,28 +3411,57 @@ test("экспорт субтитров по отдельности: текст 
 		await expect.poll(() => meaningOf(context)).toBe("в сцене: ran");
 		const panel = await openEpisodePanel(context, id, "youtube:e2s");
 		await spyDownloads(panel);
-		await panel.getByTestId("subtitles-more").locator("summary").click();
-		const note = panel.getByTestId("subtitles-note");
-		for (const [n, kind] of [
-			[1, "txt-en-ru"],
-			[2, "words-new"],
-			[3, "words-all"],
-		] as const) {
-			await panel.getByTestId(`subtitles-${kind}`).click();
+		const download = async (n: number) => {
+			await panel.getByTestId("subtitles-button").click();
 			await expect
 				.poll(async () => (await readDownloads(panel)).length)
 				.toBe(n);
-			await expect(note).toBeVisible();
-		}
-		const [text, fresh, all] = await readDownloads(panel);
+			return (await readDownloads(panel))[n - 1];
+		};
+		await panel.getByTestId("subtitles-format-txt").check();
+		await panel.getByTestId("subtitles-lang-en-ru").check();
+		const text = await download(1);
 		expect(text?.name).toMatch(/\.en-ru\.txt$/);
 		expect(text?.text).toContain(
 			"Tyler ran away.\nclaude: Tyler ran away.\n\n",
 		);
+		await panel.getByTestId("subtitles-format-words").check();
+		await panel.getByTestId("subtitles-list-new").check();
+		const fresh = await download(2);
 		expect(fresh?.name).toMatch(/\.new-words\.txt$/);
 		expect(fresh?.text).toMatch(/^\S+ — в сцене: ran\n$/);
+		await panel.getByTestId("subtitles-list-all").check();
+		const all = await download(3);
 		expect(all?.name).toMatch(/\.words\.txt$/);
 		expect(all?.text).toContain("— в сцене: ran");
+	});
+});
+
+test("панель: «Words» и «Missed by ear» по умолчанию свёрнуты, раскрытые — помнятся", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSavedWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await saveWord(page, "ran");
+		const panel = await openEpisodePanel(context, id, "youtube:e2s");
+		const url = new URL(panel.url());
+		url.searchParams.set("folded", "");
+		await panel.evaluate(() => localStorage.clear());
+		await panel.goto(url.toString());
+		await expect(panel.getByTestId("words-title-fold")).not.toHaveAttribute(
+			"open",
+		);
+		await expect(panel.getByTestId("peeks-title-fold")).not.toHaveAttribute(
+			"open",
+		);
+		await expect(panel.getByTestId("word-row")).toBeHidden();
+		await expect(panel.getByTestId("words-title")).toHaveText("Words 1");
+		await panel.getByTestId("words-title").click();
+		await expect(panel.getByTestId("word-row")).toBeVisible();
+		await panel.reload();
+		await expect(panel.getByTestId("word-row")).toBeVisible();
+		await expect(panel.getByTestId("peeks-title-fold")).not.toHaveAttribute(
+			"open",
+		);
 	});
 });
 
@@ -3439,75 +3474,6 @@ test("экспорт субтитров: сбой скачивания — со�
 		await expect(panel.getByTestId("subtitles-error")).toContainText(
 			"диск полон",
 		);
-	});
-});
-
-test("экспорт: галочка «вместе с экспортированными»", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
-		await saveRanAndPeekNext(page);
-		const panel = await openEpisodePanel(context, id, "youtube:e2s");
-		await spyDownloads(panel);
-		await expect(panel.getByTestId("export-all")).toHaveCount(0);
-		await exportButton(panel).click();
-		await expect(panel.getByTestId("export-note")).toBeVisible();
-		await expect(exportCount(panel)).toHaveText("Нового нет");
-
-		await panel.getByTestId("export-all").check();
-		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 1");
-		await exportButton(panel).click();
-		await expect.poll(async () => (await readPacks(panel)).length).toBe(2);
-		expect((await readPacks(panel))[1]?.manifest.entries).toHaveLength(2);
-		// После успешного экспорта галочка снимается сама.
-		await expect(panel.getByTestId("export-all")).not.toBeChecked();
-	});
-});
-
-test("экспорт: снятая фраза не уходит и статуса не получает", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
-		await saveRanAndPeekNext(page);
-		const panel = await openEpisodePanel(context, id, "youtube:e2s");
-		await spyDownloads(panel);
-		await expect(panel.getByTestId("peek-row")).toHaveCount(2);
-		await panel.getByTestId("peek-selected").nth(1).uncheck();
-		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 0");
-		await exportButton(panel).click();
-		await expect(panel.getByTestId("export-note")).toBeVisible();
-		const [pack] = await readPacks(panel);
-		expect(pack?.manifest.entries).toHaveLength(1);
-		const peeks = await readPeeks(context);
-		expect(peeks.filter((p) => p.exportedAt)).toHaveLength(0);
-	});
-});
-
-test("экспорт: сбой сохранения — ошибка, статус прежний, кнопка живая", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
-		await saveRanAndPeekNext(page);
-		const panel = await openEpisodePanel(context, id, "youtube:e2s");
-		await spyDownloads(panel, "Invalid filename");
-		await exportButton(panel).click();
-		await expect(panel.getByTestId("export-error")).toContainText(
-			"Invalid filename",
-		);
-		await expect(exportButton(panel)).toBeEnabled();
-		expect((await readWords(context))[0]?.exportedAt).toBeUndefined();
-		expect((await readPeeks(context)).some((p) => p.exportedAt)).toBe(false);
-	});
-});
-
-test("экспорт: счётчик обновляется без перезагрузки панели", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
-		const panel = await openEpisodePanel(context, id, "youtube:e2s");
-		await expect(exportCount(panel)).toHaveText("Пока нечего экспортировать");
-		await expect(exportButton(panel)).toBeDisabled();
-		await page.bringToFront();
-		await peekIdiomCue(page, 0);
-		await saveWord(page, "ran");
-		await expect(exportCount(panel)).toHaveText("Слов: 1, фраз: 0");
-		await expect(exportButton(panel)).toBeEnabled();
 	});
 });
 
@@ -3525,7 +3491,7 @@ test("собрать аудио: 5 фраз — клипы в БД, ключи �
 			await useTone(context);
 			const panel = await openEpisodePanel(context, id, "youtube:e2e");
 			await expect(panel.getByTestId("collect-missing")).toHaveText(
-				"Без звука: 5",
+				"No audio: 5",
 			);
 			await expect(collectButton(panel)).toBeEnabled({ timeout: 10_000 });
 			await collectButton(panel).click();
@@ -3551,10 +3517,10 @@ test("собрать аудио: 5 фраз — клипы в БД, ключи �
 
 			await panel.bringToFront();
 			await expect(panel.getByTestId("collect-progress")).toContainText(
-				"Собрано 5 из 5, сбоев 0",
+				"Collected 5 of 5, failed 0",
 			);
 			await expect(panel.getByTestId("collect-missing")).toHaveText(
-				"У всех фраз есть звук",
+				"Every phrase has audio",
 			);
 			await expect(collectButton(panel)).toBeDisabled();
 			await page.bringToFront();
@@ -3576,7 +3542,7 @@ test("собрать аудио: слово и фраза-карточка по�
 			await useTone(context);
 			const panel = await openEpisodePanel(context, id, "youtube:e2s");
 			await expect(panel.getByTestId("collect-missing")).toHaveText(
-				"Без звука: 2",
+				"No audio: 2",
 			);
 			await collectButton(panel).click();
 			await page.bringToFront();
@@ -3594,28 +3560,8 @@ test("собрать аудио: слово и фраза-карточка по�
 			expect(word?.audioKey).not.toBe(peek?.audioKey);
 			await panel.bringToFront();
 			await expect(panel.getByTestId("collect-missing")).toHaveText(
-				"У всех фраз есть звук",
+				"Every phrase has audio",
 			);
-
-			// Экспорт: у слова exampleAudio, у фразы audio; байты в zip — те же, что в БД.
-			await spyDownloads(panel);
-			await exportButton(panel).click();
-			await expect(panel.getByTestId("export-note")).toBeVisible();
-			const [pack] = await readPacks(panel);
-			const clips = await readAudio(context);
-			const entries = pack?.manifest.entries ?? [];
-			const wordEntry = entries.find((e) => e.kind !== "phrase");
-			const phraseEntry = entries.find((e) => e.kind === "phrase");
-			const fileOf = (clip: unknown) => (clip as { file: string }).file;
-			const wordFile = fileOf(wordEntry?.exampleAudio);
-			const phraseFile = fileOf(phraseEntry?.audio);
-			expect(wordFile).toMatch(/^Media\//);
-			expect(phraseFile).toMatch(/^Media\//);
-			expect(wordFile).not.toBe(phraseFile);
-			const sizes = clips.map((c) => c.bytes.byteLength).sort();
-			expect(
-				[wordFile, phraseFile].map((f) => pack?.files[f]?.length).sort(),
-			).toEqual(sizes);
 
 			// «Проиграть» по записанной фразе: играет клип в панели, видео не трогаем.
 			await panel.evaluate(() => {
@@ -3665,9 +3611,9 @@ test("собрать аудио без права: подсказка про к�
 			await expect(collectButton(panel)).toBeEnabled({ timeout: 10_000 });
 			await collectButton(panel).click();
 			const hint = panel.getByTestId("collect-error");
-			// Chrome на macOS отдаёт сочетание значками: ⌥⇧A.
-			await expect(hint).toContainText(/Alt\+Shift\+A|⌥⇧A/);
-			await expect(hint).toContainText("на странице с видео");
+			// Chrome на macOS отдаёт сочетание значками: ⌃R.
+			await expect(hint).toContainText(/Alt\+R|⌃R/);
+			await expect(hint).toContainText("on the video page");
 			expect(await readAudio(context)).toHaveLength(0);
 		},
 		"",
@@ -3691,9 +3637,6 @@ test("импорт из Words: изучаемые слова зелёные во
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 		await importKnownPack(panel, wordsPack(KNOWN_ENTRIES));
-		await expect(panel.getByTestId("known-status")).toContainText(
-			"Слов: 1, выражений: 1",
-		);
 		const lemmas = (await readKnown(context)).map((row) => row.lemma);
 		expect(lemmas.sort()).toEqual(["give up", "run"]);
 
@@ -3743,24 +3686,10 @@ test("импорт из Words: «Обновить» заменяет списо�
 		await expect(savedWords(page)).toHaveText(["run"]);
 
 		await importKnownPack(panel, wordsPack([{ term: "every" }]));
-		await expect(panel.getByTestId("known-button")).toHaveText("Обновить");
 		await expect(savedWords(page)).toHaveText(["every"]);
 		expect((await readKnown(context)).map((row) => row.lemma)).toEqual([
 			"every",
 		]);
-	});
-});
-
-test("импорт из Words: не пакет — ошибка, прежний список цел", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const panel = await context.newPage();
-		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-		await importKnownPack(panel, wordsPack([{ term: "run" }]));
-		await importKnownPack(panel, Buffer.from("hello"), "bad.wordspack");
-		await expect(panel.getByTestId("known-error")).toContainText(
-			"нет words.json",
-		);
-		expect((await readKnown(context)).map((row) => row.lemma)).toEqual(["run"]);
 	});
 });
 
@@ -3783,12 +3712,11 @@ test("мост к Words: слова горят без файла, новое с�
 		async (context, id, bridge) => {
 			const panel = await context.newPage();
 			await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-			await panel.getByRole("tab", { name: "Настройки" }).click();
+			await panel.getByRole("tab", { name: "Settings" }).click();
 			await expect(panel.getByTestId("known-status")).toContainText(
-				"Связано с Words",
+				"Connected",
 				{ timeout: 30_000 },
 			);
-			await expect(panel.getByTestId("known-button")).toHaveCount(0);
 
 			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
 			await peekIdiomCue(page, 1);
@@ -3820,24 +3748,19 @@ test("мост к Words: слова горят без файла, новое с�
 	);
 });
 
-test("мост к Words: моста нет — выбор файла и подсказка, файл работает как раньше", async () => {
+test("мост к Words: моста нет — «Not connected» и подсказка, как подключить", async () => {
 	await withBridge(
 		BUILD_DIR,
 		async (context, id) => {
 			const panel = await context.newPage();
 			await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-			await panel.getByRole("tab", { name: "Настройки" }).click();
+			await panel.getByRole("tab", { name: "Settings" }).click();
 			await expect(panel.getByTestId("bridge-hint")).toContainText(
 				"Connect Browser",
 			);
-			await expect(panel.getByTestId("known-button")).toBeVisible();
-			await importKnownPack(panel, wordsPack([{ term: "run" }]));
-			await expect(panel.getByTestId("known-status")).toContainText(
-				"Слов: 1, выражений: 0",
+			await expect(panel.getByTestId("known-status")).toHaveText(
+				"Not connected",
 			);
-			expect((await readKnown(context)).map((row) => row.lemma)).toEqual([
-				"run",
-			]);
 		},
 		{ install: false },
 	);
@@ -3849,9 +3772,9 @@ test("мост к Words: Words ответил ошибкой — прежний 
 		async (context, id, bridge) => {
 			const panel = await context.newPage();
 			await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-			await panel.getByRole("tab", { name: "Настройки" }).click();
+			await panel.getByRole("tab", { name: "Settings" }).click();
 			await expect(panel.getByTestId("known-status")).toContainText(
-				"Связано с Words",
+				"Connected",
 				{ timeout: 30_000 },
 			);
 			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
@@ -3948,7 +3871,7 @@ test("запись в Words: «+» — слово сразу в Inbox, «в Word
 			expect((await readWords(context))[0]?.exportedAt).toBeGreaterThan(0);
 
 			const panel = await openEpisodePanel(context, id, "youtube:e2s");
-			await expect(panel.getByTestId("word-status")).toHaveText("в Words");
+			await expect(panel.getByTestId("word-status")).toHaveText("in Words");
 		},
 		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
 	);
@@ -4110,7 +4033,7 @@ test("запись в Words: «Собрать аудио» — второй па
 				.toMatchObject({ sentDeck: hearDeck });
 			expect(phrase).toBeTruthy();
 			await panel.bringToFront();
-			await expect(panel.getByTestId("peek-status")).toHaveText("в Words");
+			await expect(panel.getByTestId("peek-status")).toHaveText("in Words");
 		},
 		{
 			snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z"),
@@ -4282,7 +4205,7 @@ test("сбой pot и транскрипта: в плеере «субтитры
 		});
 		await expect(
 			page.locator("#words-ex-controls").getByTestId("flash"),
-		).toHaveText("Words EX: субтитры недоступны, обновите расширение");
+		).toHaveText("Words EX: subtitles unavailable, update the extension");
 		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
 		await setTime(page, 8000);
 		await page.keyboard.press("ArrowLeft");
@@ -4299,7 +4222,7 @@ test("нет английской дорожки: «субтитров нет»,
 		});
 		await expect(
 			page.locator("#words-ex-controls").getByTestId("flash"),
-		).toHaveText("Words EX: субтитров нет");
+		).toHaveText("Words EX: no subtitles");
 		expect(transcriptCalls).toHaveLength(0);
 		// Включено, но своей дорожки нет — родные субтитры сайта видны (этап 27).
 		expect(await isOn(page)).toBe("true");
@@ -4311,5 +4234,491 @@ test("своя дорожка есть — родные субтитры спр�
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context, true);
 		await expect(nativeCaptions(page)).toBeHidden();
+	});
+});
+
+// Редактор субтитров (этап 27f): перетаскивание, двойной клик — на место, ПКМ — меню оформления.
+async function readStyle(context: BrowserContext) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async () => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					local: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		return (await chrome.storage.local.get("words-ex:subtitle-style"))[
+			"words-ex:subtitle-style"
+		] as
+			| {
+					place?: { x: number; y: number };
+					cue: { size: number; font: string; color: string };
+					ru: { size: number; font: string; color: string };
+					plate: string;
+					box?: { w?: number; h?: number };
+			  }
+			| undefined;
+	});
+}
+
+async function alwaysPaused(page: Page, logs: string[]) {
+	await setPower(page, true, "always");
+	await expect.poll(() => logs.join("\n")).toContain(WORDS_VIDEO.ready);
+	await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+	await setTime(page, 1500);
+	await expect(cueText(page)).toHaveText("Tyler ran away.");
+	await expect(ruText(page)).toBeVisible();
+}
+
+const cueBox = async (page: Page) => {
+	const box = await page.getByTestId("cue").boundingBox();
+	if (!box) throw new Error("нет плашки");
+	return box;
+};
+
+test("редактор субтитров: перевод тащится сразу, место общее и после перезагрузки; двойной клик — на место", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		const before = await cueBox(page);
+		const ru = await ruText(page).boundingBox();
+		if (!ru) throw new Error("нет перевода");
+		await page.mouse.move(ru.x + ru.width / 2, ru.y + ru.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(ru.x + ru.width / 2 - 150, ru.y - 60, {
+			steps: 8,
+		});
+		await page.mouse.up();
+		const moved = await cueBox(page);
+		expect(moved.x).toBeLessThan(before.x - 120);
+		expect(moved.y).toBeLessThan(before.y - 45);
+		// Видео по клику не пошло: нажатие до плеера не дошло.
+		expect((await state(page)).paused).toBe(true);
+		await expect
+			.poll(async () => (await readStyle(context))?.place?.y ?? 0)
+			.toBeGreaterThan(0.2);
+
+		await page.reload();
+		await alwaysPaused(page, logs);
+		const again = await cueBox(page);
+		expect(Math.abs(again.x - moved.x)).toBeLessThan(4);
+		expect(Math.abs(again.y - moved.y)).toBeLessThan(4);
+
+		await ruText(page).dblclick();
+		await expect
+			.poll(async () => (await readStyle(context))?.place)
+			.toBeUndefined();
+		await expect
+			.poll(async () => Math.abs((await cueBox(page)).y - before.y))
+			.toBeLessThan(4);
+	});
+});
+
+test("редактор субтитров: реплику тащат после удержания на слове, быстрая протяжка — выделение", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		const before = await cueBox(page);
+		const ran = await word(page, "ran").boundingBox();
+		if (!ran) throw new Error("нет слова");
+		await page.mouse.move(ran.x + ran.width / 2, ran.y + ran.height / 2);
+		await page.mouse.down();
+		await page.waitForTimeout(450);
+		await page.mouse.move(ran.x + ran.width / 2 + 120, ran.y - 100, {
+			steps: 8,
+		});
+		await page.mouse.up();
+		const moved = await cueBox(page);
+		expect(moved.x).toBeGreaterThan(before.x + 90);
+		expect(moved.y).toBeLessThan(before.y - 70);
+		await expect(page.getByTestId("explanation")).toHaveCount(0);
+		await expect(litWords(page)).toHaveCount(0);
+
+		// Быстрая протяжка по словам — по-прежнему выделение, плашка на месте.
+		await dragWords(page, "Tyler", "ran");
+		await expect(popup(page)).toHaveAttribute("data-phrase", "");
+		const still = await cueBox(page);
+		expect(Math.abs(still.x - moved.x)).toBeLessThan(2);
+	});
+});
+
+test("редактор субтитров: ПКМ — меню; размер, шрифт и цвет реплики и перевода, видео стоит, Esc закрывает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await word(page, "ran").click({ button: "right" });
+		const menu = page.getByTestId("style-menu");
+		await expect(menu).toBeVisible();
+		await expect(page.getByTestId("style-tab-cue")).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		// ПКМ по слову — только меню, без объяснения (оно — по ЛКМ).
+		await expect(page.getByTestId("explanation")).toHaveCount(0);
+		// Меню открыто — видео стоит.
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		const lines = page.locator("#words-ex-overlay .cue");
+		const fontSize = () =>
+			lines.evaluate((el) => getComputedStyle(el).fontSize);
+		expect(await fontSize()).toBe("28px");
+
+		// Размер: ползунок до упора вправо — 64.
+		await page.getByTestId("style-size").scrollIntoViewIfNeeded();
+		const slider = await page.getByTestId("style-size").boundingBox();
+		if (!slider) throw new Error("нет ползунка");
+		await page.mouse.click(slider.x + slider.width - 1, slider.y + 9);
+		await expect(page.getByTestId("style-size-value")).toHaveText("64");
+		await expect.poll(fontSize).toBe("64px");
+
+		await page.getByTestId("style-font").click();
+		await page.getByTestId("style-font-serif").click();
+		await expect
+			.poll(() => lines.evaluate((el) => getComputedStyle(el).fontFamily))
+			.toContain("Georgia");
+
+		// Цвет: верх кольца — красный тон.
+		await page.getByTestId("hue-ring").scrollIntoViewIfNeeded();
+		const ring = await page.getByTestId("hue-ring").boundingBox();
+		if (!ring) throw new Error("нет круга");
+		await page.mouse.click(ring.x + ring.width / 2, ring.y + 6);
+		// Квадрат: правый верхний угол — полная насыщенность и яркость.
+		await page.getByTestId("color-sv").scrollIntoViewIfNeeded();
+		const sv = await page.getByTestId("color-sv").boundingBox();
+		if (!sv) throw new Error("нет квадрата цвета");
+		// Круг: полный цвет — край справа вверху (45°), чёрный — низ.
+		const at = (x: number, y: number) =>
+			page.mouse.click(
+				sv.x + (sv.width / 2) * (1 + x),
+				sv.y + (sv.height / 2) * (1 + y),
+			);
+		await at(0.69, -0.69);
+		await expect
+			.poll(() =>
+				page
+					.locator("#words-ex-overlay .lines")
+					.evaluate((el) => getComputedStyle(el).color),
+			)
+			.toMatch(/^rgb\(255, [0-9], 0\)$/);
+
+		// Низ квадрата — чёрный текст; фон — чёрный.
+		await at(0, 0.97);
+		await expect
+			.poll(() =>
+				page
+					.locator("#words-ex-overlay .lines")
+					.evaluate((el) => getComputedStyle(el).color),
+			)
+			.toBe("rgb(0, 0, 0)");
+		await page.getByTestId("style-plate-black").click();
+		await expect
+			.poll(() => lines.evaluate((el) => getComputedStyle(el).backgroundColor))
+			.toBe("rgb(0, 0, 0)");
+		await page.getByTestId("style-plate-none").click();
+		await expect
+			.poll(() => lines.evaluate((el) => getComputedStyle(el).backgroundColor))
+			.toBe("rgba(0, 0, 0, 0)");
+		// Меню — у правого края плеера, текст не закрывает.
+		const menuBox = await menu.boundingBox();
+		const cueNow = await cueBox(page);
+		if (!menuBox) throw new Error("нет меню");
+		expect(menuBox.x).toBeGreaterThan(cueNow.x + cueNow.width / 2);
+
+		// Перевод — своя вкладка: размер реплики его не трогает.
+		await page.getByTestId("style-tab-ru").click();
+		await expect(page.getByTestId("style-size-value")).toHaveText("22");
+
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect
+			.poll(async () => (await readStyle(context))?.cue)
+			.toEqual({
+				size: 64,
+				font: "serif",
+				color: "#000000",
+			});
+		expect((await readStyle(context))?.plate).toBe("none");
+
+		// ПКМ по переводу — сразу его вкладка.
+		await ruText(page).click({ button: "right" });
+		await expect(page.getByTestId("style-tab-ru")).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await page.mouse.click(5, 5);
+		await expect(menu).toHaveCount(0);
+	});
+});
+
+// Язык (27h): лист «Language» как в Words; значения по-английски — пересказ и ответы по-английски.
+async function chooseLanguage(
+	context: BrowserContext,
+	id: string,
+	{ ui, meanings }: { ui?: "en" | "ru"; meanings?: "en" | "ru" },
+) {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+	await panel.getByRole("tab", { name: /Settings|Настройки/ }).click();
+	await panel.getByTestId("language-row").click();
+	await expect(panel.getByTestId("language-learning")).toHaveText(
+		/English|Английский/,
+	);
+	if (ui) {
+		await panel.getByTestId("language-ui").click();
+		await panel.getByTestId(`language-ui-${ui}`).click();
+	}
+	if (meanings) {
+		await panel.getByTestId("language-meanings").click();
+		await panel.getByTestId(`language-meanings-${meanings}`).click();
+	}
+	await panel.getByTestId("language-done").click();
+	await expect(panel.getByTestId("language-sheet")).toHaveCount(0);
+	return panel;
+}
+
+test("язык: лист «Language» — интерфейс и значения применяются сразу", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await chooseLanguage(context, id, { meanings: "en" });
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"English → English",
+		);
+		await waitStored(panel, { "words-ex:meanings": "en" });
+		// Интерфейс по-русски — вкладки и лист сразу русские, до «Готово».
+		await panel.getByTestId("language-row").click();
+		await panel.getByTestId("language-ui").click();
+		await panel.getByTestId("language-ui-ru").click();
+		await expect(panel.getByTestId("language-done")).toHaveText("Готово");
+		await panel.getByTestId("language-done").click();
+		await expect(panel.getByRole("tab", { name: "Настройки" })).toBeVisible();
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"Английский → Английский",
+		);
+		await waitStored(panel, {
+			"words-ex:ui-lang": "ru",
+			"words-ex:meanings": "en",
+		});
+	});
+});
+
+test("значения по-английски: Claude пересказывает простым английским, кэш свой, объяснение по-английски", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await chooseLanguage(context, id, { meanings: "en" });
+		const { api, page } = await openWordsWithClaude(context, id);
+		expect(api.systems.some((s) => s.includes("simple English"))).toBe(true);
+		expect(api.systems.some((s) => s.includes("into Russian"))).toBe(false);
+		const keys = (await readAll(context, "translations")).map(
+			(r) => (r as { key: string }).key,
+		);
+		expect(keys.length).toBeGreaterThan(0);
+		for (const key of keys) expect(key).toMatch(/:en$/);
+		// Попап: английские определения из словаря.
+		await word(page, "away").hover();
+		await expect(popup(page).locator(".ru-word").first()).not.toHaveText(
+			/[А-Яа-яЁё]/,
+		);
+	});
+});
+
+test("значения по-английски на Chrome: перевода нет, подсказка — нужен ключ Gemini", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await chooseLanguage(context, id, { meanings: "en" });
+		const { page } = await openFakeYoutube(context, true);
+		await expect
+			.poll(() => translatorStatus(page))
+			.toBe("Translation: Gemini key needed in Settings");
+	});
+});
+
+// Конец серии (27j): за 30 с до конца видео — «Save audio to Words?», запись и отправка сами.
+test("конец серии: плашка «Save audio to Words?» — Record пишет клипы и показывает итог; один раз", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context) => {
+			const { page } = await openFakeYoutube(context);
+			await peekIdiomCue(page, 0);
+			await peekIdiomCue(page, 1);
+			await useTone(context);
+			const prompt = page.getByTestId("audio-prompt");
+			// До конца серии — не спрашиваем.
+			await page.waitForTimeout(1500);
+			await expect(prompt).toHaveCount(0);
+			const end = await page
+				.locator("video")
+				.evaluate((v: HTMLVideoElement) => v.duration * 1000);
+			await setTime(page, end - 2000);
+			await expect(prompt).toContainText("Save audio for 2 phrases to Words?", {
+				timeout: 10_000,
+			});
+			await page.getByTestId("audio-prompt-record").click();
+			await expect(page.getByTestId("audio-prompt-done")).toHaveText(
+				"Audio sent to Words ✓",
+				{ timeout: 60_000 },
+			);
+			expect((await readAudio(context)).length).toBe(2);
+			// Второй раз на этом видео не спрашиваем.
+			await setTime(page, end - 2500);
+			await setTime(page, end - 2000);
+			await page.waitForTimeout(7000);
+			await expect(prompt).toHaveCount(0);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+// Dia не передаёт расширению его клавиши (27j): без права на `tabCapture` «Record» просит
+// поделиться вкладкой (`getDisplayMedia`), и кольцо пишет звук прямо на странице.
+test("конец серии: без права на запись Record пишет звук через «поделиться вкладкой»", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context) => {
+			const { page } = await openFakeYoutube(context);
+			await peekIdiomCue(page, 0);
+			await peekIdiomCue(page, 1);
+			// Звук вкладки: видео двойника немое — тон со страницы.
+			await page.evaluate(() => {
+				const ctx = new AudioContext();
+				const osc = ctx.createOscillator();
+				osc.connect(ctx.destination);
+				osc.start();
+				void ctx.resume();
+			});
+			const end = await page
+				.locator("video")
+				.evaluate((v: HTMLVideoElement) => v.duration * 1000);
+			await setTime(page, end - 2000);
+			await expect(page.getByTestId("audio-prompt")).toContainText(
+				"Save audio for 2 phrases to Words?",
+				{ timeout: 10_000 },
+			);
+			await page.getByTestId("audio-prompt-record").click();
+			await expect(page.getByTestId("audio-prompt-done")).toHaveText(
+				"Audio sent to Words ✓",
+				{ timeout: 60_000 },
+			);
+			await expect(page.getByTestId("audio-prompt-shortcut")).toHaveCount(0);
+			const clips = await readAudio(context);
+			expect(clips.length).toBe(2);
+		},
+		"",
+		[...AUTOPLAY, TAB_SHARE],
+	);
+});
+
+test("конец серии: настройка снята — плашки нет; строка клавиши записи показывает сочетание", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await expect(panel.getByTestId("shortcut-value")).toHaveText(/⌃R|Alt\+R/);
+		await panel.getByTestId("audio-prompt-setting").uncheck();
+		await waitStored(panel, { "words-ex:audio-prompt": false });
+		const { page } = await openFakeYoutube(context);
+		await peekIdiomCue(page, 0);
+		const end = await page
+			.locator("video")
+			.evaluate((v: HTMLVideoElement) => v.duration * 1000);
+		await setTime(page, end - 2000);
+		await page.waitForTimeout(3000);
+		await expect(page.getByTestId("audio-prompt")).toHaveCount(0);
+	});
+});
+
+// Размер плашки (27j): края — ширина симметрично, верх и низ — высота отдельно; направляющие.
+test("редактор субтитров: края плашки — ширина в обе стороны, высота вверх и вниз; центр прилипает; двойной клик сбрасывает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		const before = await cueBox(page);
+		const center = before.x + before.width / 2;
+		const drag = async (edge: string, dx: number, dy: number) => {
+			const box = await page.getByTestId(`cue-edge-${edge}`).boundingBox();
+			if (!box) throw new Error(`нет края ${edge}`);
+			const x = box.x + box.width / 2;
+			const y = box.y + box.height / 2;
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			await page.mouse.move(x + dx, y + dy, { steps: 6 });
+			await page.mouse.up();
+		};
+
+		await drag("r", 60, 0);
+		const wide = await cueBox(page);
+		expect(wide.width).toBeGreaterThan(before.width + 100);
+		expect(Math.abs(wide.x + wide.width / 2 - center)).toBeLessThan(3);
+
+		await drag("t", 0, -12);
+		const tall = await cueBox(page);
+		expect(tall.height).toBeGreaterThan(wide.height + 8);
+		expect(
+			Math.abs(tall.y + tall.height - (wide.y + wide.height)),
+		).toBeLessThan(3);
+
+		// Внизу плашка стоит над панелью плеера — ниже некуда: сначала поднимаем её.
+		const ru = await ruText(page).boundingBox();
+		if (!ru) throw new Error("нет перевода");
+		await page.mouse.move(ru.x + 10, ru.y + ru.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(ru.x + 10, ru.y + ru.height / 2 - 30, { steps: 5 });
+		await page.mouse.up();
+		const raised = await cueBox(page);
+		await drag("b", 0, 8);
+		const lower = await cueBox(page);
+		expect(Math.abs(lower.y - raised.y)).toBeLessThan(3);
+		expect(lower.height).toBeGreaterThan(raised.height + 4);
+		await expect
+			.poll(async () => (await readStyle(context))?.box?.w ?? 0)
+			.toBeGreaterThan(0.2);
+
+		// Двойной клик — место и размер по умолчанию.
+		await ruText(page).dblclick();
+		await expect
+			.poll(async () => (await readStyle(context))?.box)
+			.toBeUndefined();
+		await expect
+			.poll(async () => Math.abs((await cueBox(page)).width - before.width))
+			.toBeLessThan(3);
+	});
+});
+
+test("редактор субтитров: невидимая направляющая — центр плашки прилипает к середине плеера", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		const ru = await ruText(page).boundingBox();
+		if (!ru) throw new Error("нет перевода");
+		const x = ru.x + ru.width / 2;
+		const y = ru.y + ru.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		// Вбок на 60, потом назад почти к центру: в 5 px — прилипает.
+		await page.mouse.move(x + 60, y - 10, { steps: 5 });
+		await page.mouse.move(x + 5, y - 10, { steps: 5 });
+		await page.mouse.up();
+		await expect
+			.poll(async () => (await readStyle(context))?.place?.x)
+			.toBe(0.5);
+	});
+});
+
+test("редактор субтитров: ширина и высота ползунками в меню ПКМ", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		await ruText(page).click({ button: "right" });
+		await expect(page.getByTestId("style-width-value")).toHaveText("Auto");
+		const slider = page.getByTestId("style-width");
+		await slider.scrollIntoViewIfNeeded();
+		const box = await slider.boundingBox();
+		if (!box) throw new Error("нет ползунка");
+		await page.mouse.click(box.x + box.width - 1, box.y + 10);
+		await expect(page.getByTestId("style-width-value")).toHaveText("100%");
+		await expect.poll(async () => (await readStyle(context))?.box?.w).toBe(1);
 	});
 });

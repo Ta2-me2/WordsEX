@@ -3,7 +3,9 @@ import { sendReplay } from "../../adapters/replay";
 import { onSettingsChange, PEEKS_AT_KEY } from "../../adapters/settings";
 import { timeCode, wordStatus } from "../../core/collection";
 import type { PeekRow } from "../../core/diary";
+import { t } from "../../core/i18n";
 import { createDbClient } from "../../db/messages";
+import { Fold } from "./Fold";
 import { playClip } from "./play";
 
 const db = createDbClient();
@@ -36,13 +38,18 @@ export function Peeks({
 	};
 
 	return (
-		<>
-			<h3 data-testid="peeks-title">
-				Не расслышал{rows.length ? ` (${rows.length})` : ""}
-			</h3>
+		<Fold
+			id="peeks"
+			testId="peeks-title"
+			title={t("Missed by ear", "Не расслышал")}
+			count={rows.length}
+		>
 			{!rows.length && (
 				<p class="empty" data-testid="peeks-empty">
-					Фраз пока нет: в режиме «на слух» вернитесь к фразе клавишей ←.
+					{t(
+						"No phrases yet: in “By ear” mode go back to a phrase with ←.",
+						"Фраз пока нет: в режиме «на слух» вернитесь к фразе клавишей ←.",
+					)}
 				</p>
 			)}
 			<ul class="words peeks">
@@ -50,7 +57,7 @@ export function Peeks({
 					<li key={row.key} data-testid="peek-row">
 						<input
 							type="checkbox"
-							aria-label="В экспорт"
+							aria-label={t("Include in export", "В экспорт")}
 							data-testid="peek-selected"
 							checked={row.selected}
 							onChange={(e) =>
@@ -75,16 +82,19 @@ export function Peeks({
 							disabled={replayTab === null && !row.audioKey}
 							title={
 								replayTab === null && !row.audioKey
-									? "Откройте эту серию и включите Words EX"
+									? t(
+											"Open this episode and turn on Words EX",
+											"Откройте эту серию и включите Words EX",
+										)
 									: undefined
 							}
 							onClick={() => void play(row)}
 						>
-							Проиграть
+							{t("Play", "Проиграть")}
 						</button>
 					</li>
 				))}
 			</ul>
-		</>
+		</Fold>
 	);
 }

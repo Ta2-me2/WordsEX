@@ -172,6 +172,19 @@ describe("очередь отправки", () => {
 		]);
 	});
 
+	it("отмена отправленного слова гасит его в known из снимка Words, чужие не трогает", async () => {
+		await db.words.add(
+			word("a", { term: "ran", sentTerm: "run", sentDeck: "Канал › Видео" }),
+		);
+		await db.known.bulkPut([
+			{ lemma: "run", term: "run", source: "words", importedAt: 1 },
+			{ lemma: "ran", term: "Run", source: "words", importedAt: 1 },
+			{ lemma: "walk", term: "walk", source: "words", importedAt: 1 },
+		]);
+		await deleteWord(db, "a");
+		expect(await db.known.toCollection().primaryKeys()).toEqual(["walk"]);
+	});
+
 	it("слово без sent* и без очереди — отмена тихая", async () => {
 		await db.words.add(word("a"));
 		await deleteWord(db, "a");

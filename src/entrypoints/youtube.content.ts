@@ -1,5 +1,6 @@
 import { effect } from "@preact/signals";
 import { defineContentScript } from "#imports";
+import { attachAudioPrompt } from "../adapters/audio/audio-prompt-page";
 import { attachAudioCollect } from "../adapters/audio/collect-page";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
@@ -29,12 +30,20 @@ import {
 	loadHoverPause,
 } from "../core/display";
 import { missingText, watchEpisode } from "../core/episode-status";
+import {
+	loadMeanings,
+	loadUiLang,
+	MEANINGS_KEY,
+	meaningsLang,
+	UI_LANG_KEY,
+} from "../core/i18n";
 import { createKnown } from "../core/known";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { createScene } from "../core/scene";
 import { startSession } from "../core/session";
+import { loadSubtitleStyle, SUBTITLE_STYLE_KEY } from "../core/subtitle-style";
 import { createTranslation } from "../core/translate-runner";
 import { translateWord } from "../core/word-card";
 import { createDbClient } from "../db/messages";
@@ -82,6 +91,14 @@ export default defineContentScript({
 			retry: { online: () => navigator.onLine },
 			batchSize: batchSizeOverride(),
 		});
+		// Язык интерфейса (этап 27): панель поменяла — оверлей и кнопка перерисуются.
+		loadUiLang(extensionSettings(), (cb) =>
+			onSettingsChange([UI_LANG_KEY], cb),
+		);
+		// Язык значений (27h): попап, объяснения и чат; перевод реплик берёт его из настроек переводчика.
+		loadMeanings(extensionSettings(), (cb) =>
+			onSettingsChange([MEANINGS_KEY], cb),
+		);
 		const display = loadDisplay(extensionSettings(), (cb) =>
 			onSettingsChange([DISPLAY_KEY], cb),
 		);
@@ -90,45 +107,69 @@ export default defineContentScript({
 		);
 		// Сохранённые слова: подсветка и ✓. Фон сообщает об изменениях ключом в storage.
 		const collection = createCollection({ store: db, lookup: db });
-		onSettingsChange([WORDS_AT_KEY], () => void collection.refresh());
 		// Слова из Words (F10): только подсветка. Фон пишет KNOWN_KEY после импорта.
 		const known = createKnown({ store: db });
 		onSettingsChange([KNOWN_KEY], () => void known.refresh());
+		// Отмена ✓ гасит и слово из Words в `known`: перечитываем обе подсветки.
+		onSettingsChange([WORDS_AT_KEY], () => {
+			void collection.refresh();
+			void known.refresh();
+		});
 		// Мост к Words (М3): вернулся на вкладку — фон спросит Words, не изменились ли слова.
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "visible") void requestBridgeSync();
 		});
+		// Редактор субтитров (27f): место и вид плашки — общие для всех видео.
+		const look = loadSubtitleStyle(extensionSettings(), (cb) =>
+			onSettingsChange([SUBTITLE_STYLE_KEY], cb),
+		);
 		const overlay = mountOverlay(container, {
+			look,
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
 			words: {
 				lookup: db,
 				fallback: translateWord(pack),
-				scene: createScene({ translator: () => cloudOf(choice), store: db }),
+				scene: createScene({
+					translator: () => cloudOf(choice),
+					store: db,
+					lang: () => meaningsLang.peek(),
+				}),
 				collection,
 				known: known.words,
 			},
 		});
 		const chrome = createYoutubeChrome(container);
 		// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
-		const { button, notice } = mountPowerButton(
+		let release = () => {};
+		let context: () => { videoKey?: string; cues: readonly Cue[] } = () => ({
+			cues: [],
+		});
+		// Конец серии — предложить записать аудио (27j).
+		const audioPrompt = attachAudioPrompt({
+			player,
+			video: () => video,
+			enabled: () => tab.enabled.peek(),
+			context: () => context(),
+			store: db,
+		});
+		const { button, notice, setAskSpace } = mountPowerButton(
 			container,
 			tab,
 			translation,
 			"80px",
 			true,
+			audioPrompt,
 		);
 		chrome.placeButton(button);
 		chrome.onControls(overlay.setControls);
-		let release = () => {};
-		let context: () => { videoKey?: string; cues: readonly Cue[] } = () => ({
-			cues: [],
-		});
+		chrome.onAskSpace?.(setAskSpace);
 		attachAudioCollect({
 			player,
 			video: () => video,
 			release: () => release(),
 			context: () => context(),
+			onProgress: (p) => audioPrompt.progress(p),
 		});
 		const session = startSession({
 			player,

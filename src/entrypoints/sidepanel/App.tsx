@@ -1,31 +1,32 @@
 import { useState } from "preact/hooks";
+import { t } from "../../core/i18n";
 import { BridgeProbe } from "./BridgeProbe";
 import { Episode } from "./Episode";
 import { Settings } from "./Settings";
-import { WordsImport } from "./WordsImport";
+import { WordsStatus } from "./WordsStatus";
 
 type Tab = "episode" | "settings";
 
-const TABS: { id: Tab; label: string }[] = [
-	{ id: "episode", label: "Серия" },
-	{ id: "settings", label: "Настройки" },
+const TABS = (): { id: Tab; label: string }[] => [
+	{ id: "episode", label: t("Episode", "Серия") },
+	{ id: "settings", label: t("Settings", "Настройки") },
 ];
 
 export function App() {
 	const [tab, setTab] = useState<Tab>("episode");
 	return (
 		<main>
-			<h1>Words EX</h1>
+			{/* Имя и логотип рисует заголовок боковой панели Chrome: своего заголовка нет (27g). */}
 			<div class="tabs" role="tablist">
-				{TABS.map((t) => (
+				{TABS().map((item) => (
 					<button
-						key={t.id}
+						key={item.id}
 						type="button"
 						role="tab"
-						aria-selected={tab === t.id}
-						onClick={() => setTab(t.id)}
+						aria-selected={tab === item.id}
+						onClick={() => setTab(item.id)}
 					>
-						{t.label}
+						{item.label}
 					</button>
 				))}
 			</div>
@@ -33,7 +34,7 @@ export function App() {
 			{tab === "settings" && (
 				<>
 					<Settings />
-					<WordsImport />
+					<WordsStatus />
 					{(import.meta.env.DEV || import.meta.env.WXT_E2E) && <BridgeProbe />}
 				</>
 			)}

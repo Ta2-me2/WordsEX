@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, test } from "@playwright/test";
 import { EXTENSION_ID } from "../../tools/extension-id";
-import { chooseProvider, readDb, withExtension } from "./helpers";
+import { chooseProvider, readDb, waitStored, withExtension } from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
 const DICT_META = JSON.parse(
@@ -27,7 +27,8 @@ test("боковая панель открывается без ошибок", a
 		});
 
 		await page.goto(`chrome-extension://${id}/sidepanel.html`);
-		await expect(page.getByRole("heading", { name: "Words EX" })).toBeVisible();
+		// Своего заголовка нет: имя и логотип — в заголовке боковой панели Chrome (27g).
+		await expect(page.getByRole("tab", { name: "Episode" })).toBeVisible();
 		expect(errors).toEqual([]);
 	});
 });
@@ -65,16 +66,18 @@ test("Настройки: провайдер и ключ сохраняются;
 
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("provider-anthropic")).toBeChecked();
 		const key = panel.getByTestId("anthropic-key");
 		await expect(key).toHaveValue("");
-		await expect(key).toHaveAttribute("placeholder", "сохранён …1234");
+		// Ключ на экран не возвращается: только ✓ — «есть».
+		await expect(panel.getByTestId("anthropic-key-state")).toHaveText("✓");
 
-		// Пустое поле при сохранении не стирает ключ.
+		// Пустое поле не стирает ключ; провайдер меняется сразу.
+		await key.focus();
+		await key.blur();
 		await panel.getByTestId("provider-chrome").check();
-		await panel.getByTestId("save").click();
-		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await waitStored(panel, { "words-ex:provider": "chrome" });
 		expect(
 			await worker?.evaluate(
 				(keys) =>
@@ -96,7 +99,7 @@ test("Настройки: рекомендуемый Gemini — первый о�
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("provider-chrome")).toBeChecked();
 		const radios = panel.locator("input[name=provider]");
 		await expect(radios).toHaveCount(3);
@@ -106,14 +109,13 @@ test("Настройки: рекомендуемый Gemini — первый о�
 		await expect(panel.getByTestId("recommended")).toHaveCount(1);
 		await expect(
 			panel.locator("label", { has: panel.getByTestId("provider-gemini") }),
-		).toContainText("рекомендуем");
+		).toContainText("recommended");
 
 		await panel.getByTestId("provider-gemini").check();
 		await expect(panel.getByTestId("gemini-free")).toBeChecked();
 		await expect(panel.getByTestId("gemini-warning")).toBeVisible();
 		await panel.getByTestId("gemini-key").fill("AIza-e2e-1234");
-		await panel.getByTestId("save").click();
-		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await waitStored(panel, { "words-ex:provider": "gemini" });
 		const stored = await panel.evaluate(
 			(keys) =>
 				(
@@ -123,10 +125,8 @@ test("Настройки: рекомендуемый Gemini — первый о�
 				).chrome.storage.local.get(keys),
 			["words-ex:provider", "words-ex:gemini-free"],
 		);
-		expect(stored).toEqual({
-			"words-ex:provider": "gemini",
-			"words-ex:gemini-free": true,
-		});
+		// Тариф не трогали — в настройках пусто, а пустое и есть «бесплатный» (`isGeminiFree`).
+		expect(stored).toEqual({ "words-ex:provider": "gemini" });
 	});
 });
 
@@ -134,7 +134,7 @@ test("Настройки: Gemini — модель, ключ и тариф сох
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await panel.getByTestId("provider-gemini").check();
 		await expect(panel.getByTestId("gemini-model")).toHaveValue(
 			"gemini-3.5-flash-lite",
@@ -145,16 +145,23 @@ test("Настройки: Gemini — модель, ключ и тариф сох
 		await panel
 			.getByTestId("gemini-model")
 			.selectOption("gemini-2.5-flash-lite");
+		await expect(panel.getByTestId("gemini-key-state")).toHaveText("✕");
 		await panel.getByTestId("gemini-key").fill("AIza-e2e-5678");
+		// Ключ уходит при уходе из поля: клик по тумблеру — уже не в поле.
 		await panel.getByTestId("gemini-free").check();
+		await expect(panel.getByTestId("gemini-key-state")).toHaveText("✓");
 		await expect(panel.getByTestId("gemini-warning")).toContainText(
-			"Google использует отправленные тексты субтитров",
+			"Google uses the subtitle text you send",
 		);
-		await panel.getByTestId("save").click();
-		await expect(panel.getByTestId("settings-note")).toContainText("Сохранено");
+		await waitStored(panel, {
+			"words-ex:provider": "gemini",
+			"words-ex:gemini-model": "gemini-2.5-flash-lite",
+			"words-ex:gemini-key": "AIza-e2e-5678",
+			"words-ex:gemini-free": true,
+		});
 
 		await panel.reload();
-		await panel.getByRole("tab", { name: "Настройки" }).click();
+		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("provider-gemini")).toBeChecked();
 		await expect(panel.getByTestId("gemini-model")).toHaveValue(
 			"gemini-2.5-flash-lite",
@@ -163,14 +170,11 @@ test("Настройки: Gemini — модель, ключ и тариф сох
 		await expect(panel.getByTestId("gemini-warning")).toBeVisible();
 		const key = panel.getByTestId("gemini-key");
 		await expect(key).toHaveValue("");
-		await expect(key).toHaveAttribute("placeholder", "сохранён …5678");
+		await expect(panel.getByTestId("gemini-key-state")).toHaveText("✓");
 
-		// Без ключа — предупреждение, что переводить не будет.
+		// У Claude ключа нет — ✕ рядом с полем.
 		await panel.getByTestId("provider-anthropic").check();
-		await panel.getByTestId("save").click();
-		await expect(panel.getByTestId("settings-note")).toHaveText(
-			"Сохранено, но без ключа Anthropic переводить не будет.",
-		);
+		await expect(panel.getByTestId("anthropic-key-state")).toHaveText("✕");
 	});
 });
 

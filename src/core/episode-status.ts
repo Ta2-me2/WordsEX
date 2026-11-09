@@ -1,4 +1,5 @@
 import { effect, type ReadonlySignal } from "@preact/signals";
+import { plural, t, uiLang } from "./i18n";
 import type { PackState, TranslationControl } from "./translate-runner";
 import { costText } from "./translation";
 import type { UsageTotal } from "./usage";
@@ -51,16 +52,24 @@ export function watchEpisode(
 
 /** Почему субтитров нет (F1): текст для панели и плеера; есть дорожка или ещё ищем — `null`. */
 export function missingText(subtitles: Subtitles): string | null {
-	if (subtitles.kind === "none") return "субтитров нет";
+	if (subtitles.kind === "none") return t("no subtitles", "субтитров нет");
 	if (subtitles.kind === "broken")
-		return "субтитры недоступны, обновите расширение";
+		return t(
+			"subtitles unavailable, update the extension",
+			"субтитры недоступны, обновите расширение",
+		);
 	return null;
 }
 
 export function subtitlesText(status: EpisodeStatus): string {
-	if (!status.enabled) return "Words EX выключен на этой вкладке";
+	if (!status.enabled)
+		return t(
+			"Words EX is off in this tab",
+			"Words EX выключен на этой вкладке",
+		);
 	const { subtitles } = status;
-	if (subtitles.kind === "waiting") return "ищем субтитры…";
+	if (subtitles.kind === "waiting")
+		return t("looking for subtitles…", "ищем субтитры…");
 	if (subtitles.kind !== "track") return missingText(subtitles) ?? "";
 	const [, track = ""] = /:([^:]+)$/.exec(subtitles.trackKey) ?? [];
 	return `${subtitles.cues} ${phrases(subtitles.cues)}, ${track}`;
@@ -72,46 +81,72 @@ export function translationText(status: EpisodeStatus): string | null {
 	if (!status.enabled || subtitles.kind !== "track") return null;
 	switch (state.kind) {
 		case "ready": {
-			const done = translated >= subtitles.cues ? " — готово" : "";
-			const spare = fallback ? `, из них запасной Chrome: ${fallback}` : "";
-			return `${state.by ?? "Chrome"}: ${translated} из ${subtitles.cues}${done}${spare}`;
+			const done =
+				translated >= subtitles.cues ? t(" — done", " — готово") : "";
+			const spare = fallback
+				? t(
+						`, of them by fallback Chrome: ${fallback}`,
+						`, из них запасной Chrome: ${fallback}`,
+					)
+				: "";
+			const of = t("of", "из");
+			return `${state.by ?? "Chrome"}: ${translated} ${of} ${subtitles.cues}${done}${spare}`;
 		}
 		case "confirm":
-			return `ждёт ответа: ${state.by}, ${costText(state.cost)}`;
+			return t(
+				`awaiting your answer: ${state.by}, ${costText(state.cost)}`,
+				`ждёт ответа: ${state.by}, ${costText(state.cost)}`,
+			);
 		case "checking":
-			return "проверяем…";
+			return t("checking…", "проверяем…");
 		case "downloading":
-			return `качается языковой пакет, ${Math.round(state.progress * 100)} %`;
+			return t(
+				`downloading the language pack, ${Math.round(state.progress * 100)}%`,
+				`качается языковой пакет, ${Math.round(state.progress * 100)} %`,
+			);
 		case "needs-download":
-			return "нужен языковой пакет — нажмите кнопку Words EX в плеере";
+			return t(
+				"language pack needed — press the Words EX button in the player",
+				"нужен языковой пакет — нажмите кнопку Words EX в плеере",
+			);
 		case "unavailable":
-			return "недоступен в этом браузере";
+			return t("unavailable in this browser", "недоступен в этом браузере");
 		case "needs-key":
-			return `нужен ключ ${state.vendor ?? "провайдера"} во вкладке «Настройки»`;
+			return t(
+				`${state.vendor ?? "provider"} key needed in the Settings tab`,
+				`нужен ключ ${state.vendor ?? "провайдера"} во вкладке «Настройки»`,
+			);
 		case "bad-key":
-			return `ключ ${state.vendor ?? "провайдера"} не подошёл`;
+			return t(
+				`the ${state.vendor ?? "provider"} key didn’t work`,
+				`ключ ${state.vendor ?? "провайдера"} не подошёл`,
+			);
 	}
 }
 
 /** Токены и цена серии по таблице `usage` (F4). */
 export function costLine(total: UsageTotal): string {
-	if (!total.requests) return "запросов к платному переводчику не было";
-	const usd = total.costUsd.toFixed(4).replace(".", ",");
-	return `${total.requests} ${requests(total.requests)}: вход ${thousands(total.tokensIn)}, выход ${thousands(total.tokensOut)} токенов, ≈ $${usd}`;
+	if (!total.requests)
+		return t(
+			"no requests to the paid translator",
+			"запросов к платному переводчику не было",
+		);
+	const cost = total.costUsd.toFixed(4);
+	const usd = uiLang.value === "ru" ? cost.replace(".", ",") : cost;
+	const n = total.requests;
+	return t(
+		`${n} ${requests(n)}: in ${thousands(total.tokensIn)}, out ${thousands(total.tokensOut)} tokens, ≈ $${usd}`,
+		`${n} ${requests(n)}: вход ${thousands(total.tokensIn)}, выход ${thousands(total.tokensOut)} токенов, ≈ $${usd}`,
+	);
 }
 
-const thousands = (n: number) => n.toLocaleString("ru-RU");
+const thousands = (n: number) =>
+	n.toLocaleString(uiLang.value === "ru" ? "ru-RU" : "en-US");
 
-// Русские окончания: 1 фраза, 2 фразы, 5 фраз.
-const plural = (n: number, one: string, few: string, many: string) => {
-	const d = n % 10;
-	const dd = n % 100;
-	if (d === 1 && dd !== 11) return one;
-	if (d >= 2 && d <= 4 && (dd < 12 || dd > 14)) return few;
-	return many;
-};
-const phrases = (n: number) => plural(n, "фраза", "фразы", "фраз");
-const requests = (n: number) => plural(n, "запрос", "запроса", "запросов");
+const phrases = (n: number) =>
+	plural(n, ["line", "lines"], ["фраза", "фразы", "фраз"]);
+const requests = (n: number) =>
+	plural(n, ["request", "requests"], ["запрос", "запроса", "запросов"]);
 
 /** Заголовок серии: «Сериал · S01E02 · Название», YouTube — «Канал › Название». */
 export function videoTitle(video: VideoMeta): string {

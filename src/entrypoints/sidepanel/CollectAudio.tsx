@@ -16,11 +16,16 @@ import {
 	WORDS_AT_KEY,
 } from "../../adapters/settings";
 import { audioPlan } from "../../core/audio-plan";
+import { leftText } from "../../core/audio-prompt";
 import type { WordRow } from "../../core/collection";
 import type { PeekRow } from "../../core/diary";
+import { plural, t } from "../../core/i18n";
 import { createDbClient } from "../../db/messages";
 
 const db = createDbClient();
+
+const runPct = (s: { done: number; failed: number; total: number }) =>
+	s.total ? Math.round(((s.done + s.failed) / s.total) * 100) : 0;
 
 const send = (req: CollectRequest) =>
 	browser.runtime.sendMessage(req) as Promise<
@@ -29,11 +34,18 @@ const send = (req: CollectRequest) =>
 
 /** Текст про право на запись: без вызова расширения на странице `tabCapture` отказывает. */
 const rightHint = (shortcut: string) =>
-	`Нет права на запись звука. ${
-		shortcut
-			? `Нажмите ${shortcut} на странице с видео`
-			: "Назначьте клавишу «Собрать аудио фраз для Words» в chrome://extensions/shortcuts и нажмите её на странице с видео"
-	} — сбор начнётся сам. После перезагрузки страницы — снова.`;
+	t(
+		`No permission to record audio. ${
+			shortcut
+				? `Press ${shortcut} on the video page`
+				: "Assign a key to “Collect phrase audio for Words” in chrome://extensions/shortcuts and press it on the video page"
+		} — collecting starts on its own. After a page reload — again.`,
+		`Нет права на запись звука. ${
+			shortcut
+				? `Нажмите ${shortcut} на странице с видео`
+				: "Назначьте клавишу «Collect phrase audio for Words» в chrome://extensions/shortcuts и нажмите её на странице с видео"
+		} — сбор начнётся сам. После перезагрузки страницы — снова.`,
+	);
 
 /**
  * «Собрать аудио» (F8, F12): видео само прыгает по фразам серии, пока звук пишется. `tabId` —
@@ -105,34 +117,70 @@ export function CollectAudio({
 				tabId,
 				...(streamId && { streamId }),
 			});
-			if (!answer?.ok) setError(answer?.error ?? "фон не ответил");
+			if (!answer?.ok)
+				setError(
+					answer?.error ?? t("the background didn’t answer", "фон не ответил"),
+				);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
 		}
 	};
 
 	return (
-		<div class="export" data-testid="collect">
+		<div class="collect" data-testid="collect">
 			<button
 				type="button"
 				data-testid="collect-button"
 				disabled={tabId === null || !missing || running}
-				title={tabId === null ? "Откройте эту серию на вкладке" : undefined}
+				title={
+					tabId === null
+						? t("Open this episode in a tab", "Откройте эту серию на вкладке")
+						: undefined
+				}
 				onClick={() => void run()}
 			>
-				Собрать аудио
+				{t("Collect audio", "Собрать аудио")}
 			</button>
 			<small data-testid="collect-missing">
-				{missing ? `Без звука: ${missing}` : "У всех фраз есть звук"}
+				{missing
+					? t(`No audio: ${missing}`, `Без звука: ${missing}`)
+					: t("Every phrase has audio", "У всех фраз есть звук")}
 			</small>
 			<small data-testid="collect-hint">
-				Видео будет само прыгать по фразам, звук вкладки на это время выключен.
+				{t(
+					"Plays each phrase with the tab muted, then sends the audio to Words.",
+					"Проиграет фразы без звука вкладки и отправит аудио в Words.",
+				)}
 			</small>
+			{mine && mine.finishedAt === undefined && (
+				// Ход записи (27j) — как в плашке на странице: доля фраз и сколько примерно осталось.
+				<div class="collect-run" data-testid="collect-run">
+					<div
+						class="bar"
+						role="progressbar"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={runPct(mine)}
+					>
+						<div class="fill" style={{ width: `${runPct(mine)}%` }} />
+					</div>
+					<small data-testid="collect-left">
+						{`${mine.done + mine.failed} ${t("of", "из")} ${mine.total} ${plural(mine.total, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])}`}
+						{mine.leftMs !== undefined && ` · ${leftText(mine.leftMs)}`}
+					</small>
+				</div>
+			)}
 			{mine && (
 				<p role="status" data-testid="collect-progress">
-					Собрано {mine.done} из {mine.total}, сбоев {mine.failed}
+					{t(
+						`Collected ${mine.done} of ${mine.total}, failed ${mine.failed}`,
+						`Собрано ${mine.done} из ${mine.total}, сбоев ${mine.failed}`,
+					)}
 					{mine.finishedAt !== undefined &&
-						`, за ${Math.round((mine.finishedAt - mine.startedAt) / 1000)} с`}
+						t(
+							`, in ${Math.round((mine.finishedAt - mine.startedAt) / 1000)} s`,
+							`, за ${Math.round((mine.finishedAt - mine.startedAt) / 1000)} с`,
+						)}
 				</p>
 			)}
 			{running && state?.videoKey === videoKey && (
@@ -143,7 +191,7 @@ export function CollectAudio({
 						void send({ channel: AUDIO_CHANNEL, op: "collect-stop" })
 					}
 				>
-					Остановить
+					{t("Stop", "Остановить")}
 				</button>
 			)}
 			{shownError && (

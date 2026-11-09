@@ -2,6 +2,7 @@ import { type ReadonlySignal, signal } from "@preact/signals";
 import { type SavedWord, termLemmas } from "./collection";
 import { contraction, type DictEntry, dictKey } from "./dictionary";
 import { functionWord } from "./function-words";
+import { t } from "./i18n";
 import { HEAR_SUFFIX } from "./video";
 
 // Импорт из Words (F10): слова, которые уже учатся в Words, подсвечиваются в субтитрах.
@@ -29,6 +30,8 @@ export interface KnownSummary {
 	changedAt?: string;
 	/** Версия сверки коллекции с Words (`SYNC_VERSION`): другая — снимок берём заново. */
 	syncVersion?: number;
+	/** Язык значений профиля (27h): сменился — снимок берём заново. Нет — русский. */
+	native?: "en";
 }
 
 /**
@@ -80,15 +83,26 @@ export function knownTerm(term: string): string {
 /** Слова и выражения профиля en→ru, как их подсвечивать. */
 export function knownTerms(
 	pack: KnownPack,
-	options: { allowEmpty?: boolean } = {},
+	options: { allowEmpty?: boolean; native?: "ru" | "en" } = {},
 ): KnownTerms {
+	const native = options.native ?? "ru";
 	const profiles = new Set(
 		pack.profiles
-			.filter((p) => p.learningCode === "en" && p.nativeCode === "ru")
+			.filter((p) => p.learningCode === "en" && p.nativeCode === native)
 			.map((p) => p.id),
 	);
 	if (!profiles.size)
-		throw new Error("В пакете нет профиля английский → русский");
+		throw new Error(
+			native === "ru"
+				? t(
+						"The pack has no English → Russian profile",
+						"В пакете нет профиля английский → русский",
+					)
+				: t(
+						"Words has no English → English profile",
+						"В Words нет профиля английский → английский",
+					),
+		);
 	const hear = new Set(
 		pack.decks.filter((d) => d.name.endsWith(HEAR_SUFFIX)).map((d) => d.id),
 	);
@@ -109,7 +123,12 @@ export function knownTerms(
 		(count === 1 ? out.words : out.expressions).push(term);
 	}
 	if (!options.allowEmpty && !out.words.length && !out.expressions.length)
-		throw new Error("В пакете нет слов для подсветки");
+		throw new Error(
+			t(
+				"The pack has no words to highlight",
+				"В пакете нет слов для подсветки",
+			),
+		);
 	return out;
 }
 

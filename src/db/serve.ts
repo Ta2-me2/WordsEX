@@ -1,5 +1,6 @@
 import { browser } from "#imports";
 import { KNOWN_KEY, PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
+import { meaningsLang } from "../core/i18n";
 import {
 	type KnownSummary,
 	type KnownTerms,
@@ -130,7 +131,7 @@ async function handle(
 	// Зелёные слова ищутся по словарю: ждём его, как и `lookupWords`.
 	if (req.op === "subtitlesDraft") {
 		await dictionary;
-		return collectSubtitles(db, req.videoKey);
+		return collectSubtitles(db, req.videoKey, meaningsLang.peek());
 	}
 	if (req.op === "exportDraft") {
 		const draft = await collectExport(db, req.videoKey, req.all);
@@ -161,6 +162,7 @@ export async function saveKnown(
 	terms: KnownTerms,
 	file: string,
 	changedAt?: string,
+	native: "ru" | "en" = "ru",
 ): Promise<KnownSummary> {
 	await dictionary;
 	await importKnown(db, terms);
@@ -170,6 +172,7 @@ export async function saveKnown(
 		file,
 		at: Date.now(),
 		...(changedAt && { changedAt, syncVersion: SYNC_VERSION }),
+		...(native === "en" && { native: "en" as const }),
 	};
 	await browser.storage.local.set({ [KNOWN_KEY]: summary });
 	return summary;

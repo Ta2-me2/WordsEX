@@ -18,11 +18,13 @@ import {
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
 import { spokenCount } from "../highlight";
+import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import type { Mode } from "../navigation";
 import type { WordLookup } from "../ports";
 import type { Scene } from "../scene";
 import type { SceneContext } from "../session";
+import type { SubtitleStyleControl } from "../subtitle-style";
 import type { TranslationControl } from "../translate-runner";
 import {
 	type ChatRequest,
@@ -35,27 +37,65 @@ import {
 	translationView,
 } from "../translation";
 import { wordCard } from "../word-card";
+import { aimsAt, type Point } from "./aim";
 import { COMPANION_STYLE } from "./Companion";
 import { followFullscreen } from "./fullscreen";
 import { Overlay } from "./Overlay";
+import { type MenuAt, STYLE_MENU_CSS } from "./StyleMenu";
 import type { ChatLine, ChatView, ExplainView, PopupView } from "./WordPopup";
 
 const STYLE = `
 :host { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
 /* Плашка ловит мышь целиком (С2 п. 2): иначе в щелях между словами наведение мигает.
    Видна панель плеера — плашка над ней (--controls — высота панели от адаптера сайта), иначе
-   на своём месте: ползунок и кнопки остаются под мышью. */
+   на своём месте: ползунок и кнопки остаются под мышью.
+   Ширина — по тексту, не больше половины плеера; у края видео плашка сжимается симметрично
+   (27j): центр в --x, ширина не больше удвоенного расстояния до ближнего края. Иначе ширину
+   резал бы сам left (место справа от него), и справа плашка сжималась бы раньше края. */
 .cue {
-	position: absolute; left: 50%; bottom: max(8%, calc(var(--controls, 0px) + 12px));
-	transform: translateX(-50%); pointer-events: auto; transition: bottom 0.2s ease;
-	max-width: 80%; padding: 0.2em 0.6em; border-radius: 4px;
-	background: rgba(8, 8, 8, 0.75); color: #fff; text-align: center;
-	font: 500 28px/1.3 system-ui, sans-serif; white-space: pre-wrap;
+	--x: 50%;
+	position: absolute; left: var(--x); bottom: max(8%, calc(var(--controls, 0px) + 12px));
+	transform: translateX(-50%); pointer-events: auto;
+	transition: bottom 0.35s ease, left 0.35s ease;
+	width: max-content; box-sizing: border-box;
+	max-width: min(50%, calc(2 * min(var(--x), 100% - var(--x))));
+	padding: 0.2em 0.6em; border-radius: 4px;
+	background: rgba(8, 8, 8, 0.75); color: var(--cue-color, #fff); text-align: center;
+	font: 500 var(--cue-size, 28px) / 1.3 var(--cue-font, system-ui, sans-serif);
+	white-space: pre-wrap;
 }
+/* Фон плашки (27f): без фона, обводка букв, полупрозрачный (по умолчанию), чёрный. */
+.cue[data-plate="none"], .cue[data-plate="outline"] { background: transparent; }
+.cue[data-plate="outline"] .lines, .cue[data-plate="outline"] .ru {
+	text-shadow: 0 0 3px #000, 0 0 2px #000, 0 1px 3px #000, 0 0 1px #000;
+}
+.cue[data-plate="outline"] .busy { text-shadow: none; }
+.cue[data-plate="black"] { background: #000; }
+/* Размер плашки (27j): ширина — шире строки, буквы те же; высота — вверх, текст у низа. */
+.cue[data-wide] { width: var(--cue-w); max-width: calc(2 * min(var(--x), 100% - var(--x))); }
+.cue[data-tall] {
+	min-height: var(--cue-h); box-sizing: border-box;
+	display: flex; flex-direction: column; justify-content: flex-end;
+}
+/* Края плашки: потянуть — ширина (слева и справа, симметрично) или высота (сверху, снизу).
+   Невидимы, как края окна macOS (27j): курсор меняется, а рамка плашки проступает, только когда
+   мышь на краю и пока тянут — без фона видно, что тянется. */
+.edge { position: absolute; z-index: 1; }
+.edge.l, .edge.r { top: 0; bottom: 0; width: 10px; cursor: ew-resize; }
+.edge.l { left: -5px; }
+.edge.r { right: -5px; }
+.edge.t, .edge.b { left: 0; right: 0; height: 10px; cursor: ns-resize; }
+.edge.t { top: -5px; }
+.edge.b { bottom: -5px; }
+.cue { outline: 1px solid transparent; outline-offset: 0; transition-property: bottom, left, outline-color; }
+.cue:has(> .edge:hover) { outline-color: rgba(255, 255, 255, 0.35); }
+/* Плашку тащат (27f): за мышью без задержки. */
+.cue[data-dragging] { transition: none; cursor: grabbing; outline: 1px dashed rgba(255, 255, 255, 0.5); }
+.cue[data-dragging] .w:hover { background: none; }
 /* Перевод под репликой (F2): размытый раскрывается наведением — ему нужны события мыши. */
 .ru {
-	margin-top: 0.2em; font-size: 0.8em; color: #ffe9a8; pointer-events: auto;
-	transition: filter 0.15s;
+	margin-top: 0.2em; font-size: var(--ru-size, 0.8em); font-family: var(--ru-font, inherit);
+	color: var(--ru-color, #ffe9a8); pointer-events: auto; transition: filter 0.15s;
 }
 .ru[data-look="blur"] { filter: blur(6px); }
 .ru[data-look="blur"]:hover { filter: none; }
@@ -101,22 +141,23 @@ const STYLE = `
 .w { pointer-events: auto; border-radius: 3px; }
 .w:hover { background: rgba(37, 99, 235, 0.45); }
 /* Автосубтитры (этап 11c): ещё не сказанное слово приглушено, его знаки препинания — вместе с ним. */
-.w[data-ahead], .mark[data-ahead] { color: rgba(255, 255, 255, 0.45); }
+.w[data-ahead], .mark[data-ahead] { opacity: 0.45; }
 /* Идиомы от LLM (F2): тёплая подложка цвета перевода под всем отрезком, как подсветка под мышью. */
 .idiom { background: rgba(255, 233, 168, 0.42); border-radius: 4px; }
 /* Слова выражения под мышью (F5): подсвечены вместе, как слово под мышью. */
 .w[data-lit] { background: rgba(37, 99, 235, 0.45); }
 /* Сохранённые слова (F2, этап 17): зелёный текст, по всем сериям. */
 .w[data-saved] { color: #39ff8a; }
-.w[data-saved][data-ahead] { color: rgba(57, 255, 138, 0.45); }
 /* Только что сохранили: слово загорается той же вспышкой, что и ✓. */
 .w[data-saved][data-fresh] { animation: word-saved 0.9s ease-out; }
 @keyframes word-saved {
 	from { color: #fff; text-shadow: 0 0 16px rgba(57, 255, 138, 0.95); }
 	to { color: #39ff8a; text-shadow: 0 0 0 rgba(57, 255, 138, 0); }
 }
+/* Попап — над словами (z-index): приглушённые слова (opacity) рисуются слоем поверх
+   непозиционированного соседа и перехватывали мышь на пути к попапу. */
 .pop {
-	position: absolute; transform: translate(-50%, calc(-100% - 10px));
+	position: absolute; z-index: 3; transform: translate(-50%, calc(-100% - 10px));
 	width: max-content; max-width: 16em; padding: 0.35em 0.8em; border-radius: 8px;
 	background: #2563eb; color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 	pointer-events: auto; text-align: center; white-space: normal;
@@ -200,6 +241,10 @@ const STYLE = `
 }
 /* Мостик до слова: мышь проходит щель между словом и попапом, не уходя с него. */
 .pop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; }
+/* Плашку подняли в верх плеера (27f): попап — под словом, иначе уйдёт за край. */
+.cue[data-high] .pop { transform: translate(-50%, calc(var(--cue-size, 28px) * 1.3 + 10px)); }
+.cue[data-high] .pop::after { top: auto; bottom: 100%; }
+${STYLE_MENU_CSS}
 ${COMPANION_STYLE}`;
 
 export interface OverlayOptions {
@@ -226,10 +271,18 @@ export interface OverlayOptions {
 		/** Слова из импорта Words (F10): только подсветка. */
 		known?: ReadonlySignal<readonly Pick<SavedWord, "lemmas">[]>;
 	};
+	/** Редактор субтитров (27f): место, размер, шрифт и цвет; нет — как раньше. */
+	look?: SubtitleStyleControl;
 }
 
 // Попап закрывается не сразу: мышь успевает дойти со слова до попапа.
 const CLOSE_MS = 150;
+/**
+ * Попап открыт, мышь целится в него (`aimsAt`), а по пути задела другое слово (на второй строке —
+ * слова первой): переключаемся не сразу. Дошла до попапа — переключение отменяется; осталась на
+ * слове — попап переезжает к нему. Ведут по словам не к попапу — переезжает сразу.
+ */
+const SWITCH_MS = 250;
 
 export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	let container = initial;
@@ -287,16 +340,28 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			idioms,
 			(id) => t?.control.translations.peek().get(id)?.ru,
 		);
-	// Открыт мини-чат (27d): попап закреплён — уход мыши с плашки не считается.
-	const hover = createZone(() => popup?.holding.peek() ?? false);
-	// Чат закрыли, а мыши над плашкой уже нет — снимаем наведение (видео пойдёт дальше).
-	if (popup)
-		effect(() => {
-			if (!popup.holding.value && !root.querySelector(".cue:hover"))
-				hover.zone.leave();
-		});
+	// Меню оформления по ПКМ (27f): пока открыто, видео стоит, как при чате.
+	const menu = signal<MenuAt | null>(null);
+	// Открыт мини-чат (27d) или меню: попап закреплён — уход мыши с плашки не считается.
+	const held = computed(
+		() => (popup?.holding.value ?? false) || menu.value !== null,
+	);
+	const hover = createZone(() => held.peek());
+	// Чат или меню закрыли, а мыши над плашкой уже нет — снимаем наведение (видео пойдёт дальше).
+	effect(() => {
+		if (!held.value && !root.querySelector(".cue:hover")) hover.zone.leave();
+	});
 	render(
-		h(Overlay, { shown, spoken, translation, idioms, popup, zone: hover.zone }),
+		h(Overlay, {
+			shown,
+			spoken,
+			translation,
+			idioms,
+			popup,
+			zone: hover.zone,
+			look: options.look,
+			menu,
+		}),
 		mountPoint,
 	);
 
@@ -340,7 +405,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 		onHover: hover.onHover,
 		/** Мини-чат открыт или закрыт (27d): пока открыт, видео стоит. */
 		onHold(cb: (holding: boolean) => void) {
-			if (popup) effect(() => cb(popup.holding.value));
+			effect(() => cb(held.value));
 		},
 		toggleReveal() {
 			if (shown.peek()) reveal.value = !reveal.peek();
@@ -422,11 +487,23 @@ function createPopup(
 	const phrases = signal(new Map<string, DictEntry[] | null>());
 	let cueId: string | null = null;
 	let closing: ReturnType<typeof setTimeout> | undefined;
+	let switching: ReturnType<typeof setTimeout> | undefined;
+	// Прежняя точка мыши: откуда она пришла на слово. Граничные события (`pointerenter`) идут
+	// раньше `pointermove` того же сдвига, поэтому здесь — точка до него.
+	let lastPoint: Point | null = null;
+	window.addEventListener(
+		"pointermove",
+		(e) => {
+			lastPoint = { x: e.clientX, y: e.clientY };
+		},
+		{ capture: true, passive: true },
+	);
 
 	effect(() => {
 		const cue = shown.value;
 		if (cue?.id === cueId) return;
 		cueId = cue?.id ?? null;
+		clearTimeout(switching);
 		hovered.value = null;
 		dragging.value = null;
 		selected.value = null;
@@ -484,13 +561,17 @@ function createPopup(
 					card: { kind: "loading", word: phrase },
 					...explain,
 				};
-			const card = wordCard(phrase, found);
+			const card = wordCard(phrase, found, meaningsLang.value);
 			const save = saveOf(termLemmas(phrase, found));
 			return {
 				...at,
 				card,
 				...(card.kind === "unknown" && {
-					fallback: fallbacks.value.get(dictKey(phrase)),
+					// Без статьи по-английски спросить некого (27h): сразу «нет в словаре».
+					fallback:
+						meaningsLang.value === "en"
+							? null
+							: fallbacks.value.get(dictKey(phrase)),
 				}),
 				...explain,
 				...(save && { save }),
@@ -514,7 +595,11 @@ function createPopup(
 				...(idiom && { idiom }),
 				...explain,
 			};
-		const card = wordCard(token.text, found[token.text] ?? []);
+		const card = wordCard(
+			token.text,
+			found[token.text] ?? [],
+			meaningsLang.value,
+		);
 		// Артикль (`note`) в слова не берём; выражение — по статье всего выражения.
 		const save =
 			card.kind === "note"
@@ -532,7 +617,11 @@ function createPopup(
 			top: hover.top,
 			card,
 			...(card.kind === "unknown" && {
-				fallback: fallbacks.value.get(dictKey(token.text)),
+				// Без статьи по-английски спросить некого (27h): сразу «нет в словаре».
+				fallback:
+					meaningsLang.value === "en"
+						? null
+						: fallbacks.value.get(dictKey(token.text)),
 			}),
 			...(idiom && { idiom }),
 			...explain,
@@ -566,7 +655,13 @@ function createPopup(
 	const asked = new Set<string>();
 	effect(() => {
 		const card = view.value?.card;
-		if (card?.kind !== "unknown" || !words.fallback) return;
+		// Запасной перевод слова — Chrome, он знает только en→ru (27h).
+		if (
+			card?.kind !== "unknown" ||
+			!words.fallback ||
+			meaningsLang.peek() === "en"
+		)
+			return;
 		const key = dictKey(card.word);
 		if (asked.has(key)) return;
 		asked.add(key);
@@ -717,18 +812,23 @@ function createPopup(
 			);
 	};
 
-	const keep = () => clearTimeout(closing);
+	const keep = () => {
+		clearTimeout(closing);
+		clearTimeout(switching);
+	};
 	const leave = () => {
 		// Открыт чат — попап закреплён: мышь могла уйти, пока человек печатает.
 		if (chatting.peek()) return;
 		clearTimeout(closing);
+		clearTimeout(switching);
 		closing = setTimeout(() => {
 			hovered.value = null;
 			selected.value = null;
 			expanded.value = false;
 		}, CLOSE_MS);
 	};
-	const enter = (i: number, el: HTMLElement, pressed = false) => {
+	/** `at` — где мышь: целится в открытый попап — переключение с задержкой. Клик — без неё. */
+	const enter = (i: number, el: HTMLElement, pressed = false, at?: Point) => {
 		keep();
 		const drag = dragging.peek();
 		if (drag && pressed) {
@@ -748,6 +848,23 @@ function createPopup(
 			expanded.value = false;
 		}
 		if (hovered.peek()?.i === i) return;
+		const cueEl = el.closest(".cue");
+		const pop = cueEl?.querySelector(".pop")?.getBoundingClientRect();
+		if (
+			hovered.peek() &&
+			at &&
+			lastPoint &&
+			pop &&
+			aimsAt(lastPoint, at, pop, cueEl?.hasAttribute("data-high"))
+		) {
+			switching = setTimeout(() => {
+				if (el.isConnected) show(i, el);
+			}, SWITCH_MS);
+			return;
+		}
+		show(i, el);
+	};
+	const show = (i: number, el: HTMLElement) => {
 		expanded.value = false;
 		since = performance.now();
 		// Координаты — от плашки (`.cue`): попап лежит в ней. Рамки, а не `offsetTop`: у строчного
@@ -930,6 +1047,14 @@ function createPopup(
 				selected.value = null;
 				enter(i, el);
 				explain(i);
+			},
+			cancel() {
+				batch(() => {
+					dragging.value = null;
+					hovered.value = null;
+					selected.value = null;
+					expanded.value = false;
+				});
 			},
 			up(cueEl: HTMLElement) {
 				const drag = dragging.peek();
