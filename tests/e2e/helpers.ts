@@ -995,3 +995,43 @@ export async function withBridge(
 		rmSync(dataDir, { recursive: true, force: true });
 	}
 }
+
+/** id вкладки по шаблону адреса: читаем в service worker, где есть `chrome.tabs` (этап Л1). */
+export async function tabIdByUrl(
+	context: BrowserContext,
+	pattern: string,
+): Promise<number> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	const id = await worker.evaluate(async (url) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				tabs: { query(q: object): Promise<{ id?: number }[]> };
+			};
+		};
+		return (await chrome.tabs.query({ url }))[0]?.id ?? -1;
+	}, pattern);
+	if (id < 0) throw new Error(`нет вкладки ${pattern}`);
+	return id;
+}
+
+/** Значение из `chrome.storage.session` (этап Л1: состояние пробы). */
+export async function readSession<T>(
+	context: BrowserContext,
+	key: string,
+): Promise<T | undefined> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async (name) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					session: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		return (await chrome.storage.session.get(name))[name];
+	}, key) as Promise<T | undefined>;
+}

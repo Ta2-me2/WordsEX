@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { serveAudioCollect } from "../adapters/audio/collect-background";
+import { serveWebProbe } from "../adapters/platforms/web/probe-background";
 import {
 	ANTHROPIC_KEY,
 	extensionSettings,
@@ -164,7 +165,10 @@ export default defineBackground(() => {
 	drain();
 	serveTabStatus();
 	serveAudioCollect(db, drain);
-	if (import.meta.env.DEV || import.meta.env.WXT_E2E) serveBridgeProbe();
+	if (import.meta.env.DEV || import.meta.env.WXT_E2E) {
+		serveBridgeProbe();
+		serveWebProbe();
+	}
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === LLM_PORT) serveLlmPort(port, translatorFor);
 	});

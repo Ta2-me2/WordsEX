@@ -8,13 +8,16 @@ import { MANIFEST_KEY } from "./tools/extension-id";
 const devProfile = resolve(".chrome-profile");
 mkdirSync(devProfile, { recursive: true });
 
-const DEV_PAGES = ["compare", "dictionary-coverage"];
+// Dev-точки входа: страницы слепого сравнения (этап 12) и покрытия словаря (13b), проба «любых
+// сайтов» (Л1). Только в `npm run dev` и сборке E2E.
+const DEV_ENTRIES = ["compare", "dictionary-coverage", "web-probe"];
+const DEV = (mode: string) => mode === "development" || !!process.env.WXT_E2E;
 
 export default defineConfig({
 	srcDir: "src",
 	// Всё импортируем явно из `#imports`: так видно, откуда что берётся.
 	imports: false,
-	manifest: {
+	manifest: ({ mode }) => ({
 		name: "Words EX",
 		description: "Watch English shows by ear and take the words to Words",
 		minimum_chrome_version: "138",
@@ -29,7 +32,13 @@ export default defineConfig({
 			"offscreen",
 			// Мост к Words (docs/BRIDGE.md): Native Messaging к `words-bridge` внутри Words.app.
 			"nativeMessaging",
+			// Проба любых сайтов (Л1): вставка скрипта во все кадры вкладки. Выпускная сборка права не
+			// просит; постоянными они станут в Л3.
+			...(DEV(mode) ? ["scripting"] : []),
 		],
+		...(DEV(mode) && { optional_host_permissions: ["<all_urls>"] }),
+		// В сборке E2E право выдано заранее: окно Chrome с запросом права тест нажать не может.
+		...(process.env.WXT_E2E && { host_permissions: ["<all_urls>"] }),
 		// Тот же `COLLECT_COMMAND`: конфиг не может импортировать модуль с `#imports`. Нажатие на
 		// странице видео даёт право на захват вкладки и сразу запускает «Собрать аудио».
 		commands: {
@@ -40,14 +49,12 @@ export default defineConfig({
 				description: "Collect phrase audio for Words",
 			},
 		},
-	},
+	}),
 	hooks: {
-		// Dev-страницы слепого сравнения (этап 12) и покрытия словаря (13b): только в `npm run dev`
-		// и сборке E2E.
 		"entrypoints:resolved": (wxt, entrypoints) => {
-			if (wxt.config.mode === "development" || process.env.WXT_E2E) return;
+			if (DEV(wxt.config.mode)) return;
 			for (const entry of entrypoints)
-				if (DEV_PAGES.includes(entry.name)) entry.skipped = true;
+				if (DEV_ENTRIES.includes(entry.name)) entry.skipped = true;
 		},
 	},
 	webExt: {

@@ -3,6 +3,7 @@ import { t } from "../../core/i18n";
 import { BridgeProbe } from "./BridgeProbe";
 import { Episode } from "./Episode";
 import { Settings } from "./Settings";
+import { WebProbe } from "./WebProbe";
 import { WordsStatus } from "./WordsStatus";
 
 type Tab = "episode" | "settings";
@@ -35,7 +36,12 @@ export function App() {
 				<>
 					<Settings />
 					<WordsStatus />
-					{(import.meta.env.DEV || import.meta.env.WXT_E2E) && <BridgeProbe />}
+					{(import.meta.env.DEV || import.meta.env.WXT_E2E) && (
+						<>
+							<WebProbe />
+							<BridgeProbe />
+						</>
+					)}
 				</>
 			)}
 		</main>
