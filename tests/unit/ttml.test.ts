@@ -2,11 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-	parseTime,
-	parseTtml,
-	ttmlEndMs,
-} from "../../src/adapters/platforms/netflix/ttml";
+import { parseTime, parseTtml, ttmlEndMs } from "../../src/core/formats/ttml";
 
 const fixture = (name: string) =>
 	readFileSync(resolve("tests/fixtures", name), "utf8");

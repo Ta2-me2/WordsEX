@@ -1,0 +1,42 @@
+WEBVTT
+Kind: captions
+Language: en
+
+STYLE
+::cue { color: white }
+
+00:01.000 --> 00:03.500
+<i>Tonight's the night.</i>
+
+dlg
+00:04.000 --> 00:06.250
+- Who's there?
+- It's me.
+
+00:07.000 --> 00:09.000
+I'm Dexter &amp; I'm fine.
+
+NOTE это заметка,
+не реплика
+
+intro-4
+00:10.000 --> 00:12.000 align:start position:10%
+<v Deb>Dex, open up!</v>
+
+00:13.000 --> 00:15.000
+<v Deb>Open the door.
+<v.loud Dexter>Coming!
+
+00:16.000 --> 00:16.000
+Zero length.
+
+00:17.000 --> 00:18.000
+
+00:19.000 --> 00:21.000
+<c.yellow>Blood</c> <b>never</b> <u>lies</u> <lang en>here</lang>.
+
+59:58.000 --> 60:01.500
+Minute sixty.
+
+75:12.250 --> 75:14.000
+Late line.

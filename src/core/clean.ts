@@ -91,7 +91,8 @@ export function cleanCue(cue: Cue): Cue | null {
 			target = { speaker: null, parts: [] };
 			turns.push(target);
 		}
-		target.speaker ??= line.speaker;
+		// Говорящий из текста (`JOEY:`, `[boy 1]`) главнее; иначе тот, что дал парсер (`<v>` в VTT, Name в ASS).
+		target.speaker ??= line.speaker ?? cue.speakers?.[i] ?? null;
 		// Строка только из ♪ или пунктуации выпадает.
 		if (WORDY.test(text)) target.parts.push(text);
 	});

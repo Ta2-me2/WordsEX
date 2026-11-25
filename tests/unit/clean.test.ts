@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseTtml } from "../../src/adapters/platforms/netflix/ttml";
 import { parseJson3 } from "../../src/adapters/platforms/youtube/json3";
 import { cleanCue, cleanCues, isSpeakerTag } from "../../src/core/clean";
 import type { Cue } from "../../src/core/cues";
+import { parseTtml } from "../../src/core/formats/ttml";
 import sdh from "../fixtures/json3-sdh.json";
 
 const fixture = (name: string) =>
@@ -138,6 +138,26 @@ describe("cleanCue: крайние случаи", () => {
 
 	it("скобка без речи после неё — звук, а не говорящий", () => {
 		expect(cleanCue(cue("[boy 1]"))).toBeNull();
+	});
+});
+
+describe("cleanCue: говорящие от парсера (VTT, ASS)", () => {
+	it("speakers из парсера переживают очистку, тире убирается", () => {
+		const out = cleanCue({
+			...cue("- Open the door.\n- Coming!"),
+			speakers: ["Deb", "Dexter"],
+		});
+		expect(out?.text).toBe("Open the door.\nComing!");
+		expect(out?.speakers).toEqual(["Deb", "Dexter"]);
+	});
+
+	it("говорящий из текста главнее говорящего парсера", () => {
+		const out = cleanCue({ ...cue("JOEY: Hi"), speakers: ["Deb"] });
+		expect(out?.speakers).toEqual(["JOEY"]);
+	});
+
+	it("без говорящих поле не появляется", () => {
+		expect(cleanCue(cue("Hi"))).not.toHaveProperty("speakers");
 	});
 });
 

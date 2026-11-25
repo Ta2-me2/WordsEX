@@ -1,19 +1,14 @@
 // Dev-проба «любых сайтов» (этап Л1): типы сообщений и чистые функции без DOM и `#imports`,
 // чтобы их проверяли модульные тесты. Кадр, фон и панель импортируют отсюда.
 
+import { type SubFormat, sniffFormat } from "../../../core/formats/sniff";
+
 export const WEB_PROBE = "words-ex:web-probe";
 export const PROBE_SCRIPT = "/content-scripts/web-probe.js";
 export const probeKey = (tabId: number) => `words-ex:web-probe:${tabId}`;
 
-export type SubFormat =
-	| "vtt"
-	| "srt"
-	| "ass"
-	| "ttml"
-	| "json"
-	| "m3u8"
-	| "mpd"
-	| "unknown";
+// Формат по содержимому живёт в ядре (этап Л2); проба берёт его оттуда.
+export { type SubFormat, sniffFormat };
 
 export interface PlaylistInfo {
 	/** HLS `EXT-X-MEDIA TYPE=SUBTITLES` / DASH `AdaptationSet` с текстом. */
@@ -220,25 +215,6 @@ const NOISE_EXT =
 export function isMediaNoise(url: string): boolean {
 	const parts = pathAndQuery(url);
 	return !!parts && NOISE_EXT.test(parts.path);
-}
-
-// ───────────────────────── формат по содержимому ─────────────────────────
-
-/** Формат файла по началу текста; адрес и расширение не смотрим. */
-export function sniffFormat(head: string, contentType = ""): SubFormat {
-	const text = head.replace(/^﻿/, "").trimStart().replace(/\r\n?/g, "\n");
-	if (/^WEBVTT/.test(text)) return "vtt";
-	if (/^#EXTM3U/.test(text)) return "m3u8";
-	if (/<MPD[\s>]/.test(text)) return "mpd";
-	if (
-		/<tt[\s>]/.test(text) ||
-		text.includes('xmlns="http://www.w3.org/ns/ttml"')
-	)
-		return "ttml";
-	if (text.includes("[Script Info]") || /^Dialogue:/m.test(text)) return "ass";
-	if (/^\d+\n\d{1,2}:\d{2}:\d{2}[,.]\d{3} --> /.test(text)) return "srt";
-	if (/^[{[]/.test(text) || /json/i.test(contentType)) return "json";
-	return "unknown";
 }
 
 // ───────────────────────── плейлисты ─────────────────────────

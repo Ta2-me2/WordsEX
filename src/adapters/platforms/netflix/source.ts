@@ -1,7 +1,7 @@
+import { parseTtml } from "../../../core/formats/ttml";
 import type { SubtitleSource, VideoStore } from "../../../core/ports";
 import { createCachedSource } from "../cache";
 import { onMessage, post } from "./bridge";
-import { parseTtml } from "./ttml";
 
 // MAIN забирает TTML из загрузки плеера и присылает сырой строкой, парсим здесь (DECISIONS п. 19, 26).
 export function createNetflixSource(store: VideoStore): SubtitleSource {

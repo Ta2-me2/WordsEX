@@ -2,9 +2,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseTtml } from "../../src/adapters/platforms/netflix/ttml";
 import { cleanCues } from "../../src/core/clean";
 import type { Cue } from "../../src/core/cues";
+import { parseTtml } from "../../src/core/formats/ttml";
 import {
 	BATCH_SYSTEM,
 	batchText,

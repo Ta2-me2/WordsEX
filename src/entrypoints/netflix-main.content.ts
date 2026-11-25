@@ -21,7 +21,7 @@ import {
 	pickTrack,
 	type TextTrack,
 } from "../adapters/platforms/netflix/tracks";
-import { sniffTtml, ttmlEndMs } from "../adapters/platforms/netflix/ttml";
+import { sniffTtml, ttmlEndMs } from "../core/formats/ttml";
 import { coversVideo } from "../core/video";
 
 interface NetflixPlayer {

@@ -1,4 +1,4 @@
-import { type Cue, normalizeLines } from "../../../core/cues";
+import { type Cue, normalizeLines } from "../cues";
 
 const TTP = "http://www.w3.org/ns/ttml#parameter";
 const NTTM = "http://www.netflix.com/ns/ttml#metadata";

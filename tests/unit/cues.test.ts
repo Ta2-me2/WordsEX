@@ -2,7 +2,6 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseTtml } from "../../src/adapters/platforms/netflix/ttml";
 import { parseJson3 } from "../../src/adapters/platforms/youtube/json3";
 import { cleanCues } from "../../src/core/clean";
 import {
@@ -11,6 +10,7 @@ import {
 	lastEndedBefore,
 	tokenize,
 } from "../../src/core/cues";
+import { parseTtml } from "../../src/core/formats/ttml";
 import sdh from "../fixtures/json3-sdh.json";
 
 const cue = (i: number, startMs: number, endMs: number): Cue => ({
