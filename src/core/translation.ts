@@ -104,10 +104,13 @@ export interface BatchItem {
 	en?: string;
 }
 
-/** Фраза, которую модель не перевела даже после повтора и деления пачки (F4). */
+/**
+ * Фраза, которую модель не перевела даже после повтора и деления пачки (F4), или до которой
+ * деление не дошло из-за лимита или сети — её переведёт следующий проход.
+ */
 export interface BatchFailure {
 	id: string;
-	reason: Extract<FallbackReason, "refusal" | "invalid">;
+	reason: FallbackReason;
 }
 
 /** Ответ на пачку: переводы и фразы, оставшиеся без перевода, с причиной. */
@@ -195,6 +198,13 @@ export const headOf = (
 	model: info.model,
 	promptVersion: info.promptVersion,
 });
+
+/**
+ * Перенос строки в переводе диалога. Модель иногда экранирует его дважды, и в `ru` приходит
+ * буквальный «\n» вместо переноса — на плашке он виден текстом (живой Netflix, 12.11.2026).
+ */
+export const fixBreaks = (ru: string) =>
+	ru.replace(/[ \t]*(?:\\+r)?\\+n[ \t]*/g, "\n");
 
 /** Запасной перевод из-за лимита или сети: при следующем открытии переводим заново (F4). */
 export const isRetryable = (t: CueTranslation | undefined) =>

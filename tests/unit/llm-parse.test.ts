@@ -29,6 +29,20 @@ const item = (id: string, ru: string, idioms: unknown[] = []) => ({
 const answer = (items: unknown[]) => JSON.stringify({ items });
 
 describe("parseBatch: валидный ответ", () => {
+	it("буквальный «\\n» в переводе диалога — перенос строки", () => {
+		const parsed = parseBatch(
+			answer([
+				item("1", "Сэр! Я нашёл это.\\nЧего не открываешь?"),
+				item("2", "Раз. \\\\n Два."),
+			]),
+			batch,
+		);
+		expect(parsed.ok && parsed.value.map((i) => i.ru)).toEqual([
+			"Сэр! Я нашёл это.\nЧего не открываешь?",
+			"Раз.\nДва.",
+		]);
+	});
+
 	it("переводы и идиомы; номера слов — по `tokenize` реплики", () => {
 		const parsed = parseBatch(
 			answer([

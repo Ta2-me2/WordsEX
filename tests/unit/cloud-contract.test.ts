@@ -340,7 +340,6 @@ describe.each([claude, gemini])(
 
 			it.each<[string, Reply]>([
 				["мусор вместо JSON", "I can't do JSON today"],
-				["отказ модели", { refusal: true }],
 				["обрыв по длине", { truncated: '{"items":[' }],
 			])("%s один раз — повтор той же пачки", async (_, bad) => {
 				const { translator, sent } = stand.make((s, n) =>
@@ -349,6 +348,15 @@ describe.each([claude, gemini])(
 				const out = await translator.translateBatch(cuesOf(10));
 				expect(sent).toHaveLength(2);
 				expect(out.items).toHaveLength(10);
+			});
+
+			it("отказ модели — без повтора, сразу пополам", async () => {
+				const { translator, sent } = stand.make((s, n) =>
+					n === 1 ? { refusal: true } : translateAll(s),
+				);
+				const out = await translator.translateBatch(cuesOf(10));
+				expect(sent).toHaveLength(3);
+				expect(out.items.map((i) => i.id)).toEqual(cuesOf(10).map((c) => c.id));
 			});
 
 			it("невалидно дважды — пачка пополам, все фразы переведены", async () => {

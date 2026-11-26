@@ -116,14 +116,33 @@ describe("translateWithSplit", () => {
 		);
 	});
 
-	it("сначала отказ, потом мусор — причина invalid", async () => {
+	it("сначала мусор, потом отказ — причина refusal", async () => {
 		let n = 0;
 		const ask = async () =>
 			n++ === 0
-				? ({ ok: false, reason: "отказ", refusal: true } as const)
-				: ({ ok: false, reason: "мусор" } as const);
+				? ({ ok: false, reason: "мусор" } as const)
+				: ({ ok: false, reason: "отказ", refusal: true } as const);
 		const result = await translateWithSplit(cuesOf(0, 2), noContext, ask);
-		expect(result.failed.map((f) => f.reason)).toEqual(["invalid", "invalid"]);
+		expect(result.failed.map((f) => f.reason)).toEqual(["refusal", "refusal"]);
+	});
+
+	it("отказ — сразу пополам, без повтора той же пачки", async () => {
+		const calls: number[] = [];
+		const ask = async (cues: readonly Cue[]) => {
+			calls.push(cues.length);
+			return cues.some((c) => c.id === "3")
+				? ({ ok: false, reason: "отказ", refusal: true } as const)
+				: ({
+						ok: true,
+						value: cues.map((c) => ({ id: c.id, ru: `ru ${c.id}` })),
+					} as const);
+		};
+		const result = await translateWithSplit(cuesOf(0, 20), noContext, ask);
+		expect(calls).toEqual([20, 10, 5, 5, 10]);
+		expect(result.failed).toEqual(
+			["0", "1", "2", "3", "4"].map((id) => ({ id, reason: "refusal" })),
+		);
+		expect(result.items).toHaveLength(15);
 	});
 
 	it("ошибка сети не делит пачку, а уходит выше", async () => {
@@ -132,6 +151,42 @@ describe("translateWithSplit", () => {
 			translateWithSplit(cuesOf(0, 10), noContext, ask),
 		).rejects.toThrow("сеть");
 		expect(ask).toHaveBeenCalledTimes(1);
+	});
+
+	it("перегрузка посреди деления — полученное остаётся, остальное network без запросов", async () => {
+		const overload = Object.assign(new Error("503"), { status: 503 });
+		const calls: number[] = [];
+		const ask = async (cues: readonly Cue[]) => {
+			calls.push(cues.length);
+			if (calls.length === 4) throw overload;
+			return cues.some((c) => c.id === "3")
+				? ({ ok: false, reason: "отказ", refusal: true } as const)
+				: ({
+						ok: true,
+						value: cues.map((c) => ({ id: c.id, ru: `ru ${c.id}` })),
+					} as const);
+		};
+		const result = await translateWithSplit(cuesOf(0, 20), noContext, ask);
+		// 20 отказ → 10 отказ → 5 отказ (0–4) → 5 (5–9): 503; правая десятка — без запроса.
+		expect(calls).toEqual([20, 10, 5, 5]);
+		expect(result.items).toEqual([]);
+		expect(result.failed).toEqual([
+			...["0", "1", "2", "3", "4"].map((id) => ({ id, reason: "refusal" })),
+			...cuesOf(5, 15).map((c) => ({ id: c.id, reason: "network" })),
+		]);
+	});
+
+	it("ключ отвергнут посреди деления — ошибка уходит выше", async () => {
+		const calls: number[] = [];
+		const ask = async (cues: readonly Cue[]) => {
+			calls.push(cues.length);
+			if (calls.length === 4)
+				throw Object.assign(new Error("401"), { status: 401 });
+			return { ok: false, reason: "отказ", refusal: true } as const;
+		};
+		await expect(
+			translateWithSplit(cuesOf(0, 20), noContext, ask),
+		).rejects.toThrow("401");
 	});
 
 	it("отмена — больше не спрашиваем", async () => {

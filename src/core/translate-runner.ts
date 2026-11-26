@@ -208,7 +208,11 @@ export async function translateTrack(deps: {
 				if ((ids.has(id) || (en && inSpan(id))) && ru.trim())
 					byCue[id] = { ru, idioms: idioms ?? [], ...(en && { en }) };
 			for (const { id, reason } of outcome.failed ?? [])
-				if (ids.has(id) && !byCue[id]) failed.set(id, reason);
+				if (ids.has(id) && !byCue[id]) {
+					failed.set(id, reason);
+					// Облако подвело посреди деления пачки: эти фразы — следующему проходу.
+					if (reason === "limit" || reason === "network") later(1);
+				}
 			// Ни перевода, ни причины — ответ не про эту фразу. Фразу, которую заменила
 			// нарезка LLM, переводить не нужно.
 			const covered = coveredByLlm(batch, llmPhrases(Object.entries(byCue)));

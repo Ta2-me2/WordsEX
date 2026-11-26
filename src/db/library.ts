@@ -27,7 +27,7 @@ import type {
 	TranslationHead,
 	TranslationRecord,
 } from "../core/translation";
-import { recordLang } from "../core/translation";
+import { fixBreaks, recordLang } from "../core/translation";
 import { sumUsage, type UsageRow, type UsageTotal } from "../core/usage";
 import { type TrackRecord, type VideoMeta, videoKey } from "../core/video";
 import { lookupWord } from "./dictionary";
@@ -83,7 +83,19 @@ export async function getTranslation(
 	db: WordsDb,
 	key: string,
 ): Promise<TranslationRecord | null> {
-	return (await db.translations.get(key)) ?? null;
+	const record = await db.translations.get(key);
+	return record ? healed(record) : null;
+}
+
+// Переводы, сохранённые до правки 12.11.2026, могут нести буквальный «\n» (`fixBreaks`).
+function healed(record: TranslationRecord): TranslationRecord {
+	const broken = Object.entries(record.byCue).filter(([, t]) =>
+		t.ru.includes("\\n"),
+	);
+	if (!broken.length) return record;
+	const byCue = { ...record.byCue };
+	for (const [id, t] of broken) byCue[id] = { ...t, ru: fixBreaks(t.ru) };
+	return { ...record, byCue };
 }
 
 /** Пачка перевода сливается с записью: пачки приходят по одной, в любом порядке. */
@@ -161,7 +173,9 @@ export async function translationsOf(
 		.where("trackKey")
 		.equals(trackKey)
 		.toArray();
-	return lang ? all.filter((record) => recordLang(record) === lang) : all;
+	return (lang ? all.filter((record) => recordLang(record) === lang) : all).map(
+		healed,
+	);
 }
 
 /** Строки `usage` видео: по ним цена серии у каждого провайдера. */

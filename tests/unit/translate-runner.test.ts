@@ -1230,6 +1230,26 @@ describe("translateTrack: отказ, лимит, сеть — запасной 
 		expect(rows.get(CLOUD_KEY)?.byCue["1"]).toEqual(marked);
 	});
 
+	it("перегрузка посреди деления пачки — перевод облака остаётся, остальное Chrome и позже облако", async () => {
+		const cloud = scripted((batch) => ({
+			items: [{ id: "0", ru: "claude line 0" }],
+			failed: [
+				{ id: "1", reason: "refusal" },
+				...batch
+					.slice(2)
+					.map((c) => ({ id: c.id, reason: "network" as const })),
+			],
+		}));
+		const { store, rows } = memoryStore();
+		const { done } = runWith(cloud.translator, store, cuesOf(4));
+		expect(await done).toMatchObject({ translated: 1, fallback: 3, later: 2 });
+		expect(chrome.calls).toEqual([["1", "2", "3"]]);
+		const byCue = rows.get(CLOUD_KEY)?.byCue;
+		expect(byCue?.["0"]?.ru).toBe("claude line 0");
+		expect(byCue?.["1"]?.fallback).toBe("refusal");
+		expect(byCue?.["3"]?.fallback).toBe("network");
+	});
+
 	it("мусор вместо JSON — фразы без ответа переводит Chrome с пометкой invalid", async () => {
 		const cloud = scripted((batch) => ({
 			items: batch

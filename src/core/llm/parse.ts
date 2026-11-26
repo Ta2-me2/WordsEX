@@ -2,7 +2,12 @@ import * as v from "valibot";
 import { asrCueId, splitLong, wordRange } from "../asr";
 import { type Cue, tokenize } from "../cues";
 import type { LookupAnswer } from "../ports";
-import type { BatchItem, Idiom, Prep } from "../translation";
+import {
+	type BatchItem,
+	fixBreaks,
+	type Idiom,
+	type Prep,
+} from "../translation";
 import { alignPhrases } from "./align";
 
 // Ответ LLM (F4, шаг 3). Форму держит структурный вывод API, но проверяем всё заново:
@@ -89,7 +94,7 @@ export function parseBatch(
 		seen.add(item.id);
 		items.push({
 			id: item.id,
-			ru: item.ru.trim(),
+			ru: fixBreaks(item.ru).trim(),
 			idioms: validIdioms(item.idioms, cue.text),
 		});
 	}

@@ -206,6 +206,21 @@ describe("translations", () => {
 		});
 	});
 
+	it("старый перевод с буквальным «\\n» читается с переносом строки", async () => {
+		const batch: BatchMark = { range: ["0", "1"], status: "done" };
+		await putTranslated(
+			db,
+			head,
+			{ "0": ru("Сэр!\\nЧего?"), "1": ru("один") },
+			batch,
+		);
+		const row = await getTranslation(db, head.key);
+		expect(row?.byCue["0"]?.ru).toBe("Сэр!\nЧего?");
+		expect(row?.byCue["1"]?.ru).toBe("один");
+		const [listed] = await translationsOf(db, head.trackKey);
+		expect(listed?.byCue["0"]?.ru).toBe("Сэр!\nЧего?");
+	});
+
 	it("та же пачка ещё раз — не дублируется, перевод обновляется", async () => {
 		const batch: BatchMark = { range: ["0", "0"], status: "done" };
 		await putTranslated(db, head, { "0": ru("старое") }, batch);
