@@ -188,6 +188,15 @@ async function boot() {
 			void host.handle(m).then(sendResponse);
 			return true;
 		}
+		// Панель «Серия» (Л5): выбор дорожки, свой файл, сдвиг — у источника главного кадра.
+		if (m.op === "panel") {
+			if (!session) {
+				sendResponse({ ok: false, error: "no-session" });
+				return;
+			}
+			void session.panel(m.body).then(sendResponse);
+			return true;
+		}
 		if (m.op === "main-frame") setMainFrame(m.frameId);
 		else if (m.op === "key") session?.press(m.key);
 		else if (m.op === "pack-progress") session?.packProgress(m.loaded);

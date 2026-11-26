@@ -16,6 +16,7 @@ import { CollectAudio } from "./CollectAudio";
 import { ExportSubtitles } from "./ExportSubtitles";
 import { Peeks } from "./Peeks";
 import { WebSite } from "./WebSite";
+import { useWebPanel, WebTracks } from "./WebTracks";
 import { Words } from "./Words";
 
 // Вкладка, чей статус показываем: активная в окне панели. `?tab=` — для E2E: там панель
@@ -43,6 +44,8 @@ export function Episode() {
 	const [picked, setPicked] = useState<string | null>(null);
 	// Растёт при каждой записи в `storage.session`: новый статус или новая строка `usage`.
 	const [tick, setTick] = useState(0);
+	// Дорожки, свой файл и сдвиг видео на любом сайте (Л5).
+	const web = useWebPanel(tabId);
 
 	useEffect(() => {
 		const follow = () => void activeTabId().then(setTabId);
@@ -134,6 +137,9 @@ export function Episode() {
 					</>
 				)}
 			</dl>
+			{web && picked === null && tabId !== null && (
+				<WebTracks tabId={tabId} state={web} />
+			)}
 			{videoKey ? (
 				<>
 					<Words key={videoKey} videoKey={videoKey} />
@@ -150,7 +156,7 @@ export function Episode() {
 					<ExportSubtitles key={`subtitles-${videoKey}`} videoKey={videoKey} />
 				</>
 			) : (
-				<Hint />
+				!web && <Hint />
 			)}
 		</section>
 	);

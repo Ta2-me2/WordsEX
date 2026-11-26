@@ -81,9 +81,9 @@ setInterval(() => {
 </script></body></html>`;
 
 // Двойник этапа Л3: файлы по XHR (`xhr`), родные `<track>` без `srclang` (`track`) или рекламное
-// `<video>` поверх главного, пока тест не вызовет `endAd()` (`ad`).
+// `<video>` поверх главного, пока тест не вызовет `endAd()` (`ad`). `none` (Л5) — субтитров нет вовсе.
 const FRAME_L3 = (
-	kind: "xhr" | "track" | "ad",
+	kind: "xhr" | "track" | "ad" | "none",
 ) => `<!doctype html><html><head><meta charset="utf-8"></head>
 <body style="margin:0">
 <div id="rootVideoEl" class="video-js" style="position:relative;width:960px;height:540px">
@@ -102,7 +102,7 @@ ${
 <script>
 window.endAd = () => document.getElementById("ad")?.remove();
 ${
-	kind === "track"
+	kind === "track" || kind === "none"
 		? ""
 		: `function loadSub(p) { const x = new XMLHttpRequest(); x.open("GET", p); x.send(); }
 loadSub("/subtitles/l3_en.vtt"); loadSub("/subtitles/l3_ru.vtt");`
@@ -203,7 +203,7 @@ async function routeDouble(context: BrowserContext) {
 				? SITE("")
 				: path === "/episode/track"
 					? SITE(iframe("https://player.test/s/track"))
-					: /^\/episode\/l[34]/.test(path)
+					: /^\/episode\/l[345]/.test(path)
 						? SITE(iframe(`https://player.test/s/${path.split("/").pop()}`))
 						: SITE(iframe("https://player.test/s/1"));
 		return route.fulfill({ contentType: "text/html", body });
@@ -231,11 +231,22 @@ async function routeDouble(context: BrowserContext) {
 				contentType: "text/html",
 				body: FRAME(path === "/s/track"),
 			});
-		if (path === "/s/l3" || path === "/s/l3-track" || path === "/s/l3-ad")
+		if (
+			path === "/s/l3" ||
+			path === "/s/l3-track" ||
+			path === "/s/l3-ad" ||
+			path === "/s/l5-none"
+		)
 			return route.fulfill({
 				contentType: "text/html",
 				body: FRAME_L3(
-					path === "/s/l3-track" ? "track" : path === "/s/l3-ad" ? "ad" : "xhr",
+					path === "/s/l3-track"
+						? "track"
+						: path === "/s/l3-ad"
+							? "ad"
+							: path === "/s/l5-none"
+								? "none"
+								: "xhr",
 				),
 			});
 		if (
@@ -1289,5 +1300,176 @@ test("Л4c: пакет скачивается кликом в плеере, ка
 		await waitStatus(context, tabId, (s) => s.translated === 5);
 		expect(await frameLines(page.mainFrame())).toBe(5);
 		expect(await frameLines(player)).toBe(0);
+	});
+});
+
+// ───────────────────────── Этап Л5: свой файл субтитров, выбор дорожки и сдвиг ─────────────────────────
+
+// Свой файл — дорожка `en.file`, ключ видео — по тексту файла (DECISIONS п. 229).
+const L5_SRT = fixture("web-l5-en.srt");
+const L5_KEY = `web:${contentKey(parseSubtitleFile(L5_SRT.toString())?.cues ?? [])}`;
+const L5_FILE = `${L5_KEY}:en.file`;
+const L3_RU_HASH = contentKey(
+	parseSubtitleFile(fixture("web-l3-ru.vtt").toString())?.cues ?? [],
+);
+
+/** Панель «Серия» на вкладке сайта. */
+async function episodePanel(
+	context: BrowserContext,
+	id: string,
+	tabId: number,
+) {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html?tab=${tabId}`);
+	await expect(panel.getByTestId("web-tracks")).toBeVisible();
+	return panel;
+}
+
+/** Двойник без субтитров: «субтитров нет», затем свой файл из панели и его перевод. */
+async function openWithFile(context: BrowserContext, id: string) {
+	const { page, player } = await openSite(context, "/episode/l5-none");
+	const tabId = await enableSite(context, id, "https://site.test/*");
+	await waitStatus(context, tabId, (s) => s.subtitles.kind === "none");
+	const panel = await episodePanel(context, id, tabId);
+	await panel.getByTestId("web-file-input").setInputFiles({
+		name: "ep.srt",
+		mimeType: "text/plain",
+		buffer: L5_SRT,
+	});
+	await waitStatus(
+		context,
+		tabId,
+		(s) => s.subtitles.trackKey === L5_FILE && s.translated === 5,
+	);
+	return { page, player, tabId, panel };
+}
+
+/** Привязки страниц (`storage.local`, п. 227): единственная запись. */
+async function onlyPin(context: BrowserContext) {
+	const pins = (await readLocal(context, "words-ex:web-pins")) as
+		| Record<string, { offsetMs?: number; file?: { name: string } }>
+		| undefined;
+	const values = Object.values(pins ?? {});
+	return values.length === 1 ? values[0] : undefined;
+}
+
+test("Л5: двойник без субтитров + свой файл → плашка и перевод", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openWithFile(context, id);
+		expect(await frameLines(player)).toBe(5);
+		await expect
+			.poll(() => readDb(context, "tracks", L5_FILE))
+			.toMatchObject({ trackId: "en.file", kind: "file" });
+
+		await pauseAt(player, 6000);
+		await player
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		await player.page().keyboard.press("ArrowLeft");
+		await expect(cueLines(player)).toHaveText("Where were you last night?");
+	});
+});
+
+test("Л5: свой файл переживает перезагрузку", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, tabId, panel } = await openWithFile(context, id);
+		await expect(panel.getByTestId("web-file")).toContainText("ep.srt");
+		await clearStatus(context, tabId);
+		await page.reload();
+		await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.trackKey === L5_FILE && s.translated === 5,
+		);
+		// Перевод — из кэша: кадр сам ничего не переводил.
+		expect(await frameLines(await playerOnPage(page))).toBe(0);
+	});
+});
+
+test("Л5: файл перетаскиванием на видео", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openSite(context, "/episode/l5-none");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "none");
+		await player.evaluate((text) => {
+			const video = document.getElementById("rootVideoEl_html5_api");
+			const data = new DataTransfer();
+			data.items.add(new File([text], "ep.srt", { type: "text/plain" }));
+			for (const type of ["dragover", "drop"])
+				video?.dispatchEvent(
+					new DragEvent(type, {
+						bubbles: true,
+						cancelable: true,
+						dataTransfer: data,
+					}),
+				);
+		}, L5_SRT.toString());
+		await waitStatus(context, tabId, (s) => s.subtitles.trackKey === L5_FILE);
+	});
+});
+
+test("Л5: выбор дорожки в панели запоминается", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSite(context, "/episode/l3-track");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.subtitles.trackKey === L3_TRACK);
+		const panel = await episodePanel(context, id, tabId);
+		const select = panel.getByTestId("web-track-select");
+		await expect(select.locator(`option[value="${L3_RU_HASH}"]`)).toHaveCount(
+			1,
+		);
+
+		await select.selectOption(L3_RU_HASH);
+		await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.videoKey === `web:${L3_RU_HASH}`,
+		);
+		await expect(select).toHaveValue(L3_RU_HASH);
+
+		await clearStatus(context, tabId);
+		await page.reload();
+		await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.videoKey === `web:${L3_RU_HASH}`,
+		);
+
+		await expect(select).toHaveValue(L3_RU_HASH);
+		await select.selectOption("auto");
+		await waitStatus(context, tabId, (s) => s.subtitles.videoKey === L3_KEY);
+	});
+});
+
+test("Л5: сдвиг кнопками и «эта реплика звучит сейчас»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player, panel } = await openWithFile(context, id);
+		const value = panel.getByTestId("web-offset");
+		await expect(value).toHaveText("0 s");
+		await panel.getByTestId("web-offset-later").click();
+		await expect(value).toHaveText("+0.5 s");
+		await panel.getByTestId("web-offset-later").click();
+		await expect(value).toHaveText("+1.0 s");
+		await expect
+			.poll(async () => (await onlyPin(context))?.offsetMs)
+			.toBe(1000);
+		await panel.getByTestId("web-offset-earlier").click();
+		await expect(value).toHaveText("+0.5 s");
+		await panel.getByTestId("web-offset-reset").click();
+		await expect(value).toHaveText("0 s");
+
+		await pauseAt(player, 9500);
+		await panel.getByTestId("web-align-open").click();
+		await panel
+			.getByTestId("web-align-cue")
+			.filter({ hasText: "Where were you last night?" })
+			.click();
+		await expect
+			.poll(async () => (await onlyPin(context))?.offsetMs ?? 0)
+			.toBeGreaterThanOrEqual(4450);
+		expect((await onlyPin(context))?.offsetMs ?? 0).toBeLessThanOrEqual(4550);
+		await expect(value).toHaveText("+4.5 s");
+		// Файл в привязке остался: сдвиг его не трогает.
+		expect((await onlyPin(context))?.file?.name).toBe("ep.srt");
 	});
 });

@@ -645,3 +645,34 @@ button.primary,
 .row .row-title {
 	flex: 1;
 }
+
+/* Дорожки видео на любом сайте (Л5): выбор, свой файл, сдвиг. */
+.web-tracks {
+	margin-bottom: 12px;
+}
+.web-file,
+.web-offset {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 6px 0;
+}
+.web-offset .value {
+	min-width: 52px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+.web-align {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: 6px;
+}
+.web-align button {
+	text-align: left;
+	white-space: normal;
+}
+.web-align button.now {
+	font-weight: 600;
+}

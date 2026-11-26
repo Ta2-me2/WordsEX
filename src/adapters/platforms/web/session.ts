@@ -16,10 +16,12 @@ import {
 	loadUiLang,
 	MEANINGS_KEY,
 	meaningsLang,
+	t,
 	UI_LANG_KEY,
 } from "../../../core/i18n";
 import type { Key } from "../../../core/keys";
 import { createKnown } from "../../../core/known";
+import { alignOffset, nearCues, shiftPlayer } from "../../../core/offset";
 import { mountOverlay } from "../../../core/overlay/mount";
 import { mountPowerButton } from "../../../core/overlay/power";
 import {
@@ -55,11 +57,14 @@ import type { Catcher } from "./catcher";
 import { createWebChrome } from "./chrome";
 import { adOverMain } from "./detect";
 import { videoBox } from "./dom";
+import { listenDrop } from "./drop";
 import {
 	type FetchText,
 	type Hello,
 	MAX_SUBTITLE_BYTES,
 	type PackAnswer,
+	type PanelAnswer,
+	type PanelCall,
 	WEB,
 	type WebMessage,
 } from "./messages";
@@ -83,6 +88,8 @@ export interface WebSession {
 	setMain(main: boolean): void;
 	/** Ход скачивания языкового пакета в верхней странице (Л4c). */
 	packProgress(loaded: number): void;
+	/** Просьба панели «Серия» (Л5): выбор дорожки, свой файл, сдвиг. */
+	panel(body: PanelCall): Promise<PanelAnswer>;
 }
 
 /** Контейнер без позиционирования не удержит плашку: делаем его опорой для `position: absolute`. */
@@ -145,7 +152,8 @@ export function startWebSession(deps: {
 		pack,
 		store: db,
 		choice,
-		position: () => player.currentMs(),
+		// Время субтитров: перевод идёт от места, которое сейчас видно на плашке (сдвиг Л5).
+		position: () => shifted.currentMs(),
 		retry: { online: () => navigator.onLine },
 		batchSize: batchSizeOverride(),
 	});
@@ -192,6 +200,9 @@ export function startWebSession(deps: {
 		pins: createPinStore(browser.storage.local),
 	});
 	catcher.watchVideo(first);
+	// Ядро живёт во «времени субтитров»: свой файл бывает сдвинут относительно видео (Л5, п. 228).
+	// Плеер без сдвига остаётся у смены видео, Пробела и подгонки «эта реплика звучит сейчас».
+	const shifted = shiftPlayer(player, () => source.offset.peek());
 
 	const tab = createPowerState({
 		store: powerStore(),
@@ -243,7 +254,7 @@ export function startWebSession(deps: {
 	};
 
 	const session = startSession({
-		player,
+		player: shifted,
 		overlay: {
 			...overlay,
 			// Субтитры плеера видны вместе с родными: выключено или своей дорожки нет.
@@ -269,13 +280,74 @@ export function startWebSession(deps: {
 		applyNative();
 		if (hidden) session.release();
 	});
-	// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели.
+	// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели. Нет — можно дать свой
+	// файл (Л5).
 	effect(() => {
-		const text = tab.enabled.value
-			? missingText(session.subtitles.value)
-			: null;
-		if (text) controls.notice(`Words EX: ${text}`);
+		const subtitles = session.subtitles.value;
+		const text = tab.enabled.value ? missingText(subtitles) : null;
+		if (!text) return;
+		const hint =
+			subtitles.kind === "none"
+				? t(
+						" — drop a .srt file on the video",
+						" — перетащите файл .srt на видео",
+					)
+				: "";
+		controls.notice(`Words EX: ${text}${hint}`);
 	});
+
+	// Сдвиг поменялся: подсмотр и его пауза стояли по прежнему времени — снимаем (Л5).
+	let firstOffset = true;
+	effect(() => {
+		source.offset.value;
+		if (firstOffset) {
+			firstOffset = false;
+			return;
+		}
+		session.release();
+	});
+
+	// Панель «Серия» (Л5): дорожки, выбор и сдвиг этого кадра — фону, он кладёт в `storage.session`.
+	// Кадр не главный — панели нечего показывать.
+	let lastPanel = "";
+	effect(() => {
+		const state = suspended.value ? null : source.panel.value;
+		const json = JSON.stringify(state);
+		if (json === lastPanel) return;
+		lastPanel = json;
+		browser.runtime
+			.sendMessage({ channel: WEB, op: "panel-state", state })
+			.catch(() => undefined);
+	});
+
+	const say = (text: string) => controls.notice(`Words EX: ${text}`);
+	async function takeFile(file: File) {
+		if (file.size > MAX_SUBTITLE_BYTES) {
+			say(t("file is too big", "файл слишком большой"));
+			return;
+		}
+		const text = decodeSubtitleBytes(await file.arrayBuffer());
+		const got = await source.useFile(file.name, text);
+		if (got.ok)
+			say(
+				t(
+					`subtitles from file: ${got.cues} lines`,
+					`субтитры из файла: ${got.cues} фраз`,
+				),
+			);
+		else
+			say(
+				got.error === "no-video"
+					? t("start the video first", "сначала запустите видео")
+					: t("this is not a subtitles file", "это не файл субтитров"),
+			);
+	}
+	// Свой файл перетаскиванием на видео (Л5).
+	listenDrop(
+		() => found.root,
+		() => !suspended.peek(),
+		(file) => void takeFile(file),
+	);
 	watchEpisode(
 		{
 			enabled: tab.enabled,
@@ -288,6 +360,44 @@ export function startWebSession(deps: {
 	return {
 		packProgress(loaded) {
 			relay.progress(loaded);
+		},
+		async panel(body) {
+			switch (body.call) {
+				case "pick":
+					await source.pick(body.hash);
+					return { ok: true };
+				case "file": {
+					const got = await source.useFile(body.name, body.text);
+					return got.ok ? { ok: true, cues: got.cues } : got;
+				}
+				case "clear-file":
+					await source.clearFile();
+					return { ok: true };
+				case "offset":
+					await source.setOffset(body.ms);
+					return { ok: true };
+				case "near":
+					return {
+						ok: true,
+						near: nearCues(session.context().cues, shifted.currentMs()).map(
+							({ cue, now }) => ({
+								id: cue.id,
+								text: cue.text,
+								startMs: cue.startMs,
+								now,
+							}),
+						),
+					};
+				case "align": {
+					const cue = session.context().cues.find((c) => c.id === body.cueId);
+					if (!cue) return { ok: false, error: "no-cue" };
+					// Время видео без сдвига: реплика должна начаться ровно сейчас.
+					await source.setOffset(alignOffset(player.currentMs(), cue.startMs));
+					return { ok: true };
+				}
+				default:
+					return { ok: false, error: "unknown" };
+			}
 		},
 		press(key) {
 			if (suspended.peek()) return;

@@ -18,6 +18,7 @@ import {
 	WEB_SCRIPT,
 	WEB_SCRIPT_ID,
 	type WebMessage,
+	webPanelKey,
 	webTabKey,
 } from "./messages";
 
@@ -274,6 +275,29 @@ export function serveWeb() {
 						.catch(() => undefined);
 				return;
 			}
+			case "panel": {
+				// Панель «Серия» → главный кадр вкладки (Л5): там живут источник и плеер.
+				const tab = await tabState(req.tabId);
+				if (tab.mainFrameId === null) return { ok: false, error: "no-player" };
+				return browser.tabs
+					.sendMessage(
+						req.tabId,
+						{ channel: WEB, op: "panel", tabId: req.tabId, body: req.body },
+						{ frameId: tab.mainFrameId },
+					)
+					.catch((error: unknown) => ({ ok: false, error: String(error) }));
+			}
+			case "panel-state": {
+				const tabId = sender.tab?.id;
+				if (tabId === undefined) return;
+				if (req.state === null)
+					await browser.storage.session.remove(webPanelKey(tabId));
+				else
+					await browser.storage.session.set({
+						[webPanelKey(tabId)]: req.state,
+					});
+				return;
+			}
 			case "key": {
 				// Клавиша из верхней страницы или другого кадра — в главный кадр (Л4b, п. 221).
 				const tabId = sender.tab?.id;
@@ -311,13 +335,14 @@ export function serveWeb() {
 		const fresh = freshTab();
 		tabs.set(tabId, Promise.resolve(fresh));
 		void save(tabId, fresh);
+		void browser.storage.session.remove(webPanelKey(tabId));
 	});
 	browser.tabs.onRemoved.addListener((tabId) => {
 		tabs.delete(tabId);
 		lastInject.delete(tabId);
 		clearTimeout(pending.get(tabId));
 		pending.delete(tabId);
-		void browser.storage.session.remove(webTabKey(tabId));
+		void browser.storage.session.remove([webTabKey(tabId), webPanelKey(tabId)]);
 	});
 	// Право отозвали (или вернули) — регистрация следует за ним.
 	browser.permissions.onRemoved.addListener(() => void syncRegistration());

@@ -15,6 +15,8 @@ export const WEB_SCRIPT_ID = "words-ex-web";
 export const SITES_KEY = "words-ex:web-sites";
 /** Состояние вкладки в `storage.session`: главное видео по кадрам. */
 export const webTabKey = (tabId: number) => `words-ex:web:${tabId}`;
+/** Дорожки, выбор и сдвиг главного кадра для панели «Серия» (Л5), в `storage.session`. */
+export const webPanelKey = (tabId: number) => `words-ex:web-panel:${tabId}`;
 
 /** Ответ фона кадру: кто он, на какой странице и включён ли сайт. */
 export interface Hello {
@@ -69,7 +71,33 @@ export type WebMessage = {
 	  }
 	// верхняя страница → фон → кадр-заказчик: ход скачивания пакета 0…1
 	| { op: "pack-progress"; to: number; loaded: number }
+	// панель → фон → главный кадр (Л5): выбор дорожки, файл, сдвиг; ответ PanelAnswer
+	| { op: "panel"; tabId: number; body: PanelCall }
+	// главный кадр → фон → `storage.session` (Л5): что показать в панели; `null` — нечего
+	| { op: "panel-state"; state: WebPanelState | null }
 );
+
+/** Просьба панели к главному кадру (Л5). */
+export type PanelCall =
+	| { call: "pick"; hash: string | null }
+	| { call: "file"; name: string; text: string }
+	| { call: "clear-file" }
+	/** Сдвиг целиком, мс, а не прибавка. */
+	| { call: "offset"; ms: number }
+	/** Реплики вокруг текущего места для «эта реплика звучит сейчас». */
+	| { call: "near" }
+	| { call: "align"; cueId: string };
+
+export interface NearCue {
+	id: string;
+	text: string;
+	startMs: number;
+	now: boolean;
+}
+
+export type PanelAnswer =
+	| { ok: true; cues?: number; near?: NearCue[] }
+	| { ok: false; error: string };
 
 /** Предел размера файла субтитров: больше — не субтитры. */
 export const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
