@@ -42,6 +42,8 @@ export function attachAudioPrompt(deps: {
 		wordsOf(videoKey: string): Promise<WordRow[]>;
 		peeksOf(videoKey: string): Promise<PeekRow[]>;
 	};
+	/** Отвечать ли на сообщения сбора (Л6): на любом сайте — только главный кадр. */
+	accept?: () => boolean;
 }) {
 	let on = true;
 	let ad = false;
@@ -103,9 +105,10 @@ export function attachAudioPrompt(deps: {
 			} satisfies CollectRequest)) as string | undefined) ?? "",
 	});
 	deps.player.onFrame((ms) => prompt.tick(ms));
-	servePageRing();
+	servePageRing(deps.accept);
 	browser.runtime.onMessage.addListener((msg) => {
 		const req = msg as CollectRequest | undefined;
+		if (deps.accept && !deps.accept()) return;
 		if (req?.channel === AUDIO_CHANNEL && req.op === "collect-result")
 			prompt.result(req);
 	});

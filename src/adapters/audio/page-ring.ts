@@ -105,11 +105,15 @@ export async function closePageRing() {
 	await closeRing(current);
 }
 
-/** `ring-*` от фона, когда сбор идёт через звук страницы. */
-export function servePageRing() {
+/**
+ * `ring-*` от фона, когда сбор идёт через звук страницы. `accept` — отвечать ли этому кадру (Л6:
+ * на любом сайте — только главный).
+ */
+export function servePageRing(accept?: () => boolean) {
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const req = msg as CollectRequest | undefined;
 		if (req?.channel !== AUDIO_CHANNEL) return;
+		if (accept && !accept()) return;
 		if (req.op === "ring-open") {
 			if (req.source !== "page") return;
 			sendResponse(

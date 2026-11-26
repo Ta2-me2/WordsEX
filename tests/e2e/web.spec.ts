@@ -14,13 +14,21 @@ import {
 import { contentKey } from "../../src/core/content-key";
 import { parseSubtitleFile } from "../../src/core/formats/parse";
 import {
+	AUTOPLAY,
+	bridgeSnapshot,
 	fixture,
+	inboxFiles,
+	packEntries,
+	readAudio,
 	readDb,
 	readDownloads,
+	readPeeks,
 	readSession,
 	serveVideo,
 	spyDownloads,
 	tabIdByUrl,
+	useTone,
+	withBridge,
 	withExtension,
 } from "./helpers";
 
@@ -1586,4 +1594,186 @@ test("Л6a: сдвиг попадает в экспорт субтитров", a
 			"1\n00:00:02,000 --> 00:00:04,000\nNobody told me about the meeting.",
 		);
 	});
+});
+
+// Этап Л6b: «Собрать аудио» и плашка конца серии в кадре плеера; пакет в Words через мост.
+
+const SECOND_CUE = "What are you doing here with them?";
+
+/** «Не расслышал» на второй реплике (5–7 с): ← в «на слух» — запись в дневнике и пауза в конце. */
+async function peekSecond(player: Frame, context: BrowserContext) {
+	await pauseAt(player, 6000);
+	await player
+		.locator("video")
+		.first()
+		.click({ position: { x: 100, y: 100 } });
+	await player.page().keyboard.press("ArrowLeft");
+	await expect(cueLines(player)).toHaveText(SECOND_CUE);
+	await pausedAtEnd(player, [5000, 7000]);
+	await expect.poll(async () => (await readPeeks(context)).length).toBe(1);
+}
+
+/** Сбор из панели «Серия»: одна фраза без звука → «Собрать аудио» → клип в БД. */
+async function collectOne(
+	context: BrowserContext,
+	id: string,
+	page: Page,
+	tabId: number,
+) {
+	await useTone(context);
+	const panel = await episodePanel(context, id, tabId);
+	await expect(panel.getByTestId("collect-missing")).toHaveText("No audio: 1");
+	await expect(panel.getByTestId("collect-button")).toBeEnabled({
+		timeout: 10_000,
+	});
+	await panel.getByTestId("collect-button").click();
+	await page.bringToFront();
+	await expect
+		.poll(async () => (await readAudio(context)).length, { timeout: 60_000 })
+		.toBe(1);
+	await panel.bringToFront();
+	await expect(panel.getByTestId("collect-progress")).toContainText(
+		"Collected 1 of 1, failed 0",
+	);
+	return panel;
+}
+
+test("Л6b: «Собрать аудио» на сайте — клип фразы в БД, видео на месте", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page, player, tabId } = await openL4(
+				context,
+				id,
+				"/episode/l3",
+				true,
+			);
+			await peekSecond(player, context);
+			const origin = (await videoState(player)).ms;
+			await collectOne(context, id, page, tabId);
+			const [clip] = await readAudio(context);
+			expect(clip?.seconds).toBeGreaterThan(1.5);
+			expect(clip?.seconds).toBeLessThan(3);
+			const [peek] = await readPeeks(context);
+			expect(peek?.audioKey).toBe(clip?.id);
+			// В конце видео встаёт на паузу на прежнем месте.
+			await expect
+				.poll(async () => (await videoState(player)).paused)
+				.toBe(true);
+			expect(Math.abs((await videoState(player)).ms - origin)).toBeLessThan(
+				300,
+			);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+test("Л6b: пакет в Words — колода «Декстер › S01E01 · на слух», источник со ссылкой на страницу", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const { page, player, tabId } = await openL4(
+				context,
+				id,
+				"/episode/l3",
+				true,
+			);
+			await peekSecond(player, context);
+			await collectOne(context, id, page, tabId);
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			const [name] = inboxFiles(bridge.dataDir);
+			const { manifest } = packEntries(bridge.dataDir, name ?? "");
+			const parent = manifest.decks.find((d) => d.name === "Декстер");
+			const hear = manifest.decks.find((d) => d.name === "S01E01 · на слух");
+			expect(parent).toBeTruthy();
+			expect(hear?.parentID).toBe(parent?.id);
+			const phrase = manifest.entries.find((e) => e.kind === "phrase");
+			expect(phrase?.term).toBe(SECOND_CUE);
+			expect(phrase?.audio?.file).toMatch(/^Media\//);
+			expect(phrase?.source).toEqual({
+				label: "Декстер S01E01 · 0:05",
+				url: "https://site.test/episode/l3",
+			});
+		},
+		{
+			snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z"),
+			args: AUTOPLAY,
+		},
+	);
+});
+
+test("Л6b: конец серии — «Save audio to Words?» в кадре плеера, Record пишет клип", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { player } = await openL4(context, id, "/episode/l3", true);
+			await peekSecond(player, context);
+			await useTone(context);
+			const prompt = player.getByTestId("audio-prompt");
+			await expect(prompt).toHaveCount(0);
+			await player
+				.locator("#rootVideoEl_html5_api")
+				.evaluate((v: HTMLVideoElement) => {
+					v.currentTime = Math.max(0, v.duration - 2);
+					void v.play();
+				});
+			await expect(prompt).toContainText("Save audio for 1 phrase to Words?", {
+				timeout: 10_000,
+			});
+			await player.getByTestId("audio-prompt-record").click();
+			await expect(player.getByTestId("audio-prompt-done")).toHaveText(
+				"Audio sent to Words ✓",
+				{ timeout: 60_000 },
+			);
+			expect((await readAudio(context)).length).toBe(1);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+test("Л6b: кадр перестал быть главным — сбор ведёт только главный", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const {
+				page,
+				player: old,
+				tabId,
+			} = await openL4(context, id, "/episode/l4", true);
+			await pauseAt(old, 1000);
+			await clearStatus(context, tabId);
+			await page.setViewportSize({ width: 1280, height: 1400 });
+			await addPlayer(page, "https://player.test/s/l4-plain", 1200, 675);
+			let next: Frame | null = null;
+			await expect
+				.poll(() => {
+					next = page.frame({ url: /player\.test\/s\/l4-plain/ });
+					return next !== null;
+				})
+				.toBe(true);
+			const fresh = next as unknown as Frame;
+			await expect(fresh.locator("#words-ex-button")).toHaveCount(1, {
+				timeout: 15_000,
+			});
+			await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+			await expect(old.locator("#words-ex-overlay")).toBeHidden();
+
+			await peekSecond(fresh, context);
+			await collectOne(context, id, page, tabId);
+			// Прежний кадр видео не трогал: сбор шёл в новом главном.
+			const before = await videoState(old);
+			expect(before.paused).toBe(true);
+			expect(Math.abs(before.ms - 1000)).toBeLessThan(100);
+		},
+		"",
+		AUTOPLAY,
+	);
 });

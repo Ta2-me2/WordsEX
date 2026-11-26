@@ -1,6 +1,7 @@
 import { effect, signal } from "@preact/signals";
 import { browser } from "#imports";
 import { createCollection } from "../../../core/collection";
+import type { Cue } from "../../../core/cues";
 import {
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
@@ -37,6 +38,8 @@ import {
 import { createTranslation } from "../../../core/translate-runner";
 import { translateWord } from "../../../core/word-card";
 import { createDbClient } from "../../../db/messages";
+import { attachAudioPrompt } from "../../audio/audio-prompt-page";
+import { attachAudioCollect } from "../../audio/collect-page";
 import { listenReplay } from "../../replay";
 import {
 	extensionSettings,
@@ -76,8 +79,8 @@ import { createWebSource } from "./source";
 
 // Сессия «любого сайта» в кадре с главным видео (этапы Л3–Л4, DECISIONS п. 204, 215, 218–220): те же
 // связи, что в `youtube.content.ts`, но источник — `createWebSource`, а плеер — общий HTML5. Оверлей и
-// кнопка стоят в корне плеера (`findPlayer`), субтитры плеера прячет `createNativeHider`. Записи
-// аудио и плашки конца серии здесь нет: это этап Л6.
+// кнопка стоят в корне плеера (`findPlayer`), субтитры плеера прячет `createNativeHider`. Сбор аудио
+// и плашка конца серии (Л6, DECISIONS п. 234) — только в главном кадре.
 
 export interface WebSession {
 	/** Главное видео сменилось: плеер, оверлей и источник переезжают на него. */
@@ -125,6 +128,8 @@ export function startWebSession(deps: {
 }): WebSession {
 	const { hello, catcher, main, others, first } = deps;
 	let found = findPlayer(first);
+	// Главное видео сейчас: скорость для сбора аудио и длина для плашки конца серии (Л6).
+	let video = first;
 	const player = createHtml5Player(first, {
 		current() {
 			const video = main();
@@ -230,8 +235,34 @@ export function startWebSession(deps: {
 		},
 	});
 
+	// Кадр перестал быть главным (Л4b): всё как у выключенного, клавиши — новому главному.
+	const suspended = signal(false);
+	// Сбор аудио и плашку ведёт только главный кадр: фон шлёт их сообщения во все кадры (Л6).
+	const accept = () => !suspended.peek();
+	let release = () => {};
+	let context: () => { videoKey?: string; cues: readonly Cue[] } = () => ({
+		cues: [],
+	});
+	// Конец серии — предложить записать аудио (27j). Время — видео, без сдвига: «за 30 с до конца»
+	// считается от длины видео (Л6).
+	const audioPrompt = attachAudioPrompt({
+		player,
+		video: () => video,
+		enabled: () => tab.enabled.peek() && !suspended.peek(),
+		context: () => context(),
+		store: db,
+		accept,
+	});
+
 	// Кнопка Words EX: в панели известного плеера или плавающая в углу (Л4).
-	const controls = mountPowerButton(found.root, tab, translation, "60px");
+	const controls = mountPowerButton(
+		found.root,
+		tab,
+		translation,
+		"60px",
+		false,
+		audioPrompt,
+	);
 	const chrome = createWebChrome(found);
 	chrome.placeButton(controls.button);
 	chrome.onControls(overlay.setControls);
@@ -244,8 +275,6 @@ export function startWebSession(deps: {
 		notice: controls.notice,
 	});
 
-	// Кадр перестал быть главным (Л4b): всё как у выключенного, клавиши — новому главному.
-	const suspended = signal(false);
 	let nativeVisible = true;
 	const applyNative = () => {
 		const visible = nativeVisible || suspended.peek();
@@ -272,6 +301,18 @@ export function startWebSession(deps: {
 		diary: db,
 	});
 	listenReplay(session.replay);
+	release = session.release;
+	context = session.context;
+	// «Собрать аудио» (F8): плеер со сдвигом — реплики во времени субтитров, перемотка во времени
+	// видео (Л6, п. 234).
+	attachAudioCollect({
+		player: shifted,
+		video: () => video,
+		release: () => release(),
+		context: () => context(),
+		onProgress: (p) => audioPrompt.progress(p),
+		accept,
+	});
 	effect(() => {
 		const hidden = suspended.value;
 		overlay.setHidden(hidden);
@@ -412,6 +453,7 @@ export function startWebSession(deps: {
 			suspended.value = !main;
 		},
 		videoChanged(next) {
+			video = next;
 			player.setVideo(next);
 			const nextFound = findPlayer(next);
 			if (nextFound.root !== found.root) {

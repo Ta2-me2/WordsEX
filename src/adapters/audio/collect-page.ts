@@ -48,6 +48,11 @@ export function attachAudioCollect(deps: {
 		/** Сколько примерно осталось, мс. */
 		leftMs?: number;
 	}) => void;
+	/**
+	 * Отвечать ли на команды сбора (Л6): фон шлёт их во все кадры вкладки, а на любом сайте сбор
+	 * ведёт только главный кадр. Нет — отвечает всегда.
+	 */
+	accept?: () => boolean;
 }): void {
 	const timeline = createTimeline();
 
@@ -193,6 +198,7 @@ export function attachAudioCollect(deps: {
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const req = msg as CollectRequest | undefined;
 		if (req?.channel !== AUDIO_CHANNEL) return;
+		if (deps.accept && !deps.accept()) return;
 		if (req.op === "collect-stop") {
 			stopped = true;
 			return;

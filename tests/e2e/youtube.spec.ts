@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,6 +8,7 @@ import { deckFullName } from "../../src/core/outbox";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
 	AUTOPLAY,
+	bridgeSnapshot,
 	chooseDisplay,
 	chooseProvider,
 	type FakeCloudOptions,
@@ -16,8 +17,10 @@ import {
 	fakeTranslator,
 	fixture,
 	importKnownPack,
+	inboxFiles,
 	isOn,
 	openEpisodePanel,
+	packEntries,
 	peekCounts,
 	powerMode,
 	readAll,
@@ -3717,12 +3720,6 @@ test("импорт из Words: «Обновить» заменяет списо�
 
 // Мост к Words (этап М3): поддельный посредник из tools/fake-bridge, настоящий Native Messaging.
 // Слова приходят из `snapshot.json` посредника; вкладка перечитывает их при возврате.
-const bridgeSnapshot = (terms: string[], changedAt: string) => ({
-	changedAt,
-	profiles: [{ id: "P", learningCode: "en", nativeCode: "ru" }],
-	decks: [{ id: "D", name: "Friends" }],
-	entries: terms.map((term) => ({ profileID: "P", deckID: "D", term })),
-});
 
 /** Вкладка «вернулась»: контент-скрипт слушает `visibilitychange` на документе. */
 const returnToTab = (page: Page) =>
@@ -3845,14 +3842,6 @@ test("мост к Words: удалил все слова в Words — подсв�
 
 // Запись в Words (этап М4): «+» кладёт пакет из одного слова в `Inbox` поддельного посредника, ✓ —
 // команду `.wordsremove` за ним; нет связи — очередь ждёт.
-const inboxFiles = (dataDir: string) => {
-	const inbox = join(dataDir, "Inbox");
-	return existsSync(inbox)
-		? readdirSync(inbox)
-				.filter((name) => !name.endsWith(".tmp"))
-				.sort()
-		: [];
-};
 const packOf = (dataDir: string, name: string) => {
 	const files = unzipSync(
 		new Uint8Array(readFileSync(join(dataDir, "Inbox", name))),
@@ -3981,23 +3970,6 @@ test("запись в Words: добавил и отменил, пока мост
 });
 
 // Пакет сбора (М4b): «Собрать аудио» кладёт в Inbox второй пакет — клип слова и фраза-карточка.
-const packEntries = (dataDir: string, name: string) => {
-	const files = unzipSync(
-		new Uint8Array(readFileSync(join(dataDir, "Inbox", name))),
-	);
-	const manifest = JSON.parse(
-		new TextDecoder().decode(files["words.json"]),
-	) as {
-		decks: { id: string; name: string }[];
-		entries: {
-			term: string;
-			kind?: string;
-			exampleAudio?: { file: string };
-			audio?: { file: string };
-		}[];
-	};
-	return { manifest, files };
-};
 const e2sHearDeck = async (context: BrowserContext) =>
 	deckFullName((await readDb(context, "videos", "youtube:e2s")) as never, true);
 

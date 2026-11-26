@@ -1,6 +1,8 @@
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -1035,3 +1037,43 @@ export async function readSession<T>(
 		return (await chrome.storage.session.get(name))[name];
 	}, key) as Promise<T | undefined>;
 }
+
+// Мост к Words (этапы М3, М4, Л6): снимок поддельного посредника и пакеты в его `Inbox`.
+
+/** Снимок Words для `snapshot.json` посредника: профиль en→ru, колода Friends. */
+export const bridgeSnapshot = (terms: string[], changedAt: string) => ({
+	changedAt,
+	profiles: [{ id: "P", learningCode: "en", nativeCode: "ru" }],
+	decks: [{ id: "D", name: "Friends" }],
+	entries: terms.map((term) => ({ profileID: "P", deckID: "D", term })),
+});
+
+/** Пакеты, дошедшие до посредника, по порядку имён. */
+export const inboxFiles = (dataDir: string) => {
+	const inbox = join(dataDir, "Inbox");
+	return existsSync(inbox)
+		? readdirSync(inbox)
+				.filter((name) => !name.endsWith(".tmp"))
+				.sort()
+		: [];
+};
+
+/** `words.json` и все файлы пакета из `Inbox`. */
+export const packEntries = (dataDir: string, name: string) => {
+	const files = unzipSync(
+		new Uint8Array(readFileSync(join(dataDir, "Inbox", name))),
+	);
+	const manifest = JSON.parse(
+		new TextDecoder().decode(files["words.json"]),
+	) as {
+		decks: { id: string; name: string; parentID?: string }[];
+		entries: {
+			term: string;
+			kind?: string;
+			exampleAudio?: { file: string };
+			audio?: { file: string };
+			source?: { label: string; url?: string };
+		}[];
+	};
+	return { manifest, files };
+};
