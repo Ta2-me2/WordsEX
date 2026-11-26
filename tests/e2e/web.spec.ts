@@ -26,6 +26,7 @@ import {
 	readSession,
 	serveVideo,
 	spyDownloads,
+	TAB_SHARE,
 	tabIdByUrl,
 	useTone,
 	withBridge,
@@ -1735,6 +1736,46 @@ test("Л6b: конец серии — «Save audio to Words?» в кадре п�
 		},
 		"",
 		AUTOPLAY,
+	);
+});
+
+// Dia (ручная проверка Л6): права на `tabCapture` клавиша не даёт, а «поделиться вкладкой» в чужом
+// iframe запрещено (`display-capture`) — запрос делает верхняя страница, кольцо живёт там.
+test("Л6b: без права на запись Record в кадре плеера пишет звук через «поделиться вкладкой» верхней страницы", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { player } = await openL4(context, id, "/episode/l3", true);
+			await peekSecond(player, context);
+			// Звук вкладки: видео двойника немое — тон из кадра плеера.
+			await player.evaluate(() => {
+				const ctx = new AudioContext();
+				const osc = ctx.createOscillator();
+				osc.connect(ctx.destination);
+				osc.start();
+				void ctx.resume();
+			});
+			await player
+				.locator("#rootVideoEl_html5_api")
+				.evaluate((v: HTMLVideoElement) => {
+					v.currentTime = Math.max(0, v.duration - 2);
+					void v.play();
+				});
+			await expect(player.getByTestId("audio-prompt")).toContainText(
+				"Save audio for 1 phrase to Words?",
+				{ timeout: 10_000 },
+			);
+			await player.getByTestId("audio-prompt-record").click();
+			await expect(player.getByTestId("audio-prompt-done")).toHaveText(
+				"Audio sent to Words ✓",
+				{ timeout: 60_000 },
+			);
+			await expect(player.getByTestId("audio-prompt-shortcut")).toHaveCount(0);
+			expect((await readAudio(context)).length).toBe(1);
+		},
+		"",
+		[...AUTOPLAY, TAB_SHARE],
 	);
 });
 

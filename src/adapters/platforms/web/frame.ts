@@ -1,5 +1,6 @@
 import { browser } from "#imports";
 import { listenKeys } from "../../../core/keys";
+import { servePageRing } from "../../audio/page-ring";
 import { powerStore } from "../../settings";
 import { createTranslatorPack } from "../../translators/pack";
 import { createCatcher } from "./catcher";
@@ -63,6 +64,9 @@ async function boot() {
 		delete window.__wordsExWeb;
 		return;
 	}
+
+	// Кольцо звука «поделиться вкладкой» для кадра плеера живёт здесь (Л6): в чужом iframe его не открыть.
+	if (window === window.top) servePageRing();
 
 	// Верхняя страница переводит за кадры чужих доменов: у неё переводчик Chrome разрешён (Л4c).
 	const host =

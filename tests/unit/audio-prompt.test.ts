@@ -145,6 +145,17 @@ describe("подсказка о записи", () => {
 		expect(prompt.view.value?.kind).toBe("done");
 	});
 
+	it("клавиша без права на запись (Dia) — вопрос с «Record», а не ошибка Chrome", async () => {
+		const prompt = createAudioPrompt(deps);
+		const noRight = "Error: Extension has not been invoked (see activeTab)";
+		await prompt.result({ ok: false, error: noRight });
+		expect(prompt.view.value).toEqual({ kind: "ask", phrases: 3 });
+		pending = 0;
+		const fresh = createAudioPrompt(deps);
+		await fresh.result({ ok: false, error: noRight });
+		expect(fresh.view.value).toEqual({ kind: "nothing" });
+	});
+
 	it("автопереход: вопрос про прежнюю серию убираем", async () => {
 		const prompt = createAudioPrompt(deps);
 		await tickAt(prompt, 1_480_000);

@@ -168,6 +168,11 @@ export type CollectRequest =
 			streamId?: string;
 	  }
 	| { channel: typeof AUDIO_CHANNEL; op: "ring-close" }
+	/**
+	 * Открыть кольцо звука страницы в верхнем кадре вкладки (Л6): из чужого iframe «поделиться
+	 * вкладкой» нельзя (`display-capture`), а нажатие в кадре засчитывается и верхней странице.
+	 */
+	| { channel: typeof AUDIO_CHANNEL; op: "page-ring-open" }
 	| {
 			channel: typeof AUDIO_CHANNEL;
 			op: "ring-cut";

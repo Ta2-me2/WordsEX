@@ -303,7 +303,13 @@ export function serveAudioCollect(db: WordsDb, afterCollect?: () => void) {
 						all.find((command) => command.name === COLLECT_COMMAND)?.shortcut ??
 						"",
 				);
-		else if (req.op === "collect-stop")
+		else if (req.op === "page-ring-open") {
+			const tabId = sender.tab?.id;
+			job =
+				tabId === undefined
+					? Promise.resolve({ ok: false, error: "no tab" })
+					: browser.tabs.sendMessage(tabId, req, { frameId: 0 });
+		} else if (req.op === "collect-stop")
 			job = (async () => {
 				const tabId = req.tabId ?? (await readCollectState())?.tabId;
 				if (tabId !== undefined)

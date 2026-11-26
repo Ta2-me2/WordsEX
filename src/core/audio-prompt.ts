@@ -187,16 +187,32 @@ export function createAudioPrompt(deps: AudioPromptDeps) {
 		 * Ответ фона на сбор, начатый клавишей (27j): ошибка или «нечего записывать» — видно на
 		 * странице, а не только в панели. Удачный старт покажет `progress`.
 		 */
-		result(answer: {
+		async result(answer: {
 			ok: boolean;
 			error?: string;
 			done?: number;
 			failed?: number;
 		}) {
-			const kind = view.peek()?.kind;
+			const current = view.peek();
+			const kind = current?.kind;
 			// Сбор шёл на странице — его итог уже показал `progress`.
 			if (kind === "recording" || kind === "done") return;
 			clearTimeout(hideTimer);
+			// Клавиша дошла, а права не дала (Dia, Л6): сырая ошибка Chrome не поможет — вопрос с
+			// «Record», он попросит поделиться вкладкой.
+			if (!answer.ok && deps.noRight(answer.error ?? "")) {
+				const videoKey = deps.context().videoKey;
+				const phrases =
+					current && "phrases" in current
+						? current.phrases
+						: videoKey
+							? await deps.pending(videoKey).catch(() => 0)
+							: 0;
+				if (videoKey) shownFor = videoKey;
+				view.value = phrases ? { kind: "ask", phrases } : { kind: "nothing" };
+				if (!phrases) hideTimer = setTimeout(hide, DONE_MS);
+				return;
+			}
 			if (!answer.ok) view.value = { kind: "error", error: answer.error ?? "" };
 			else if (!answer.done && !answer.failed) view.value = { kind: "nothing" };
 			else return;

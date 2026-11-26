@@ -106,21 +106,48 @@ export async function closePageRing() {
 }
 
 /**
- * `ring-*` от фона, когда сбор идёт через звук страницы. `accept` — отвечать ли этому кадру (Л6:
- * на любом сайте — только главный).
+ * Кольцо на звуке вкладки — из верхней страницы (Л6): в чужом iframe `getDisplayMedia` запрещён
+ * политикой `display-capture`, а нажатие в кадре засчитывается и всем его предкам. Звук вкладки
+ * один, откуда бы ни делился.
  */
-export function servePageRing(accept?: () => boolean) {
+export async function openTabRing(): Promise<{ ok: boolean; error?: string }> {
+	if (window === window.top) return openPageRing();
+	const answer = (await browser.runtime
+		.sendMessage({
+			channel: AUDIO_CHANNEL,
+			op: "page-ring-open",
+		} satisfies CollectRequest)
+		.catch((error: unknown) => ({ ok: false, error: String(error) }))) as
+		| { ok: boolean; error?: string }
+		| undefined;
+	return answer ?? { ok: false, error: "верхняя страница не ответила" };
+}
+
+let served = false;
+
+/**
+ * `ring-*` от фона, когда сбор идёт через звук страницы. Фон шлёт их всем кадрам вкладки —
+ * отвечает тот, у кого кольцо открыто (Л6: на любом сайте оно в верхней странице, а сбор — в
+ * кадре плеера). Верхняя страница ещё открывает кольцо по просьбе кадра (`page-ring-open`).
+ * Повторный вызов ничего не добавляет.
+ */
+export function servePageRing() {
+	if (served) return;
+	served = true;
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const req = msg as CollectRequest | undefined;
 		if (req?.channel !== AUDIO_CHANNEL) return;
-		if (accept && !accept()) return;
+		if (req.op === "page-ring-open") {
+			if (window !== window.top) return;
+			void openPageRing().then(sendResponse, (error: unknown) =>
+				sendResponse({ ok: false, error: String(error) }),
+			);
+			return true;
+		}
+		if (!held) return;
 		if (req.op === "ring-open") {
 			if (req.source !== "page") return;
-			sendResponse(
-				held
-					? { ok: true, sampleRate: held.ctx.sampleRate }
-					: { ok: false, error: "кольцо страницы не открыто" },
-			);
+			sendResponse({ ok: true, sampleRate: held.ctx.sampleRate });
 			return;
 		}
 		if (req.op === "ring-cut")

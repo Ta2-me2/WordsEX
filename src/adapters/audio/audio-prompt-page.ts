@@ -12,7 +12,7 @@ import {
 	onSettingsChange,
 } from "../settings";
 import { AUDIO_CHANNEL, type CollectRequest, noRight } from "./collect";
-import { declined, openPageRing, servePageRing } from "./page-ring";
+import { declined, openTabRing, servePageRing } from "./page-ring";
 
 type Answer = { ok: boolean; error?: string };
 
@@ -90,7 +90,7 @@ export function attachAudioPrompt(deps: {
 		record: async () => {
 			const first = await collect();
 			if (first.ok || !noRight(first.error ?? "")) return first;
-			const opened = await openPageRing();
+			const opened = await openTabRing();
 			if (!opened.ok)
 				return declined(opened.error ?? "")
 					? first
@@ -105,12 +105,12 @@ export function attachAudioPrompt(deps: {
 			} satisfies CollectRequest)) as string | undefined) ?? "",
 	});
 	deps.player.onFrame((ms) => prompt.tick(ms));
-	servePageRing(deps.accept);
+	servePageRing();
 	browser.runtime.onMessage.addListener((msg) => {
 		const req = msg as CollectRequest | undefined;
 		if (deps.accept && !deps.accept()) return;
 		if (req?.channel === AUDIO_CHANNEL && req.op === "collect-result")
-			prompt.result(req);
+			void prompt.result(req);
 	});
 	return prompt;
 }
