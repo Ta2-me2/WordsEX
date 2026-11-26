@@ -268,8 +268,10 @@ export interface OverlayOptions {
 			Collection,
 			"saved" | "add" | "refine" | "remove" | "ready"
 		>;
-		/** Слова из импорта Words (F10): только подсветка. */
+		/** Слова из импорта Words (F10): подсветка и неактивная ✓ в попапе. */
 		known?: ReadonlySignal<readonly Pick<SavedWord, "lemmas">[]>;
+		/** Галочка «Подсветка слов из Words» (26.11.2026): снята — слова из Words не зелёные. */
+		knownHighlight?: ReadonlySignal<boolean>;
 	};
 	/** Редактор субтитров (27f): место, размер, шрифт и цвет; нет — как раньше. */
 	look?: SubtitleStyleControl;
@@ -414,6 +416,14 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 		setNative(visible: boolean) {
 			if (visible) hideNative.remove();
 			else if (!hideNative.isConnected) document.head.append(hideNative);
+		},
+		/** CSS, прячущий субтитры сайта, сменился (Л4: найден элемент реплики чужого плеера). */
+		setNativeCss(css: string) {
+			hideNative.textContent = css;
+		},
+		/** Кадр перестал быть главным (Л4): плашка не видна, пока он не станет главным снова. */
+		setHidden(hidden: boolean) {
+			host.style.display = hidden ? "none" : "";
 		},
 	};
 }
@@ -646,7 +656,8 @@ function createPopup(
 		const cue = shown.value;
 		const found = articles.value;
 		const saved = words.collection?.saved.value ?? [];
-		const known = words.known?.value ?? [];
+		const known =
+			words.knownHighlight?.value === false ? [] : (words.known?.value ?? []);
 		if (!cue || !found || (!saved.length && !known.length)) return NO_TOKENS;
 		return savedTokens(tokenize(cue.text), found, [...saved, ...known]);
 	});

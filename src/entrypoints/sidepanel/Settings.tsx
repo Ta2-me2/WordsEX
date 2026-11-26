@@ -33,6 +33,8 @@ import {
 	HOVER_PAUSE_KEY,
 	isDisplay,
 	isHoverPause,
+	isKnownHighlight,
+	KNOWN_HIGHLIGHT_KEY,
 } from "../../core/display";
 import { t } from "../../core/i18n";
 import type { Display } from "../../core/translation";
@@ -204,6 +206,7 @@ export function Settings() {
 	const [confirm, setConfirm] = useState(true);
 	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
 	const [hoverPause, setHoverPause] = useState(true);
+	const [knownHighlight, setKnownHighlight] = useState(true);
 	const [audioPrompt, setAudioPrompt] = useState(true);
 	const [shortcut, setShortcut] = useState("");
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
@@ -221,8 +224,10 @@ export function Settings() {
 				DISPLAY_KEY,
 				HOVER_PAUSE_KEY,
 				AUDIO_PROMPT_KEY,
+				KNOWN_HIGHLIGHT_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c, d, h, r]) => {
+		).then(([p, a, g, m, f, c, d, h, r, k]) => {
+			setKnownHighlight(isKnownHighlight(k));
 			setAudioPrompt(isAudioPrompt(r));
 			if (isProvider(p)) setProvider(p);
 			setSaved({
@@ -419,6 +424,12 @@ export function Settings() {
 					testId="hover-pause"
 					checked={hoverPause}
 					onChange={put(HOVER_PAUSE_KEY, setHoverPause)}
+				/>
+				<Toggle
+					label={t("Highlight words from Words", "Подсветка слов из Words")}
+					testId="known-highlight"
+					checked={knownHighlight}
+					onChange={put(KNOWN_HIGHLIGHT_KEY, setKnownHighlight)}
 				/>
 			</fieldset>
 			<p class="footnote">

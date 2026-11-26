@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_DISPLAY,
+	isKnownHighlight,
 	loadDisplay,
 	type SettingsStore,
 } from "../../src/core/display";
@@ -64,5 +65,13 @@ describe("loadDisplay", () => {
 
 	it("без хранилища — по умолчанию", () => {
 		expect(loadDisplay(null).value).toBe("blur");
+	});
+});
+
+describe("isKnownHighlight", () => {
+	it("подсветка слов из Words включена, пока галочку не сняли явно", () => {
+		expect(isKnownHighlight(undefined)).toBe(true);
+		expect(isKnownHighlight(true)).toBe(true);
+		expect(isKnownHighlight(false)).toBe(false);
 	});
 });

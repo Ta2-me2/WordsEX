@@ -2,13 +2,28 @@
 // чтобы их проверяли модульные тесты. Кадр, фон и панель импортируют отсюда.
 
 import { type SubFormat, sniffFormat } from "../../../core/formats/sniff";
+import {
+	chooseMainFrame,
+	isSubtitleUrl,
+	pathAndQuery,
+	pickMainVideo,
+	type VideoInfo,
+} from "./detect";
 
 export const WEB_PROBE = "words-ex:web-probe";
 export const PROBE_SCRIPT = "/content-scripts/web-probe.js";
 export const probeKey = (tabId: number) => `words-ex:web-probe:${tabId}`;
 
 // Формат по содержимому живёт в ядре (этап Л2); проба берёт его оттуда.
-export { type SubFormat, sniffFormat };
+// Главное видео, кадр и адреса субтитров переехали в `detect.ts` (этап Л3); проба берёт их оттуда.
+export {
+	chooseMainFrame,
+	isSubtitleUrl,
+	pickMainVideo,
+	type SubFormat,
+	sniffFormat,
+	type VideoInfo,
+};
 
 export interface PlaylistInfo {
 	/** HLS `EXT-X-MEDIA TYPE=SUBTITLES` / DASH `AdaptationSet` с текстом. */
@@ -19,19 +34,6 @@ export interface PlaylistInfo {
 	segments: number;
 	/** Самое частое расширение этих адресов: `vtt`, `ts`, `m4s`, `""`. */
 	segmentExt: string;
-}
-
-export interface VideoInfo {
-	width: number;
-	height: number;
-	/** `NaN` → `null`. */
-	durationSec: number | null;
-	/** `duration === Infinity`. */
-	live: boolean;
-	/** `currentSrc`, не больше 200 символов. */
-	src: string;
-	paused: boolean;
-	visible: boolean;
 }
 
 export interface FetchResult {
@@ -181,29 +183,6 @@ export type ProbeMessage = {
 
 // ───────────────────────── адреса ─────────────────────────
 
-function pathAndQuery(
-	url: string,
-): { path: string; query: URLSearchParams } | null {
-	try {
-		const u = new URL(url);
-		return { path: u.pathname.toLowerCase(), query: u.searchParams };
-	} catch {
-		return null;
-	}
-}
-
-const SUB_EXT = /\.(vtt|webvtt|srt|ass|ssa|ttml|dfxp)$/;
-const SUB_QUERY = /^(vtt|webvtt|srt|ass|ssa|ttml|dfxp)$/i;
-
-export function isSubtitleUrl(url: string): boolean {
-	const parts = pathAndQuery(url);
-	if (!parts) return false;
-	if (SUB_EXT.test(parts.path)) return true;
-	return ["format", "fmt", "type", "ext"].some((key) =>
-		SUB_QUERY.test(parts.query.get(key) ?? ""),
-	);
-}
-
 export function isPlaylistUrl(url: string): boolean {
 	const parts = pathAndQuery(url);
 	return !!parts && /\.(m3u8|mpd)$/.test(parts.path);
@@ -318,37 +297,6 @@ export function playlistInfo(text: string): PlaylistInfo {
 }
 
 // ───────────────────────── видео и кадры ─────────────────────────
-
-const area = (v: { width: number; height: number }) => v.width * v.height;
-
-/** Индекс главного видео: видимое, самое большое, с длительностью или прямой эфир. -1 — нет. */
-export function pickMainVideo(videos: VideoInfo[]): number {
-	let best = -1;
-	let bestArea = 0;
-	videos.forEach((video, index) => {
-		const hasLength = (video.durationSec ?? 0) > 0 || video.live;
-		if (!video.visible || !hasLength) return;
-		if (best < 0 || area(video) > bestArea) {
-			best = index;
-			bestArea = area(video);
-		}
-	});
-	return best;
-}
-
-/** `frameId` кадра с самым большим главным видео; нет такого — `null`. */
-export function chooseMainFrame(
-	frames: { frameId: number; main: number; videos: VideoInfo[] }[],
-): number | null {
-	let best: { frameId: number; size: number } | null = null;
-	for (const frame of frames) {
-		const video = frame.videos[frame.main];
-		if (frame.main < 0 || !video) continue;
-		const size = area(video);
-		if (!best || size > best.size) best = { frameId: frame.frameId, size };
-	}
-	return best?.frameId ?? null;
-}
 
 export function isSameCaption(a: CaptionItem[], b: CaptionItem[]): boolean {
 	return (

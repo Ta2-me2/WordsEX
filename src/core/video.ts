@@ -1,7 +1,7 @@
 import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
 
-export type Platform = "youtube" | "netflix";
+export type Platform = "youtube" | "netflix" | "web";
 export type TrackKind = "human" | "asr" | "cc";
 
 /** Что за видео открыто (SPEC §5, `videos`). Серия Netflix: `show`, `season?`, `episode`, `title` — название серии. */
@@ -14,6 +14,10 @@ export interface VideoMeta {
 	episode?: number;
 	channel?: string;
 	durationMs: number;
+	/** Только у `web` (F15): хост верхней страницы. */
+	site?: string;
+	/** Только у `web`: адрес верхней страницы, откуда открыли видео. */
+	pageUrl?: string;
 }
 
 /** Дорожка в кэше (SPEC §5, `tracks`): вывод парсера до очистки — очистка в ядре (DECISIONS п. 39). */

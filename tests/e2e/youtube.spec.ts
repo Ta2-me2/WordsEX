@@ -3676,6 +3676,28 @@ test("импорт из Words: слово из Words — в попапе неа�
 	});
 });
 
+test("импорт из Words: галочка «Подсветка слов из Words» снята — слово не зелёное, ✓ в попапе остаётся", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack([{ term: "run" }]));
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(page, 1);
+		await expect(savedWords(page)).toHaveText(["run"], DICT_LOAD);
+
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await panel.getByTestId("known-highlight").uncheck();
+		await expect(savedWords(page)).toHaveCount(0);
+		await word(page, "run").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(page.getByTestId("word-known")).toBeDisabled();
+
+		await panel.getByTestId("known-highlight").check();
+		await page.mouse.move(5, 5);
+		await expect(savedWords(page)).toHaveText(["run"]);
+	});
+});
+
 test("импорт из Words: «Обновить» заменяет список, открытая вкладка перекрашивается сама", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const panel = await context.newPage();

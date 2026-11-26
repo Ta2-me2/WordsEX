@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { serveAudioCollect } from "../adapters/audio/collect-background";
+import { serveWeb } from "../adapters/platforms/web/background";
 import { serveWebProbe } from "../adapters/platforms/web/probe-background";
 import {
 	ANTHROPIC_KEY,
@@ -165,6 +166,8 @@ export default defineBackground(() => {
 	drain();
 	serveTabStatus();
 	serveAudioCollect(db, drain);
+	// Любые сайты (Л3): включение, регистрация скрипта, вставка в кадры, скачивание субтитров.
+	serveWeb();
 	if (import.meta.env.DEV || import.meta.env.WXT_E2E) {
 		serveBridgeProbe();
 		serveWebProbe();

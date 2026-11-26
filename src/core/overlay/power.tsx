@@ -358,6 +358,8 @@ export function mountPowerButton(
 	 * YouTube на весь экран, «Следующая серия» Netflix. Плашки встают прямо над ними.
 	 */
 	setAskSpace(px: number): void;
+	/** Плашки и вспышка не видны (Л4: кадр перестал быть главным). */
+	setHidden(hidden: boolean): void;
 } {
 	let container = initial;
 	const button = document.createElement("button");
@@ -466,6 +468,9 @@ export function mountPowerButton(
 				"--words-ex-ask-bottom",
 				`${Math.max(ASK_MIN_PX, px + ASK_GAP_PX)}px`,
 			);
+		},
+		setHidden(hidden) {
+			host.style.display = hidden ? "none" : "";
 		},
 		// Сайт заменил контейнер плеера: плашки переезжают за ним.
 		moveTo(next) {

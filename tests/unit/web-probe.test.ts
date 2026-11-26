@@ -37,6 +37,8 @@ describe("isSubtitleUrl", () => {
 		"https://x.test/a.ttml",
 		"https://x.test/a.dfxp",
 		"https://x.test/api/sub?id=1&format=vtt",
+		// Wyzie Subs у плеера vidfast.vc (myflixerz): файл дорожки без расширения (п. 226).
+		"https://vidfast.vc/wyzie/7LTTmSswwE1PehX7TKuOFt2YHNYmO451CefIlUDuz_hpFPrw",
 	])("да: %s", (url) => expect(isSubtitleUrl(url)).toBe(true));
 
 	it.each([
@@ -45,6 +47,8 @@ describe("isSubtitleUrl", () => {
 		"https://x.test/a.mp4",
 		"https://vtt.example.com/app.js",
 		"https://x.test/subtitles/",
+		// Список дорожек Wyzie — не файл.
+		"https://vidfast.vc/wyzie?id=tt0773262&season=8&episode=12",
 		"not a url",
 	])("нет: %s", (url) => expect(isSubtitleUrl(url)).toBe(false));
 });

@@ -30,8 +30,10 @@ import type { Cue } from "../core/cues";
 import {
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
+	KNOWN_HIGHLIGHT_KEY,
 	loadDisplay,
 	loadHoverPause,
+	loadKnownHighlight,
 } from "../core/display";
 import { watchEpisode } from "../core/episode-status";
 import {
@@ -145,6 +147,9 @@ export default defineContentScript({
 				}),
 				collection,
 				known: known.words,
+				knownHighlight: loadKnownHighlight(extensionSettings(), (cb) =>
+					onSettingsChange([KNOWN_HIGHLIGHT_KEY], cb),
+				),
 			},
 		});
 		// Над «Skip Intro» и «Следующая серия»: их верх ~165 px над низом плеера в окне и на весь экран

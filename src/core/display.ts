@@ -61,3 +61,31 @@ export function loadHoverPause(
 	onChange?.(() => void read());
 	return enabled;
 }
+
+/** Подсветка слов из Words зелёным (F10, 26.11.2026): в Words тысячи слов — почти всё зелёное. */
+export const KNOWN_HIGHLIGHT_KEY = "words-ex:known-highlight";
+
+/** Подсветка слов из Words включена, пока галочку не сняли явно. */
+export const isKnownHighlight = (v: unknown) => v !== false;
+
+/**
+ * Настройка подсветки слов из Words на вкладке: сразу — включена, панель поменяла — на лету.
+ * Отмеченные в Words EX слова (коллекция) подсвечиваются всегда.
+ */
+export function loadKnownHighlight(
+	store: SettingsStore | null,
+	onChange?: (cb: () => void) => void,
+): ReadonlySignal<boolean> {
+	const enabled = signal(true);
+	if (!store) return enabled;
+	const read = () =>
+		store
+			.get(KNOWN_HIGHLIGHT_KEY)
+			.catch(() => undefined)
+			.then((saved) => {
+				enabled.value = isKnownHighlight(saved);
+			});
+	void read();
+	onChange?.(() => void read());
+	return enabled;
+}

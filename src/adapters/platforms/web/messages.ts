@@ -1,0 +1,79 @@
+import type { Key } from "../../../core/keys";
+import type { PackAvailability } from "../../../core/ports";
+import type { VideoInfo } from "./detect";
+
+// Сообщения «любых сайтов» (этап Л3): панель, кадры и фон. Без `#imports`, чтобы типы и ключи
+// импортировали и контент-скрипт, и панель, и тесты.
+
+export const WEB = "words-ex:web";
+/** Файл контент-скрипта `web` (`registration: "runtime"`, без `matches`). */
+export const WEB_SCRIPT = "/content-scripts/web.js";
+/** `id` динамической регистрации скрипта для включённых сайтов. */
+export const WEB_SCRIPT_ID = "words-ex-web";
+/** Включённые сайты: массив хостов верхних страниц в `storage.local`. */
+export const SITES_KEY = "words-ex:web-sites";
+/** Состояние вкладки в `storage.session`: главное видео по кадрам. */
+export const webTabKey = (tabId: number) => `words-ex:web:${tabId}`;
+
+/** Ответ фона кадру: кто он, на какой странице и включён ли сайт. */
+export interface Hello {
+	frameId: number;
+	/** Хост верхней страницы вкладки. */
+	site: string;
+	/** Адрес верхней страницы. */
+	pageUrl: string;
+	/** Заголовок вкладки: кадр плеера на чужом домене своего заголовка не видит. */
+	title: string;
+	enabled: boolean;
+}
+
+/** Скачанный файл: текст уже декодирован (BOM, UTF-16, windows-1251). */
+export interface FetchText {
+	ok: boolean;
+	status: number;
+	text: string;
+	error?: string;
+}
+
+export type EnableAnswer =
+	| { ok: true; host: string }
+	| { ok: false; error: "not-web" | "youtube-netflix" | string };
+
+export type WebMessage = {
+	channel: typeof WEB;
+} & ( // панель → фон
+	| { op: "enable"; tabId: number }
+	// кадр → фон; ответ Hello
+	| { op: "hello" }
+	// кадр → фон: вставить скрипт во все кадры вкладки
+	| { op: "inject" }
+	// кадр → фон; ответ { mainFrameId }
+	| { op: "video"; video: VideoInfo | null }
+	// фон → все кадры вкладки
+	| { op: "main-frame"; frameId: number | null }
+	// фон → кадр: жив ли ещё (ответ true); не ответил — кадра нет, его видео забываем
+	| { op: "ping" }
+	// кадр → фон; ответ FetchText
+	| { op: "fetch"; url: string }
+	// кадр → фон → главный кадр (Л4b): клавиша, нажатая не в главном кадре
+	| { op: "key"; key: Key }
+	// кадр → фон → верхняя страница (Л4c): переводчик Chrome верхней страницы
+	| {
+			op: "pack";
+			call: "availability" | "open" | "install" | "translate";
+			/** Только у `translate`: строки по одной, без `\n`. */
+			lines?: string[];
+			/** Ставит фон: кадр, приславший запрос (ему — ход скачивания). */
+			requester?: number;
+	  }
+	// верхняя страница → фон → кадр-заказчик: ход скачивания пакета 0…1
+	| { op: "pack-progress"; to: number; loaded: number }
+);
+
+/** Предел размера файла субтитров: больше — не субтитры. */
+export const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
+
+/** Ответ верхней страницы на `pack` (Л4c). */
+export type PackAnswer =
+	| { ok: true; availability?: PackAvailability; lines?: string[] }
+	| { ok: false; error: string };

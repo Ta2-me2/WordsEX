@@ -11,8 +11,11 @@ import {
 	type ProbeTab,
 	probeKey,
 } from "../../src/adapters/platforms/web/probe";
+import { contentKey } from "../../src/core/content-key";
+import { parseSubtitleFile } from "../../src/core/formats/parse";
 import {
 	fixture,
+	readDb,
 	readSession,
 	serveVideo,
 	tabIdByUrl,
@@ -27,18 +30,22 @@ const BUILD_DIR = resolve(".output/chrome-mv3");
 const note = (type: string, description: string) =>
 	test.info().annotations.push({ type, description });
 
-const SITE = (iframe: string) => `<!doctype html><html><head>
-<meta charset="utf-8"><title>Декстер 1 сезон 1 серия смотреть онлайн</title></head>
+const SITE = (
+	iframe: string,
+	title = "Декстер 1 сезон 1 серия смотреть онлайн",
+) => `<!doctype html><html><head>
+<meta charset="utf-8"><title>${title}</title></head>
 <body style="margin:0;height:3000px">
 <h1 style="height:60px">Декстер</h1>
 ${iframe}
 <script>
 window.pageKeys = 0;
 document.addEventListener("keydown", () => window.pageKeys++);
-window.addPlayer = () => {
+window.removePlayer = () => document.getElementById("player")?.remove();
+window.addPlayer = (src = "https://player.test/s/1", w = 960, h = 540) => {
 	const f = document.createElement("iframe");
-	f.src = "https://player.test/s/1";
-	f.width = 960; f.height = 540; f.allow = "fullscreen; autoplay";
+	f.src = src;
+	f.width = w; f.height = h; f.allow = "fullscreen; autoplay";
 	document.body.append(f);
 };
 </script></body></html>`;
@@ -73,6 +80,110 @@ setInterval(() => {
 }, 300);
 </script></body></html>`;
 
+// Двойник этапа Л3: файлы по XHR (`xhr`), родные `<track>` без `srclang` (`track`) или рекламное
+// `<video>` поверх главного, пока тест не вызовет `endAd()` (`ad`).
+const FRAME_L3 = (
+	kind: "xhr" | "track" | "ad",
+) => `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0">
+<div id="rootVideoEl" class="video-js" style="position:relative;width:960px;height:540px">
+<video id="rootVideoEl_html5_api" class="vjs-tech" src="/video.webm" muted style="width:100%;height:100%">${
+	kind === "track"
+		? '<track kind="subtitles" label="Eng. full - 1" src="/subtitles/l3_en.vtt"><track kind="subtitles" label="Рус. полные - 2" src="/subtitles/l3_ru.vtt">'
+		: ""
+}</video>
+<video src="/ad.webm" muted style="position:absolute;right:0;top:0;width:160px;height:90px"></video>
+${
+	kind === "ad"
+		? '<video id="ad" src="/ad.webm" muted autoplay loop style="position:absolute;left:0;top:0;width:100%;height:100%"></video>'
+		: ""
+}
+</div>
+<script>
+window.endAd = () => document.getElementById("ad")?.remove();
+${
+	kind === "track"
+		? ""
+		: `function loadSub(p) { const x = new XMLHttpRequest(); x.open("GET", p); x.send(); }
+loadSub("/subtitles/l3_en.vtt"); loadSub("/subtitles/l3_ru.vtt");`
+}
+</script></body></html>`;
+
+// Двойники этапа Л4 — размеры через 100vw/100vh, iframe любого размера. `vjs` — video.js с панелью
+// и кнопкой полного экрана, плеер рисует русскую реплику; `plain` — незнакомый плеер, рисует
+// английскую реплику в `.subs`; `track` — родной `<track default>` (режим `showing`).
+const L4_CUES = [
+	[1, 3, "lt was a long day."],
+	[5, 7, "What are you doing here with them?"],
+	[9, 11, "I know we haven't made our first arrest."],
+	[13, 15, "We have to go to the house now."],
+	[16, 18, "It was just so hard for me to say."],
+];
+
+const FRAME_L4 = (
+	kind: "vjs" | "plain" | "track",
+	/** Л4c: у кадра нет переводчика Chrome, как в чужом iframe без `allow="translator"`. */
+	noTranslator = false,
+) => `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;overflow:hidden">
+${
+	kind === "vjs"
+		? `<div id="rootVideoEl" class="video-js" style="position:relative;width:100vw;height:100vh">
+<video id="rootVideoEl_html5_api" class="vjs-tech" src="/video.webm" muted style="width:100%;height:100%;display:block"></video>
+<div class="vjs-text-track-display" style="position:absolute;left:0;right:0;bottom:40px;text-align:center;color:#fff"></div>
+<div class="vjs-control-bar" style="position:absolute;left:0;right:0;bottom:0;height:30px;display:flex;justify-content:flex-end;background:rgba(0,0,0,.5)">
+<button class="vjs-play-control vjs-control vjs-button">play</button>
+<button class="vjs-fullscreen-control vjs-control vjs-button" onclick="document.getElementById('rootVideoEl').requestFullscreen()">full</button>
+</div>
+</div>`
+		: `<div id="wrap" style="position:relative;width:100vw;height:100vh">
+<div id="stage" style="position:relative;width:100%;height:100%">
+<video src="/video.webm" muted style="width:100%;height:100%;display:block">${
+				kind === "track"
+					? '<track kind="subtitles" label="English" src="/subtitles/l3_en.vtt" default>'
+					: ""
+			}</video>
+${kind === "plain" ? '<div class="subs" style="position:absolute;left:0;right:0;bottom:60px;text-align:center;color:#fff"><span class="line"></span></div>' : ""}
+${
+	kind === "track"
+		? `<div class="bar" style="position:absolute;left:0;right:0;bottom:0;height:40px;display:flex;justify-content:flex-end;background:rgba(0,0,0,.5)">
+<button class="pjs-vol" style="width:40px;height:40px"><svg width="20" height="20"></svg></button>
+<button id="fs" style="width:40px;height:40px" onclick="document.getElementById('stage').requestFullscreen()"><svg class="icon-fullscreen" width="20" height="20"></svg></button>
+</div>`
+		: `<button id="fs" style="position:absolute;left:8px;bottom:8px" onclick="document.getElementById('stage').requestFullscreen()">full</button>`
+}
+</div>
+</div>`
+}
+<script>
+${
+	noTranslator
+		? 'localStorage.setItem("words-ex:fake-translator", "unavailable");'
+		: 'localStorage.removeItem("words-ex:fake-translator");'
+}
+window.playerKeys = [];
+document.addEventListener("keydown", (e) => window.playerKeys.push(e.code));
+function loadSub(p) { const x = new XMLHttpRequest(); x.open("GET", p); x.send(); }
+${
+	kind === "vjs"
+		? `loadSub("/subtitles/l3_en.vtt"); loadSub("/subtitles/l3_ru.vtt");
+setInterval(() => {
+	const d = document.querySelector(".vjs-text-track-display");
+	const v = document.getElementById("rootVideoEl_html5_api");
+	d.innerHTML = '<div class="vjs-text-track-cue vjs-text-track-cue-ru"><div>Реплика ' + Math.floor(v.currentTime) + "</div></div>";
+}, 300);`
+		: kind === "plain"
+			? `loadSub("/subtitles/l3_en.vtt");
+const cues = ${JSON.stringify(L4_CUES)};
+setInterval(() => {
+	const t = document.querySelector("video").currentTime;
+	const cue = cues.find(([a, b]) => a <= t && t <= b);
+	document.querySelector(".line").textContent = cue ? cue[2] : "";
+}, 200);`
+			: ""
+}
+</script></body></html>`;
+
 const MASTER = [
 	"#EXTM3U",
 	'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English Full",LANGUAGE="en",URI="subs/en.m3u8"',
@@ -92,9 +203,21 @@ async function routeDouble(context: BrowserContext) {
 				? SITE("")
 				: path === "/episode/track"
 					? SITE(iframe("https://player.test/s/track"))
-					: SITE(iframe("https://player.test/s/1"));
+					: /^\/episode\/l[34]/.test(path)
+						? SITE(iframe(`https://player.test/s/${path.split("/").pop()}`))
+						: SITE(iframe("https://player.test/s/1"));
 		return route.fulfill({ contentType: "text/html", body });
 	});
+	// Зеркало той же серии: другой сайт и заголовок, тот же плеер и те же субтитры.
+	await context.route("https://mirror.test/**", (route) =>
+		route.fulfill({
+			contentType: "text/html",
+			body: SITE(
+				`<iframe id="player" src="https://player.test/s/l3" width="960" height="540" allow="fullscreen; autoplay"></iframe>`,
+				"Dexter S01E01 - watch online | Mirror",
+			),
+		}),
+	);
 	await context.route("https://player.test/**", (route) => {
 		const path = new URL(route.request().url()).pathname;
 		const vtt = (name: string) =>
@@ -108,6 +231,32 @@ async function routeDouble(context: BrowserContext) {
 				contentType: "text/html",
 				body: FRAME(path === "/s/track"),
 			});
+		if (path === "/s/l3" || path === "/s/l3-track" || path === "/s/l3-ad")
+			return route.fulfill({
+				contentType: "text/html",
+				body: FRAME_L3(
+					path === "/s/l3-track" ? "track" : path === "/s/l3-ad" ? "ad" : "xhr",
+				),
+			});
+		if (
+			path === "/s/l4" ||
+			path === "/s/l4-plain" ||
+			path === "/s/l4-track" ||
+			path === "/s/l4c"
+		)
+			return route.fulfill({
+				contentType: "text/html",
+				body: FRAME_L4(
+					path === "/s/l4-plain"
+						? "plain"
+						: path === "/s/l4-track"
+							? "track"
+							: "vjs",
+					path === "/s/l4c",
+				),
+			});
+		if (path === "/subtitles/l3_en.vtt") return vtt("web-l3-en.vtt");
+		if (path === "/subtitles/l3_ru.vtt") return vtt("web-l3-ru.vtt");
 		if (path === "/video.webm" || path === "/ad.webm") return serveVideo(route);
 		if (path === "/subtitles/ru_1.vtt") return vtt("web-ru.vtt");
 		if (path.startsWith("/subtitles/en_")) return vtt("web-en.vtt");
@@ -126,10 +275,14 @@ async function routeDouble(context: BrowserContext) {
 }
 
 /** Страница сайта открыта, кадр плеера загружен и видео знает длину. */
-async function openSite(context: BrowserContext, path: string) {
+async function openSite(
+	context: BrowserContext,
+	path: string,
+	origin = "https://site.test",
+) {
 	await routeDouble(context);
 	const page = await context.newPage();
-	await page.goto(`https://site.test${path}`);
+	await page.goto(`${origin}${path}`);
 	// Страница без iframe: кадр плеера появится позже (`addPlayer`).
 	if (path === "/episode/late")
 		return { page, player: null as unknown as Frame };
@@ -148,8 +301,10 @@ async function playerFrame(page: Page): Promise<Frame> {
 	const found = frame as unknown as Frame;
 	await found.waitForFunction(
 		() =>
-			((document.querySelector("#rootVideoEl_html5_api") as HTMLVideoElement)
-				?.readyState ?? 0) >= 1,
+			((
+				(document.querySelector("#rootVideoEl_html5_api") ??
+					document.querySelector("video")) as HTMLVideoElement | null
+			)?.readyState ?? 0) >= 1,
 		undefined,
 		{ timeout: 15_000 },
 	);
@@ -443,5 +598,696 @@ test("Л1 проба: родной <track>", async () => {
 		expect(p?.tracks[0]?.firstCue).not.toBe("");
 		// Дорожка читалась в режиме hidden и вернулась в disabled.
 		expect(p?.tracks[0]?.mode).toBe("disabled");
+	});
+});
+
+// ───────────────────────── Этап Л3: источник «любой сайт» ─────────────────────────
+
+interface TabStatus {
+	enabled: boolean;
+	subtitles: {
+		kind: string;
+		videoKey?: string;
+		trackKey?: string;
+		cues?: number;
+	};
+	translated: number;
+}
+
+// Ключ видео — по тексту английских реплик файла, до чистки OCR (DECISIONS п. 210).
+const L3_KEY = `web:${contentKey(parseSubtitleFile(fixture("web-l3-en.vtt").toString())?.cues ?? [])}`;
+const L3_TRACK = `${L3_KEY}:en.human`;
+const L3_TRANSLATION = `${L3_TRACK}:chrome:en-ru:1`;
+
+// Статус вкладки для панели «Серия» (`tab-status.ts`: тот модуль тянет `#imports`).
+const statusKey = (tabId: number) => `words-ex:tab:${tabId}`;
+
+const tabStatus = (context: BrowserContext, tabId: number) =>
+	readSession<TabStatus>(context, statusKey(tabId));
+
+async function waitStatus(
+	context: BrowserContext,
+	tabId: number,
+	ready: (status: TabStatus) => boolean,
+): Promise<TabStatus> {
+	let last: TabStatus | undefined;
+	await expect
+		.poll(
+			async () => {
+				last = await tabStatus(context, tabId);
+				return last ? ready(last) : false;
+			},
+			{ timeout: 30_000 },
+		)
+		.toBe(true);
+	return last as TabStatus;
+}
+
+async function clearStatus(context: BrowserContext, tabId: number) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	await worker.evaluate(async (key) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: { storage: { session: { remove(k: string): Promise<void> } } };
+		};
+		await chrome.storage.session.remove(key);
+	}, statusKey(tabId));
+}
+
+/** Первое включение сайта из панели: кнопка «Words EX on this site» (право в сборке E2E выдано). */
+async function enableSite(
+	context: BrowserContext,
+	id: string,
+	pattern: string,
+): Promise<number> {
+	const tabId = await tabIdByUrl(context, pattern);
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html?tab=${tabId}`);
+	await panel.getByTestId("web-site-enable").click();
+	await expect(panel.getByTestId("web-site-on")).toBeVisible();
+	await panel.close();
+	return tabId;
+}
+
+const frameLines = (frame: Frame) =>
+	frame.evaluate(() =>
+		Number(document.documentElement.dataset.wordsExTranslated ?? 0),
+	);
+
+const playerOnPage = async (page: Page): Promise<Frame> => {
+	let frame: Frame | null = null;
+	await expect
+		.poll(() => {
+			frame = page.frame({ url: /player\.test/ });
+			return frame !== null;
+		})
+		.toBe(true);
+	return frame as unknown as Frame;
+};
+
+test("Л3: без включения сайт не трогаем", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, player } = await openSite(context, "/episode/l3");
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await page.waitForTimeout(2000);
+		await expect(player.locator("#words-ex-overlay")).toHaveCount(0);
+		await expect(page.locator("#words-ex-overlay")).toHaveCount(0);
+		expect(await tabStatus(context, tabId)).toBeUndefined();
+	});
+});
+
+test("Л3: дорожка приходит в ядро, рекламное видео не сбивает выбор", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player } = await openSite(context, "/episode/l3");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		const status = await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.kind === "track",
+		);
+		expect(status.subtitles).toEqual({
+			kind: "track",
+			videoKey: L3_KEY,
+			trackKey: L3_TRACK,
+			cues: 5,
+		});
+		await expect
+			.poll(() => readDb(context, "videos", L3_KEY))
+			.toMatchObject({
+				platform: "web",
+				show: "Декстер",
+				season: 1,
+				episode: 1,
+				site: "site.test",
+				pageUrl: "https://site.test/episode/l3",
+			});
+		// Дорожка в кэше — после чистки OCR: «lt was» стало «It was».
+		await expect
+			.poll(async () => {
+				const track = await readDb(context, "tracks", L3_TRACK);
+				return (track?.cues as { text: string }[] | undefined)?.[0]?.text;
+			})
+			.toBe("It was a long day.");
+		// Оверлей — в кадре плеера, на верхней странице его нет.
+		await expect(player.locator("#words-ex-overlay")).toHaveCount(1);
+		await expect(page.locator("#words-ex-overlay")).toHaveCount(0);
+	});
+});
+
+test("Л3: повторное открытие — дорожка и перевод из кэша", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player } = await openSite(context, "/episode/l3");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.translated === 5);
+		expect(await frameLines(player)).toBe(5);
+		const track = await readDb(context, "tracks", L3_TRACK);
+		const translation = await readDb(context, "translations", L3_TRANSLATION);
+		expect(Object.keys(translation?.byCue ?? {})).toHaveLength(5);
+
+		// Перезагрузка без панели: скрипт регистрируется для сайта и встаёт сам.
+		await clearStatus(context, tabId);
+		await page.reload();
+		const status = await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.kind === "track" && s.translated === 5,
+		);
+		expect(status.subtitles.trackKey).toBe(L3_TRACK);
+		expect(await frameLines(await playerOnPage(page))).toBe(0);
+		const after = await readDb(context, "tracks", L3_TRACK);
+		expect(after?.fetchedAt).toBe(track?.fetchedAt);
+		expect(
+			(await readDb(context, "translations", L3_TRANSLATION))?.byCue,
+		).toEqual(translation?.byCue);
+	});
+});
+
+test("Л3: та же серия на зеркале — тот же ключ, перевод из кэша", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openSite(context, "/episode/l3");
+		const first = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, first, (s) => s.translated === 5);
+
+		const { player: mirror } = await openSite(
+			context,
+			"/watch/1",
+			"https://mirror.test",
+		);
+		const second = await enableSite(context, id, "https://mirror.test/*");
+		const status = await waitStatus(
+			context,
+			second,
+			(s) => s.subtitles.kind === "track" && s.translated === 5,
+		);
+		expect(status.subtitles.videoKey).toBe(L3_KEY);
+		expect(await frameLines(mirror)).toBe(0);
+		await expect
+			.poll(async () => (await readDb(context, "videos", L3_KEY))?.site)
+			.toBe("mirror.test");
+	});
+});
+
+test("Л3: родные <track> без srclang — английская по подписи", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openSite(context, "/episode/l3-track");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		const status = await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.kind === "track",
+		);
+		expect(status.subtitles).toMatchObject({ trackKey: L3_TRACK, cues: 5 });
+	});
+});
+
+test("Л3: реклама поверх главного не сбивает выбор и выключает навигацию", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player } = await openSite(context, "/episode/l3-ad");
+		const logs: string[] = [];
+		page.on("console", (m) => logs.push(m.text()));
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		const status = await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.kind === "track",
+		);
+		expect(status.subtitles.videoKey).toBe(L3_KEY);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("реклама: навигация выключена");
+		await player.evaluate(() =>
+			(window as unknown as { endAd(): void }).endAd(),
+		);
+		await expect.poll(() => logs.join("\n")).toContain("реклама кончилась");
+	});
+});
+
+// ───────────────────────── Этап Л4: оверлей и управление в чужом плеере ─────────────────────────
+
+const cueLines = (f: Frame) => f.locator("#words-ex-overlay .lines");
+
+const videoState = (f: Frame) =>
+	f
+		.locator("video")
+		.first()
+		.evaluate((v: HTMLVideoElement) => ({
+			ms: v.currentTime * 1000,
+			paused: v.paused,
+		}));
+
+const pauseAt = (f: Frame, ms: number) =>
+	f
+		.locator("video")
+		.first()
+		.evaluate((v: HTMLVideoElement, t) => {
+			v.pause();
+			v.currentTime = t / 1000;
+		}, ms);
+
+async function pausedAtEnd(f: Frame, [start, end]: [number, number]) {
+	await expect
+		.poll(async () => (await videoState(f)).paused, { timeout: 15_000 })
+		.toBe(true);
+	const { ms } = await videoState(f);
+	expect(ms).toBeGreaterThanOrEqual(start);
+	expect(ms).toBeLessThanOrEqual(end + 150);
+}
+
+const playerKeysOf = (f: Frame) =>
+	f.evaluate(() => (window as unknown as { playerKeys: string[] }).playerKeys);
+
+/** Включённый сайт с плеером Л4 и дорожкой в ядре (`translated` — ждать и перевод). */
+async function openL4(
+	context: BrowserContext,
+	id: string,
+	path: string,
+	translated = false,
+) {
+	const { page, player } = await openSite(context, path);
+	const tabId = await enableSite(context, id, "https://site.test/*");
+	await waitStatus(
+		context,
+		tabId,
+		(s) => s.subtitles.kind === "track" && (!translated || s.translated === 5),
+	);
+	return { page, player, tabId };
+}
+
+async function readLocal(context: BrowserContext, key: string) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async (name) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					local: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		return (await chrome.storage.local.get(name))[name];
+	}, key);
+}
+
+const parentId = (f: Frame, selector: string) =>
+	f.evaluate((sel) => document.querySelector(sel)?.parentElement?.id, selector);
+
+test("Л4: video.js — оверлей в корне плеера, кнопка перед полным экраном, субтитры плеера скрыты", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4");
+		await expect
+			.poll(() => parentId(player, "#words-ex-overlay"))
+			.toBe("rootVideoEl");
+		const button = player.locator("#words-ex-button");
+		await expect(button).toHaveCount(1);
+		expect(
+			await button.evaluate((b) => ({
+				parent: b.parentElement?.className ?? "",
+				next: b.nextElementSibling?.className ?? "",
+			})),
+		).toEqual({
+			parent: expect.stringContaining("vjs-control-bar"),
+			next: expect.stringContaining("vjs-fullscreen-control"),
+		});
+		await expect(player.locator(".vjs-text-track-display")).toBeHidden();
+		await expect(button).toHaveAttribute("data-mode", "hear");
+
+		await button.click();
+		await expect(button).toHaveAttribute("data-mode", "off");
+		await expect(player.locator(".vjs-text-track-display")).toBeVisible();
+		await expect
+			.poll(() => readLocal(context, "words-ex:power"))
+			.toMatchObject({ on: false });
+		await button.click();
+		await expect(button).toHaveAttribute("data-mode", "always");
+		await expect(player.locator(".vjs-text-track-display")).toBeHidden();
+	});
+});
+
+test("Л4: клавиши в кадре: ← ↓ → ↑, правый Shift, Пробел; плеер их не получает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4", true);
+		await pauseAt(player, 6000);
+		await player
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		const keyboard = player.page().keyboard;
+
+		await keyboard.press("ArrowLeft");
+		await expect(cueLines(player)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await pausedAtEnd(player, [5000, 7000]);
+
+		await keyboard.press("ArrowDown");
+		await expect(cueLines(player)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await pausedAtEnd(player, [5000, 7000]);
+
+		await keyboard.press("ArrowRight");
+		await expect(cueLines(player)).toHaveText(
+			"I know we haven't made our first arrest.",
+		);
+		await pausedAtEnd(player, [9000, 11000]);
+
+		await keyboard.press("ArrowUp");
+		await expect(player.getByTestId("translation")).toBeVisible();
+
+		await keyboard.press("ShiftRight");
+		await expect
+			.poll(async () => (await videoState(player)).paused)
+			.toBe(false);
+		await expect(cueLines(player)).toHaveCount(0);
+		await keyboard.press("ShiftRight");
+		await expect.poll(async () => (await videoState(player)).paused).toBe(true);
+
+		await keyboard.press("ArrowLeft");
+		await expect(cueLines(player)).toBeVisible();
+		await keyboard.press("Space");
+		await expect
+			.poll(async () => (await videoState(player)).paused)
+			.toBe(false);
+		await expect(cueLines(player)).toHaveCount(0);
+
+		const keys = await playerKeysOf(player);
+		for (const code of [
+			"ArrowLeft",
+			"ArrowRight",
+			"ArrowDown",
+			"ArrowUp",
+			"ShiftRight",
+			"Space",
+		])
+			expect(keys).not.toContain(code);
+	});
+});
+
+test("Л4: неизвестный плеер — реплика плеера найдена и спрятана, кнопка плавающая", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4-plain");
+		await pauseAt(player, 1500);
+		await expect(player.locator(".line")).toHaveText("lt was a long day.");
+		await expect(player.locator(".subs")).toBeHidden({ timeout: 10_000 });
+		await expect(player.locator("video")).toBeVisible();
+		expect(await parentId(player, "#words-ex-float")).toBe("wrap");
+		expect(await parentId(player, "#words-ex-button")).toBe("words-ex-float");
+
+		await player.locator("video").hover({ position: { x: 300, y: 200 } });
+		await expect(player.locator("#words-ex-float")).toHaveCSS("opacity", "1");
+		const button = player.locator("#words-ex-button");
+		await button.click();
+		await expect(button).toHaveAttribute("data-mode", "off");
+		await expect(player.locator(".subs")).toBeVisible();
+	});
+});
+
+test("Л4: родной <track>: showing → hidden, выключение возвращает showing; кнопка — в панели незнакомого плеера", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4-track");
+		const mode = () =>
+			player.evaluate(
+				() => document.querySelector("video")?.textTracks[0]?.mode,
+			);
+		await expect.poll(mode).toBe("hidden");
+		// Незнакомый плеер с подписанной кнопкой полного экрана: наша — в его панели, перед ней,
+		// значок по соседям: 20 px × 1,1.
+		const button = player.locator("#words-ex-button");
+		await expect
+			.poll(() =>
+				button.evaluate((b) => ({
+					next: b.nextElementSibling?.id,
+					icon: b.querySelector("svg")?.getAttribute("width"),
+					height: b.style.height,
+				})),
+			)
+			.toEqual({ next: "fs", icon: "22", height: "40px" });
+		await expect(player.locator("#words-ex-float")).toHaveCount(0);
+		await button.click();
+		await expect(button).toHaveAttribute("data-mode", "off");
+		await expect.poll(mode).toBe("showing");
+	});
+});
+
+for (const [name, path, fsButton, rootId] of [
+	["video.js", "/episode/l4", ".vjs-fullscreen-control", "rootVideoEl"],
+	["обёртка", "/episode/l4-plain", "#fs", "wrap"],
+] as const) {
+	test(`Л4: полный экран плеера (${name}): оверлей и кнопка внутри, ← работает, выход возвращает`, async () => {
+		await withExtension(BUILD_DIR, async (context, id) => {
+			const { player } = await openL4(context, id, path);
+			await player.locator(fsButton).click();
+			await expect
+				.poll(() => player.evaluate(() => !!document.fullscreenElement))
+				.toBe(true);
+			// fullscreenchange приходит чуть позже самого перехода.
+			await expect
+				.poll(() =>
+					player.evaluate(() => {
+						const full = document.fullscreenElement;
+						return (
+							!!full?.contains(document.querySelector("#words-ex-overlay")) &&
+							!!full?.contains(document.querySelector("#words-ex-button"))
+						);
+					}),
+				)
+				.toBe(true);
+
+			await pauseAt(player, 6000);
+			await player.page().keyboard.press("ArrowLeft");
+			await expect(cueLines(player)).toHaveText(
+				"What are you doing here with them?",
+			);
+			await expect(cueLines(player)).toBeVisible();
+			await pausedAtEnd(player, [5000, 7000]);
+
+			await player.evaluate(() => document.exitFullscreen());
+			await expect
+				.poll(() => player.evaluate(() => !!document.fullscreenElement))
+				.toBe(false);
+			await expect
+				.poll(() => parentId(player, "#words-ex-overlay"))
+				.toBe(rootId);
+		});
+	});
+}
+
+// ───────────────────────── Этап Л4b: клавиши из других кадров, смена главного кадра ─────────────────────────
+
+const addPlayer = (page: Page, src: string, w = 960, h = 540) =>
+	page.evaluate(
+		([s, width, height]) =>
+			(
+				window as unknown as {
+					addPlayer(src: string, w: number, h: number): void;
+				}
+			).addPlayer(s as string, width as number, height as number),
+		[src, w, h] as const,
+	);
+
+test("Л4: клавиши из верхней страницы идут в главный кадр", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player } = await openL4(context, id, "/episode/l4");
+		// Верхняя страница узнаёт главный кадр ответом фона на свой отчёт.
+		await page.waitForTimeout(500);
+		await pauseAt(player, 6000);
+		await page.bringToFront();
+		await page.locator("h1").click();
+
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueLines(player)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await pausedAtEnd(player, [5000, 7000]);
+		await page.keyboard.press("Space");
+		await expect
+			.poll(async () => (await videoState(player)).paused)
+			.toBe(false);
+		await expect(cueLines(player)).toHaveCount(0);
+
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { pageKeys: number }).pageKeys,
+			),
+		).toBe(0);
+		expect(await playerKeysOf(player)).toEqual([]);
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+		await page.keyboard.press("e");
+		await expect(player.locator("#words-ex-button")).toHaveAttribute(
+			"data-temporary",
+			"true",
+		);
+	});
+});
+
+test("Л4: iframe, появившийся позже, — сессия в новом кадре", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openSite(context, "/episode/late");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await addPlayer(page, "https://player.test/s/l4");
+		const player = await playerOnPage(page);
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		await expect(player.locator("#words-ex-button")).toHaveCount(1);
+		await expect(player.locator("#words-ex-overlay")).toHaveCount(1);
+		await expect(player.locator(".vjs-text-track-display")).toBeHidden();
+	});
+});
+
+test("Л4: кадр перестал быть главным — прежний прячется, клавиши идут новому", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const {
+			page,
+			player: old,
+			tabId,
+		} = await openL4(context, id, "/episode/l4", true);
+		await expect(old.locator("#words-ex-button")).toBeVisible();
+		// Статус вкладки теперь пришлёт новый главный кадр, когда получит дорожку.
+		await clearStatus(context, tabId);
+		// Оба плеера на экране: кадры невидимого видео Chromium отдаёт реже, и пауза опаздывает.
+		await page.setViewportSize({ width: 1280, height: 1400 });
+		await addPlayer(page, "https://player.test/s/l4-plain", 1200, 675);
+		let next: Frame | null = null;
+		await expect
+			.poll(() => {
+				next = page.frame({ url: /player\.test\/s\/l4-plain/ });
+				return next !== null;
+			})
+			.toBe(true);
+		const fresh = next as unknown as Frame;
+		await expect(fresh.locator("#words-ex-button")).toHaveCount(1, {
+			timeout: 15_000,
+		});
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+
+		await expect(old.locator("#words-ex-overlay")).toBeHidden();
+		await expect(old.locator("#words-ex-button")).toBeHidden();
+		await expect(old.locator(".vjs-text-track-display")).toBeVisible();
+
+		await pauseAt(fresh, 6000);
+		await old
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		await old.page().keyboard.press("ArrowLeft");
+		await expect(cueLines(fresh)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await pausedAtEnd(fresh, [5000, 7000]);
+		expect(await playerKeysOf(old)).toEqual([]);
+	});
+});
+
+// ───────────────────────── Правки Л4 по живой проверке (DECISIONS п. 224) ─────────────────────────
+
+test("Л4: выключено «навсегда», перезагрузка — E включает только это видео", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player, tabId } = await openL4(context, id, "/episode/l4");
+		const button = player.locator("#words-ex-button");
+		await button.click();
+		await expect(button).toHaveAttribute("data-mode", "off");
+
+		await clearStatus(context, tabId);
+		await page.reload();
+		const fresh = await playerOnPage(page);
+		await expect(fresh.locator("#words-ex-button")).toHaveAttribute(
+			"data-mode",
+			"off",
+		);
+		// Ключ видео (хеш реплик) источник узнаёт и выключенным: на нём держится E.
+		await fresh.waitForTimeout(2000);
+		await fresh
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		await fresh.page().keyboard.press("e");
+		await expect(fresh.locator("#words-ex-button")).toHaveAttribute(
+			"data-mode",
+			"always",
+		);
+		await expect(fresh.locator("#words-ex-button")).toHaveAttribute(
+			"data-temporary",
+			"true",
+		);
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		// «Навсегда» не тронуто.
+		expect(await readLocal(context, "words-ex:power")).toMatchObject({
+			on: false,
+		});
+	});
+});
+
+test("Л4: сайт убрал iframe плеера и показал другой — сессия в новом", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, tabId } = await openL4(context, id, "/episode/l4");
+		await clearStatus(context, tabId);
+		// Как вкладки плееров kinogo: прежний iframe убран, новый того же размера.
+		await page.evaluate(() => {
+			const w = window as unknown as {
+				removePlayer(): void;
+				addPlayer(src: string): void;
+			};
+			w.removePlayer();
+			w.addPlayer("https://player.test/s/l4-plain");
+		});
+		let next: Frame | null = null;
+		await expect
+			.poll(() => {
+				next = page.frame({ url: /player\.test\/s\/l4-plain/ });
+				return next !== null;
+			})
+			.toBe(true);
+		const fresh = next as unknown as Frame;
+		await expect(fresh.locator("#words-ex-button")).toHaveCount(1, {
+			timeout: 15_000,
+		});
+		await expect(fresh.locator("#words-ex-overlay")).toHaveCount(1);
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+	});
+});
+
+// ───────────────────────── Этап Л4c: перевод без ключа через верхнюю страницу ─────────────────────────
+// Двойник `/s/l4c`: у кадра плеера подделка переводчика «unavailable» (как Chrome Translator в чужом
+// iframe), у верхней страницы `site.test` — своя (localStorage у доменов разный). Подделка пишет
+// число переведённых строк на `<html>` того документа, где переводила.
+
+test("Л4c: в чужом iframe переводчика нет — переводит верхняя страница", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player } = await openL4(context, id, "/episode/l4c", true);
+		expect(await frameLines(page.mainFrame())).toBe(5);
+		expect(await frameLines(player)).toBe(0);
+		const translation = await readDb(context, "translations", L3_TRANSLATION);
+		expect(Object.keys(translation?.byCue ?? {})).toHaveLength(5);
+
+		await pauseAt(player, 6000);
+		await player
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		await player.page().keyboard.press("ArrowLeft");
+		await expect(cueLines(player)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await player.page().keyboard.press("ArrowUp");
+		await expect(player.getByTestId("translation")).toHaveText(
+			"ru: What are you doing here with them?",
+		);
+	});
+});
+
+test("Л4c: пакет скачивается кликом в плеере, качает верхняя страница", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await context.addInitScript(() => {
+			if (location.host === "site.test")
+				localStorage.setItem("words-ex:fake-translator", "downloadable");
+		});
+		const { page, player } = await openSite(context, "/episode/l4c");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await expect(player.getByTestId("download")).toBeVisible({
+			timeout: 15_000,
+		});
+		await player.getByTestId("download-start").click();
+		await expect(player.getByTestId("download")).toContainText("%");
+		await waitStatus(context, tabId, (s) => s.translated === 5);
+		expect(await frameLines(page.mainFrame())).toBe(5);
+		expect(await frameLines(player)).toBe(0);
 	});
 });

@@ -6,7 +6,8 @@ import {
 	type KnownTerms,
 	SYNC_VERSION,
 } from "../core/known";
-import { lookupWord } from "./dictionary";
+import { fixOcr } from "../core/ocr";
+import { dictionaryReader, lookupWord } from "./dictionary";
 import {
 	addWord,
 	collectExport,
@@ -75,6 +76,11 @@ async function handle(
 		return lookupWords(db, req.words);
 	}
 	if (req.op === "knownLemmas") return knownLemmas(db);
+	// Чистка OCR ищет слова в словаре: ждём его, как `lookupWords` (F1).
+	if (req.op === "fixOcr") {
+		await dictionary;
+		return fixOcr(req.cues, dictionaryReader(db));
+	}
 	if (req.op === "importKnown")
 		return saveKnown(db, dictionary, req.terms, req.file);
 	if (req.op === "openVideo") {

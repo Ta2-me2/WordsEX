@@ -18,7 +18,7 @@ import {
 	hoverExternal,
 	hoverLeave,
 } from "./hover-pause";
-import { listenKeys } from "./keys";
+import { type Key, listenKeys } from "./keys";
 import {
 	type Effect,
 	type NavState,
@@ -83,6 +83,8 @@ export function startSession(deps: {
 	hoverPause?: ReadonlySignal<boolean>;
 	/** Дневник «не расслышал» (F7); нет — ничего не пишем. */
 	diary?: DiaryStore;
+	/** Брать ли клавиши этого документа; нет — берём всегда (Л4b: кадр перестал быть главным). */
+	acceptKey?: () => boolean;
 }): {
 	subtitles: ReadonlySignal<Subtitles>;
 	replay(videoKey: string, startMs: number): void;
@@ -90,6 +92,8 @@ export function startSession(deps: {
 	release(): void;
 	/** Серия и фразы вкладки сейчас: сбор аудио режет клипы по соседним фразам. */
 	context(): { videoKey?: string; cues: readonly Cue[] };
+	/** Клавиша из другого кадра (Л4b): true — наша, сайту не уходит. */
+	press(key: Key): boolean;
 } {
 	const { player, source, overlay, tab, label, translation } = deps;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
@@ -240,7 +244,7 @@ export function startSession(deps: {
 		),
 	);
 
-	listenKeys((key) => {
+	const press = (key: Key): boolean => {
 		// Правый Shift трогает видео сам: пауза больше не от наведения.
 		if (key === "ShiftRight") hover = hoverExternal();
 		// E — цикл режимов только для этого видео (этап 27). Нажатие — жест: пакет Chrome можно качать.
@@ -252,7 +256,8 @@ export function startSession(deps: {
 		const step = onKey(state, key, player.currentMs(), cues, player.paused());
 		note(diaryCue(key, step, cues, heard));
 		return run(step);
-	});
+	};
+	listenKeys((key) => (deps.acceptKey?.() ?? true) && press(key));
 	player.onExternal(() => {
 		hover = hoverExternal();
 		run(onExternal(state));
@@ -351,5 +356,6 @@ export function startSession(deps: {
 			run(onExternal(state));
 		},
 		context: () => ({ ...(videoKey && { videoKey }), cues }),
+		press,
 	};
 }

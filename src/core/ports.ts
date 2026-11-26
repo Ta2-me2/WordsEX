@@ -80,6 +80,11 @@ export interface VideoStore {
 	putTrack(track: TrackRecord): Promise<void>;
 }
 
+/** Чистка OCR-ошибок английской дорожки (F1, DECISIONS п. 209): словарь живёт в фоне. */
+export interface CueFixer {
+	fixOcr(cues: readonly Cue[]): Promise<Cue[]>;
+}
+
 /** Переводчик (F14). Где он живёт — в документе или в фоне, — ядро не знает. */
 export interface Translator {
 	readonly info: TranslatorInfo;

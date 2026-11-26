@@ -1,6 +1,7 @@
 import { browser } from "#imports";
 import { listenKeys } from "../../../core/keys";
 import { followFullscreen } from "../../../core/overlay/fullscreen";
+import { describeEl, overlapShare, playerBox, videoInfo } from "./dom";
 import {
 	type CaptionItem,
 	type CaptionSample,
@@ -64,65 +65,6 @@ function send<T>(body: Body): Promise<T | undefined> {
 	return browser.runtime
 		.sendMessage({ channel: WEB_PROBE, ...body })
 		.catch(() => undefined) as Promise<T | undefined>;
-}
-
-/** `tag#id.class1.class2` */
-function describeEl(el: Element): string {
-	const id = el.id ? `#${el.id}` : "";
-	const classes = [...el.classList]
-		.slice(0, 3)
-		.map((c) => `.${c}`)
-		.join("");
-	return `${el.tagName.toLowerCase()}${id}${classes}`;
-}
-
-/** Контейнер плеера: самый верхний предок (кроме `body` и `html`), по размеру равный видео (±2 px). */
-function playerBox(video: HTMLVideoElement): HTMLElement {
-	const own = video.getBoundingClientRect();
-	let best: HTMLElement | null = null;
-	// `body` и `html` не берём: плеер в iframe занимает кадр целиком, и размер у них такой же.
-	for (
-		let el = video.parentElement;
-		el && el !== document.body && el !== document.documentElement;
-		el = el.parentElement
-	) {
-		const r = el.getBoundingClientRect();
-		if (
-			Math.abs(r.width - own.width) <= 2 &&
-			Math.abs(r.height - own.height) <= 2
-		)
-			best = el;
-		else break;
-	}
-	return best ?? video.parentElement ?? document.body;
-}
-
-function videoInfo(video: HTMLVideoElement): VideoInfo {
-	const r = video.getBoundingClientRect();
-	const duration = video.duration;
-	return {
-		width: Math.round(r.width),
-		height: Math.round(r.height),
-		durationSec: Number.isNaN(duration)
-			? null
-			: Number.isFinite(duration)
-				? duration
-				: null,
-		live: duration === Number.POSITIVE_INFINITY,
-		src: (video.currentSrc || video.src || "").slice(0, 200),
-		paused: video.paused,
-		visible:
-			r.width > 0 &&
-			r.height > 0 &&
-			getComputedStyle(video).visibility !== "hidden",
-	};
-}
-
-function overlapShare(a: DOMRect, b: DOMRect): number {
-	const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-	const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-	if (w <= 0 || h <= 0) return 0;
-	return (w * h) / (b.width * b.height);
 }
 
 export function startWebProbe() {

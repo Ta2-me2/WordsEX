@@ -1,0 +1,316 @@
+import { effect, signal } from "@preact/signals";
+import { browser } from "#imports";
+import { createCollection } from "../../../core/collection";
+import {
+	DISPLAY_KEY,
+	HOVER_PAUSE_KEY,
+	KNOWN_HIGHLIGHT_KEY,
+	loadDisplay,
+	loadHoverPause,
+	loadKnownHighlight,
+} from "../../../core/display";
+import { missingText, watchEpisode } from "../../../core/episode-status";
+import { decodeSubtitleBytes } from "../../../core/formats/text";
+import {
+	loadMeanings,
+	loadUiLang,
+	MEANINGS_KEY,
+	meaningsLang,
+	UI_LANG_KEY,
+} from "../../../core/i18n";
+import type { Key } from "../../../core/keys";
+import { createKnown } from "../../../core/known";
+import { mountOverlay } from "../../../core/overlay/mount";
+import { mountPowerButton } from "../../../core/overlay/power";
+import {
+	createPowerState,
+	pageSessionStorage,
+} from "../../../core/power-state";
+import { createScene } from "../../../core/scene";
+import { startSession } from "../../../core/session";
+import {
+	loadSubtitleStyle,
+	SUBTITLE_STYLE_KEY,
+} from "../../../core/subtitle-style";
+import { createTranslation } from "../../../core/translate-runner";
+import { translateWord } from "../../../core/word-card";
+import { createDbClient } from "../../../db/messages";
+import { listenReplay } from "../../replay";
+import {
+	extensionSettings,
+	KNOWN_KEY,
+	onSettingsChange,
+	powerStore,
+	WORDS_AT_KEY,
+} from "../../settings";
+import { sendTabStatus } from "../../tab-status";
+import { cloudOf, loadTranslatorChoice } from "../../translators/choice";
+import {
+	batchSizeOverride,
+	createTranslatorPack,
+} from "../../translators/pack";
+import { requestBridgeSync } from "../../words/bridge-client";
+import { createHtml5Player } from "../html5-player";
+import type { Catcher } from "./catcher";
+import { createWebChrome } from "./chrome";
+import { adOverMain } from "./detect";
+import { videoBox } from "./dom";
+import {
+	type FetchText,
+	type Hello,
+	MAX_SUBTITLE_BYTES,
+	type PackAnswer,
+	WEB,
+	type WebMessage,
+} from "./messages";
+import { createNativeHider } from "./native";
+import { createRelayPack, createWebPack } from "./pack";
+import { findPlayer } from "./players";
+import { createWebSource } from "./source";
+
+// Сессия «любого сайта» в кадре с главным видео (этапы Л3–Л4, DECISIONS п. 204, 215, 218–220): те же
+// связи, что в `youtube.content.ts`, но источник — `createWebSource`, а плеер — общий HTML5. Оверлей и
+// кнопка стоят в корне плеера (`findPlayer`), субтитры плеера прячет `createNativeHider`. Записи
+// аудио и плашки конца серии здесь нет: это этап Л6.
+
+export interface WebSession {
+	/** Главное видео сменилось: плеер, оверлей и источник переезжают на него. */
+	videoChanged(next: HTMLVideoElement): void;
+	/** Клавиша из другого кадра (Л4b): фон переслал её главному кадру. */
+	press(key: Key): void;
+	/** Кадр главный или нет (Л4b): не главный прячет оверлей и кнопку и не берёт клавиши. */
+	setMain(main: boolean): void;
+	/** Ход скачивания языкового пакета в верхней странице (Л4c). */
+	packProgress(loaded: number): void;
+}
+
+/** Контейнер без позиционирования не удержит плашку: делаем его опорой для `position: absolute`. */
+function anchor(box: HTMLElement): HTMLElement {
+	if (getComputedStyle(box).position === "static")
+		box.style.position = "relative";
+	return box;
+}
+
+type Send = Omit<Extract<WebMessage, { op: "fetch" }>, "channel">;
+
+const askBackground = (body: Send): Promise<FetchText | undefined> =>
+	browser.runtime.sendMessage({ channel: WEB, ...body }) as Promise<
+		FetchText | undefined
+	>;
+
+async function fetchFrame(url: string): Promise<string> {
+	const res = await fetch(url);
+	if (!res.ok) throw new Error(`кадр: ${res.status}`);
+	const bytes = await res.arrayBuffer();
+	if (bytes.byteLength > MAX_SUBTITLE_BYTES) throw new Error("слишком большой");
+	return decodeSubtitleBytes(bytes);
+}
+
+export function startWebSession(deps: {
+	hello: Hello;
+	catcher: Catcher;
+	/** Главное видео кадра сейчас. */
+	main: () => HTMLVideoElement | null;
+	/** Остальные `<video>` кадра: среди них ищем рекламу поверх главного. */
+	others: () => HTMLVideoElement[];
+	first: HTMLVideoElement;
+}): WebSession {
+	const { hello, catcher, main, others, first } = deps;
+	let found = findPlayer(first);
+	const player = createHtml5Player(first, {
+		current() {
+			const video = main();
+			return !!video && adOverMain(videoBox(video), others().map(videoBox));
+		},
+		watch: (onChange) => void setInterval(onChange, 500),
+	});
+	const db = createDbClient();
+	// Один переводчик без ключа на кадр: и фразам, и словам без статьи в попапе.
+	// Плеер в чужом iframe: переводчик Chrome там запрещён политикой `translator` — переводит
+	// верхняя страница вкладки (Л4c, DECISIONS п. 225).
+	const relay = createRelayPack(
+		(call) =>
+			browser.runtime
+				.sendMessage({ channel: WEB, ...call })
+				.catch(() => undefined) as Promise<PackAnswer | undefined>,
+	);
+	const pack = createWebPack({
+		local: createTranslatorPack(),
+		relay,
+		top: window === window.top,
+	});
+	const choice = loadTranslatorChoice();
+	const translation = createTranslation({
+		pack,
+		store: db,
+		choice,
+		position: () => player.currentMs(),
+		retry: { online: () => navigator.onLine },
+		batchSize: batchSizeOverride(),
+	});
+	loadUiLang(extensionSettings(), (cb) => onSettingsChange([UI_LANG_KEY], cb));
+	loadMeanings(extensionSettings(), (cb) =>
+		onSettingsChange([MEANINGS_KEY], cb),
+	);
+	const display = loadDisplay(extensionSettings(), (cb) =>
+		onSettingsChange([DISPLAY_KEY], cb),
+	);
+	const hoverPause = loadHoverPause(extensionSettings(), (cb) =>
+		onSettingsChange([HOVER_PAUSE_KEY], cb),
+	);
+	const collection = createCollection({ store: db, lookup: db });
+	const known = createKnown({ store: db });
+	onSettingsChange([KNOWN_KEY], () => void known.refresh());
+	onSettingsChange([WORDS_AT_KEY], () => {
+		void collection.refresh();
+		void known.refresh();
+	});
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible") void requestBridgeSync();
+	});
+	const look = loadSubtitleStyle(extensionSettings(), (cb) =>
+		onSettingsChange([SUBTITLE_STYLE_KEY], cb),
+	);
+	const source = createWebSource({
+		store: db,
+		list: () => catcher.list(main()),
+		onChange: catcher.onChange,
+		fetchFrame,
+		fetchBg: async (url) =>
+			(await askBackground({ op: "fetch", url }).catch(() => undefined)) ?? {
+				ok: false,
+				status: 0,
+				text: "",
+				error: "фон не ответил",
+			},
+		durationMs: () => {
+			const seconds = main()?.duration;
+			return seconds && Number.isFinite(seconds) ? seconds * 1000 : 0;
+		},
+		meta: () => hello,
+	});
+	catcher.watchVideo(first);
+
+	const tab = createPowerState({
+		store: powerStore(),
+		session: pageSessionStorage(),
+		videoId: source.videoId,
+	});
+	const overlay = mountOverlay(anchor(found.root), {
+		look,
+		// CSS известного плеера; у незнакомого его дополнит найденный элемент реплики (Л4).
+		nativeCss: found.rule?.hideCss ?? "",
+		translation: { control: translation, mode: tab.mode, display },
+		words: {
+			lookup: db,
+			fallback: translateWord(pack),
+			scene: createScene({
+				translator: () => cloudOf(choice),
+				store: db,
+				lang: () => meaningsLang.peek(),
+			}),
+			collection,
+			known: known.words,
+			knownHighlight: loadKnownHighlight(extensionSettings(), (cb) =>
+				onSettingsChange([KNOWN_HIGHLIGHT_KEY], cb),
+			),
+		},
+	});
+
+	// Кнопка Words EX: в панели известного плеера или плавающая в углу (Л4).
+	const controls = mountPowerButton(found.root, tab, translation, "60px");
+	const chrome = createWebChrome(found);
+	chrome.placeButton(controls.button);
+	chrome.onControls(overlay.setControls);
+	chrome.onAskSpace?.(controls.setAskSpace);
+	const hider = createNativeHider({
+		video: first,
+		found,
+		setCss: overlay.setNativeCss,
+		tracks: () => source.loadedCues(),
+		notice: controls.notice,
+	});
+
+	// Кадр перестал быть главным (Л4b): всё как у выключенного, клавиши — новому главному.
+	const suspended = signal(false);
+	let nativeVisible = true;
+	const applyNative = () => {
+		const visible = nativeVisible || suspended.peek();
+		overlay.setNative(visible);
+		hider.set(!visible);
+	};
+
+	const session = startSession({
+		player,
+		overlay: {
+			...overlay,
+			// Субтитры плеера видны вместе с родными: выключено или своей дорожки нет.
+			setNative(visible) {
+				nativeVisible = visible;
+				applyNative();
+			},
+		},
+		acceptKey: () => !suspended.peek(),
+		tab,
+		source,
+		label: "любой сайт, английская дорожка",
+		translation,
+		hoverPause,
+		diary: db,
+	});
+	listenReplay(session.replay);
+	effect(() => {
+		const hidden = suspended.value;
+		overlay.setHidden(hidden);
+		controls.setHidden(hidden);
+		chrome.setHidden(hidden);
+		applyNative();
+		if (hidden) session.release();
+	});
+	// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели.
+	effect(() => {
+		const text = tab.enabled.value
+			? missingText(session.subtitles.value)
+			: null;
+		if (text) controls.notice(`Words EX: ${text}`);
+	});
+	watchEpisode(
+		{
+			enabled: tab.enabled,
+			subtitles: session.subtitles,
+			translation,
+		},
+		sendTabStatus,
+	);
+
+	return {
+		packProgress(loaded) {
+			relay.progress(loaded);
+		},
+		press(key) {
+			if (suspended.peek()) return;
+			// Пробел, не взятый навигацией: плеер его не получит (фокус не у него), а страница
+			// прокрутилась бы — ставим или снимаем паузу, как плеер.
+			if (!session.press(key) && key === "Space") {
+				if (player.paused()) player.play();
+				else player.pause();
+			}
+		},
+		setMain(main) {
+			suspended.value = !main;
+		},
+		videoChanged(next) {
+			player.setVideo(next);
+			const nextFound = findPlayer(next);
+			if (nextFound.root !== found.root) {
+				overlay.moveTo(anchor(nextFound.root));
+				controls.moveTo(nextFound.root);
+				chrome.moveTo(nextFound);
+			}
+			found = nextFound;
+			hider.moveTo(next, nextFound);
+			catcher.watchVideo(next);
+			source.videoChanged();
+		},
+	};
+}

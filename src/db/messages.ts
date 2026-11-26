@@ -6,6 +6,7 @@ import type {
 	WordRow,
 	WordStore,
 } from "../core/collection";
+import type { Cue } from "../core/cues";
 import type { DiaryStore, NewPeek, PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
 import type { ExportClip, ExportDraft, ExportStore } from "../core/export";
@@ -15,7 +16,12 @@ import type {
 	KnownSummary,
 	KnownTerms,
 } from "../core/known";
-import type { TranslationStore, VideoStore, WordLookup } from "../core/ports";
+import type {
+	CueFixer,
+	TranslationStore,
+	VideoStore,
+	WordLookup,
+} from "../core/ports";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
 import type { SubtitleStore, SubtitlesDraft } from "../core/subtitles";
 import type {
@@ -87,6 +93,7 @@ export type DbRequest =
 	  }
 	| { channel: "words-ex:db"; op: "subtitlesDraft"; videoKey: string }
 	| { channel: "words-ex:db"; op: "knownLemmas" }
+	| { channel: "words-ex:db"; op: "fixOcr"; cues: Cue[] }
 	| {
 			channel: "words-ex:db";
 			op: "importKnown";
@@ -173,8 +180,15 @@ export function createDbClient(): VideoStore &
 	ExportStore &
 	KnownStore &
 	KnownImport &
-	SubtitleStore {
+	SubtitleStore &
+	CueFixer {
 	return {
+		fixOcr: async (cues) =>
+			(await call({
+				channel: CHANNEL,
+				op: "fixOcr",
+				cues: [...cues],
+			})) as Cue[],
 		subtitlesDraft: async (videoKey) =>
 			(await call({
 				channel: CHANNEL,

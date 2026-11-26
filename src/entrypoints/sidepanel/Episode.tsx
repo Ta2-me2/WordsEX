@@ -15,6 +15,7 @@ import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
 import { ExportSubtitles } from "./ExportSubtitles";
 import { Peeks } from "./Peeks";
+import { WebSite } from "./WebSite";
 import { Words } from "./Words";
 
 // Вкладка, чей статус показываем: активная в окне панели. `?tab=` — для E2E: там панель
@@ -83,9 +84,16 @@ export function Episode() {
 	const translation = live ? translationText(status) : null;
 	// «Проиграть»: серия открыта на этой вкладке и расширение включено (F7).
 	const replayTab = live && status.enabled ? tabId : null;
-	if (!status && !recent.length) return <Hint />;
+	if (!status && !recent.length)
+		return (
+			<>
+				<WebSite />
+				<Hint />
+			</>
+		);
 	return (
 		<section class="episode" data-testid="episode">
+			<WebSite />
 			{recent.length > 0 && (
 				<label class="field">
 					{t("Episode", "Серия")}
@@ -152,8 +160,8 @@ function Hint() {
 	return (
 		<p class="empty" data-testid="episode-empty">
 			{t(
-				"Open a video on YouTube or Netflix and turn on Words EX with the button in the player.",
-				"Откройте видео на YouTube или Netflix и включите Words EX кнопкой в плеере.",
+				"Open a video on YouTube or Netflix and turn on Words EX with the button in the player, or turn it on for this site.",
+				"Откройте видео на YouTube или Netflix и включите Words EX кнопкой в плеере или включите его на этом сайте.",
 			)}
 		</p>
 	);
