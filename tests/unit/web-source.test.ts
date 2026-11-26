@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Caught } from "../../src/adapters/platforms/web/catcher";
+import {
+	createPinStore,
+	PINS_KEY,
+	type Pin,
+	pinKey,
+} from "../../src/adapters/platforms/web/pins";
 import { createWebSource } from "../../src/adapters/platforms/web/source";
 import { contentKey } from "../../src/core/content-key";
 import type { Cue } from "../../src/core/cues";
@@ -50,12 +56,31 @@ const caught = (name: string, over: Partial<Caught> = {}): Caught => ({
 	...over,
 });
 
-function setup(files: Record<string, string>, list: Caught[]) {
-	const state = { list, cached: null as TrackRecord | null };
+function setup(
+	files: Record<string, string>,
+	list: Caught[],
+	options: { pins?: Record<string, Pin>; durationMs?: number } = {},
+) {
+	const state = {
+		list,
+		cached: null as TrackRecord | null,
+		records: new Map<string, TrackRecord>(),
+		durationMs: options.durationMs ?? 20_000,
+	};
+	// `storage.local` в памяти: там лежат привязки страниц (Л5).
+	const area: Record<string, unknown> = { [PINS_KEY]: options.pins ?? {} };
+	const pins = createPinStore({
+		get: async (key) => ({ [key]: area[key] }),
+		set: async (values) => void Object.assign(area, values),
+	});
 	const store = {
 		openVideo: vi.fn(async () => {}),
-		getTrack: vi.fn(async () => state.cached),
-		putTrack: vi.fn(async (_track: TrackRecord) => {}),
+		getTrack: vi.fn(
+			async (key: string) => state.records.get(key) ?? state.cached,
+		),
+		putTrack: vi.fn(async (track: TrackRecord) => {
+			state.records.set(track.key, track);
+		}),
 		fixOcr: vi.fn(async (cues: readonly Cue[]) =>
 			cues.map((cue) => ({ ...cue, text: cue.text.replace(/^lt /, "It ") })),
 		),
@@ -80,8 +105,9 @@ function setup(files: Record<string, string>, list: Caught[]) {
 		},
 		fetchFrame,
 		fetchBg,
-		durationMs: () => 20_000,
+		durationMs: () => state.durationMs,
 		meta: () => ({ site: SITE, pageUrl: PAGE, title: TITLE }),
+		pins,
 	});
 	const tracks: (Track | null)[] = [];
 	const missing: (string | undefined)[] = [];
@@ -94,6 +120,7 @@ function setup(files: Record<string, string>, list: Caught[]) {
 	return {
 		source,
 		store,
+		pins: () => area[PINS_KEY] as Record<string, Pin>,
 		state,
 		tracks,
 		missing,
@@ -308,5 +335,221 @@ describe("createWebSource", () => {
 		await settle(20_000);
 		t.source.videoChanged();
 		expect(t.source.loadedCues()).toEqual([]);
+	});
+});
+
+// ───────────────────────── Этап Л5: выбор дорожки, свой файл, сдвиг ─────────────────────────
+
+const SRT = `1
+00:00:01,000 --> 00:00:03,000
+lt is my own file.
+
+2
+00:00:05,000 --> 00:00:07,000
+Where were you last night?
+
+3
+00:00:09,000 --> 00:00:11,000
+I was at home with my brother.
+`;
+const KEY = pinKey(SITE, PAGE, 20_000) as string;
+const hashOf = (text: string) => keyOf(text).slice("web:".length);
+const fileTrack = (cues: Cue[]): TrackRecord => ({
+	key: `${keyOf(SRT)}:en.file`,
+	videoKey: keyOf(SRT),
+	trackId: "en.file",
+	lang: "en",
+	kind: "file",
+	cues,
+	fetchedAt: 1,
+});
+
+describe("createWebSource: Л5", () => {
+	it("выбранная в панели дорожка (русская) вместо автовыбора", async () => {
+		const t = setup(
+			{ "https://p.test/en.vtt": EN, "https://p.test/ru.vtt": RU },
+			[caught("en.vtt"), caught("ru.vtt")],
+			{ pins: { [KEY]: { pick: hashOf(RU), at: 1 } } },
+		);
+		t.source.setActive(true);
+		await settle();
+		expect(t.tracks).toHaveLength(1);
+		expect(t.tracks[0]?.videoKey).toBe(keyOf(RU));
+		expect(t.source.panel.value).toMatchObject({
+			mode: "pick",
+			current: hashOf(RU),
+		});
+	});
+
+	it("выбранной ещё нет — автовыбор до конца ожидания не показываем", async () => {
+		const t = setup(
+			{ "https://p.test/en.vtt": EN, "https://p.test/ru.vtt": RU },
+			[caught("en.vtt")],
+			{ pins: { [KEY]: { pick: hashOf(RU), at: 1 } } },
+		);
+		t.source.setActive(true);
+		await settle(3000);
+		expect(t.tracks).toEqual([]);
+		t.state.list = [...t.state.list, caught("ru.vtt")];
+		t.change();
+		await settle();
+		expect(t.tracks).toHaveLength(1);
+		expect(t.tracks[0]?.videoKey).toBe(keyOf(RU));
+	});
+
+	it("выбранной нет и после ожидания — автовыбор", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")], {
+			pins: { [KEY]: { pick: hashOf(RU), at: 1 } },
+		});
+		t.source.setActive(true);
+		await settle(9000);
+		expect(t.tracks).toHaveLength(1);
+		expect(t.tracks[0]?.videoKey).toBe(keyOf(EN));
+	});
+
+	it("свой файл без пойманных дорожек: en.file, чистка OCR, привязка", async () => {
+		const t = setup({}, []);
+		t.source.setActive(true);
+		await settle();
+		const got = await t.source.useFile("ep.srt", SRT);
+		expect(got).toEqual({ ok: true, cues: 3 });
+		expect(t.store.putTrack).toHaveBeenCalledTimes(1);
+		expect(t.store.putTrack.mock.calls[0]?.[0]).toMatchObject({
+			key: `${keyOf(SRT)}:en.file`,
+			trackId: "en.file",
+			kind: "file",
+			lang: "en",
+		});
+		const track = t.tracks.at(-1) as Track;
+		expect(track.trackKey).toBe(`${keyOf(SRT)}:en.file`);
+		expect(track.cues[0]?.text).toBe("It is my own file.");
+		expect(t.source.videoId.value).toBe(hashOf(SRT));
+		expect(t.pins()[KEY]).toMatchObject({
+			file: { hash: hashOf(SRT), name: "ep.srt", cues: 3 },
+		});
+		expect(t.source.panel.value).toMatchObject({
+			mode: "file",
+			current: hashOf(SRT),
+			file: { name: "ep.srt", cues: 3 },
+		});
+	});
+
+	it("после перезагрузки файл из привязки и кэша, без ожидания 8 с", async () => {
+		const cues = parseSubtitleFile(SRT)?.cues ?? [];
+		const t = setup({}, [], {
+			pins: {
+				[KEY]: {
+					file: { hash: hashOf(SRT), name: "ep.srt", cues: 3 },
+					offsetMs: 1500,
+					at: 1,
+				},
+			},
+		});
+		t.state.records.set(fileTrack(cues).key, fileTrack(cues));
+		t.source.setActive(true);
+		await settle(1000);
+		expect(t.tracks).toHaveLength(1);
+		expect(t.tracks[0]?.trackKey).toBe(`${keyOf(SRT)}:en.file`);
+		expect(t.source.offset.value).toBe(1500);
+		expect(t.store.putTrack).not.toHaveBeenCalled();
+	});
+
+	it("файл в привязке, а записи нет — файл забыт, «субтитров нет»", async () => {
+		const t = setup({}, [], {
+			pins: {
+				[KEY]: { file: { hash: hashOf(SRT), name: "ep.srt", cues: 3 }, at: 1 },
+			},
+		});
+		t.source.setActive(true);
+		await settle(9000);
+		expect(t.tracks).toEqual([null]);
+		expect(t.missing).toEqual(["none"]);
+		expect(t.pins()[KEY]).toBeUndefined();
+	});
+
+	it("файл: длина видео неизвестна — no-video; не субтитры — not-subtitles", async () => {
+		const t = setup({}, [], { durationMs: 0 });
+		expect(await t.source.useFile("ep.srt", SRT)).toEqual({
+			ok: false,
+			error: "no-video",
+		});
+		t.state.durationMs = 20_000;
+		expect(await t.source.useFile("a.txt", "просто текст")).toEqual({
+			ok: false,
+			error: "not-subtitles",
+		});
+		expect(t.store.putTrack).not.toHaveBeenCalled();
+	});
+
+	it("сдвиг: сигнал, привязка, панель; выбор дорожки сдвиг сбрасывает", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")]);
+		t.source.setActive(true);
+		await settle();
+		await t.source.setOffset(1234);
+		expect(t.source.offset.value).toBe(1234);
+		expect(t.pins()[KEY]).toMatchObject({ offsetMs: 1234 });
+		expect(t.source.panel.value?.offsetMs).toBe(1234);
+		await t.source.setOffset(10_000_000);
+		expect(t.source.offset.value).toBe(600_000);
+		await t.source.pick(null);
+		expect(t.source.offset.value).toBe(0);
+		expect(t.pins()[KEY]).toBeUndefined();
+	});
+
+	it("«Auto» после файла: снова автовыбранная английская, со сбросом", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")]);
+		t.source.setActive(true);
+		await settle();
+		await t.source.useFile("ep.srt", SRT);
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(SRT)}:en.file`);
+		const resets = t.resets.mock.calls.length;
+		await t.source.pick(null);
+		expect(t.tracks.at(-1)?.videoKey).toBe(keyOf(EN));
+		expect(t.resets.mock.calls.length).toBe(resets + 1);
+		expect(t.source.panel.value?.mode).toBe("auto");
+	});
+
+	it("убрали файл, а английской нет — сброс и «субтитров нет»", async () => {
+		const t = setup({}, []);
+		t.source.setActive(true);
+		await settle(9000);
+		expect(t.tracks).toEqual([null]);
+		await t.source.useFile("ep.srt", SRT);
+		expect(t.tracks).toHaveLength(2);
+		await t.source.clearFile();
+		expect(t.resets).toHaveBeenCalledTimes(1);
+		expect(t.tracks.at(-1)).toBeNull();
+		expect(t.source.videoId.value).toBeNull();
+		expect(t.source.panel.value).toMatchObject({ mode: "auto", current: null });
+	});
+
+	it("панель: дорожки, режим, показанная, готовность", async () => {
+		const t = setup(
+			{ "https://p.test/en.vtt": EN, "https://p.test/ru.vtt": RU },
+			[caught("en.vtt", { label: "English" }), caught("ru.vtt")],
+		);
+		t.source.setActive(true);
+		await settle();
+		expect(t.source.panel.value).toMatchObject({
+			mode: "auto",
+			current: hashOf(EN),
+			file: null,
+			offsetMs: 0,
+			ready: true,
+		});
+		expect(t.source.panel.value?.tracks.map((r) => r.label)).toEqual([
+			"English",
+			"ru.vtt",
+		]);
+	});
+
+	it("смена видео сбрасывает сдвиг и показанную дорожку", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")]);
+		t.source.setActive(true);
+		await settle();
+		await t.source.setOffset(2000);
+		t.source.videoChanged();
+		expect(t.source.offset.value).toBe(0);
+		expect(t.source.panel.value?.current).toBeNull();
 	});
 });

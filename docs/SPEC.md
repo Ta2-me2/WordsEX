@@ -453,7 +453,7 @@ README.txt   что это за файл
 | Таблица | Ключ | Поля |
 |---|---|---|
 | `videos` | `platform:videoId` | `platform`, `videoId`, `title` (у серии — название серии), `show?`, `season?`, `episode?`, `channel?`, `site?`, `pageUrl?` (оба — только у `web`, не индексируются), `durationMs`, `lastOpenedAt` |
-| `tracks` | `videoKey:trackId`, `trackId` = `язык.вид` (`en.human`, `en.cc`, `en.asr`) | `lang`, `kind` (`human` \| `asr` \| `cc`), `cues: Cue[]` (до очистки), `words?` (поток слов ASR с метками времени), `fetchedAt` |
+| `tracks` | `videoKey:trackId`, `trackId` = `язык.вид` (`en.human`, `en.cc`, `en.asr`, `en.file`) | `lang`, `kind` (`human` \| `asr` \| `cc` \| `file` — свой файл на любом сайте, F15), `cues: Cue[]` (до очистки), `words?` (поток слов ASR с метками времени), `fetchedAt` |
 | `translations` | `trackKey:provider:model:promptVersion` | `trackKey`, `provider`, `model`, `promptVersion`, `glossary?`, `characters?` (пол персонажей), `synopsis?` (с этапа 7), `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
 | `lookups` | `hash(lemma|expr, cueText)` | `lemma`, `meaningInContext`, `model`, `createdAt` |
 | `explanations` | `hash(cueText + context + clicked word)` | `text`, `model`, `createdAt` — ключи обеих таблиц: SHA-256 с версией промпта слоя 2 (с этапа 15a, схема v5, DECISIONS п. 135) |

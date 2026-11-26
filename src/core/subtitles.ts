@@ -54,7 +54,13 @@ export interface SubtitleStore {
 
 type LinkAt = (ms: number) => string | undefined;
 
-const KIND_ORDER: Record<TrackKind, number> = { human: 0, cc: 1, asr: 2 };
+// Свой файл (Л5) пользователь выбрал сам — он раньше пойманных.
+const KIND_ORDER: Record<TrackKind, number> = {
+	file: 0,
+	human: 1,
+	cc: 2,
+	asr: 3,
+};
 const isEnglish = (track: TrackRecord) => /^en(-|$)/i.test(track.lang);
 const endOf = (track: TrackRecord) =>
 	track.cues.reduce((max, cue) => Math.max(max, cue.endMs), 0);

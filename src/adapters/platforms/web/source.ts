@@ -5,6 +5,7 @@ import {
 	type ParsedSubtitles,
 	parseSubtitleFile,
 } from "../../../core/formats/parse";
+import { clampOffset } from "../../../core/offset";
 import type {
 	CueFixer,
 	MissingTrack,
@@ -13,20 +14,24 @@ import type {
 	VideoStore,
 } from "../../../core/ports";
 import {
+	type TrackKind,
 	trackIdOf,
 	trackKey,
 	type VideoMeta,
 	videoKey,
 } from "../../../core/video";
 import type { Caught } from "./catcher";
-import type { FetchText } from "./messages";
+import type { FetchText, WebPanelState } from "./messages";
 import { webMeta } from "./meta";
-import { chooseWebTrack, type LoadedTrack } from "./tracks";
+import { type Pin, type PinStore, pinKey } from "./pins";
+import { chooseWebTrack, type LoadedTrack, trackRows } from "./tracks";
 
 // Источник субтитров «любого сайта» (этап Л3, SPEC F15, DECISIONS п. 204–206, 210–211, 215):
 // качает пойманные дорожки, выбирает английскую и отдаёт ядру. Ключ видео — по тексту реплик, а не
 // по адресу. Выключенный качает и выбирает дорожку, чтобы знать ключ видео (на нём держится
 // временное включение клавишей E), но ядру её не отдаёт и в БД ничего не пишет (DECISIONS п. 224).
+// Л5: дорожку можно выбрать в панели или дать свой файл (`en.file`); выбор, файл и сдвиг помнит
+// привязка страницы (`pins.ts`). Порядок: файл → выбранная дорожка → автовыбор.
 
 const MAX_FILES = 20;
 
@@ -44,6 +49,8 @@ export interface WebSourceDeps {
 	durationMs: () => number;
 	/** Хост, адрес и заголовок верхней страницы. */
 	meta: () => { site: string; pageUrl: string; title: string };
+	/** Привязки страниц: выбор дорожки, свой файл и сдвиг (Л5). */
+	pins: PinStore;
 	now?: () => number;
 	/** Сколько ждём английскую дорожку после старта и после смены видео, мс. */
 	settleMs?: number;
@@ -60,6 +67,33 @@ export interface WebSource extends SubtitleSource {
 	videoChanged(): void;
 	/** Реплики всех загруженных дорожек этого видео (любой язык): по ним ищутся субтитры плеера. */
 	loadedCues(): readonly (readonly Cue[])[];
+	/** Дорожки и выбор для панели «Серия» (Л5). */
+	panel: ReadonlySignal<WebPanelState | null>;
+	/** Сдвиг субтитров, мс: `> 0` — субтитры позже видео (Л5). */
+	offset: ReadonlySignal<number>;
+	/** Выбрать дорожку по хешу; `null` — автовыбор. Файл и сдвиг сбрасываются. */
+	pick(hash: string | null): Promise<void>;
+	/** Свой файл субтитров: дорожка `en.file` этого видео. */
+	useFile(
+		name: string,
+		text: string,
+	): Promise<
+		| { ok: true; cues: number }
+		| { ok: false; error: "not-subtitles" | "no-video" }
+	>;
+	/** Убрать свой файл: снова выбранная дорожка или автовыбор. */
+	clearFile(): Promise<void>;
+	setOffset(ms: number): Promise<void>;
+}
+
+/** Что отдаём ядру: пойманная дорожка или свой файл. */
+interface Target {
+	id: string;
+	hash: string;
+	trackId: string;
+	kind: TrackKind;
+	/** Реплики до чистки OCR (у файла из кэша — уже чищенные). */
+	raw: Cue[];
 }
 
 type Emit = { track: Track | null; videoId: string; missing?: MissingTrack };
@@ -99,6 +133,12 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 	let deliveredId: string | null = null;
 	let lastEmit: Emit | null = null;
 	let saidNone = false;
+	// Хеш показанной дорожки: панель отмечает его в списке.
+	let deliveredHash: string | null = null;
+	// Привязка страницы, прочитанная последней.
+	let pin: Pin | null = null;
+	const offset = signal(0);
+	const panel = signal<WebPanelState | null>(null);
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
 	let decideTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -106,6 +146,22 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 		lastEmit = next;
 		if (!active) return;
 		for (const cb of trackCbs) cb(next.track, next.videoId, next.missing);
+	};
+
+	const currentKey = () => {
+		const page = deps.meta();
+		return pinKey(page.site, page.pageUrl, deps.durationMs());
+	};
+
+	const refreshPanel = () => {
+		panel.value = {
+			tracks: trackRows(loaded, deps.durationMs()),
+			mode: pin?.file ? "file" : pin?.pick ? "pick" : "auto",
+			current: deliveredHash,
+			file: pin?.file ? { name: pin.file.name, cues: pin.file.cues } : null,
+			offsetMs: offset.value,
+			ready: currentKey() !== null,
+		};
 	};
 
 	const scheduleDecide = () => {
@@ -169,6 +225,7 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 				label: caught.label,
 				srclang: caught.srclang,
 				parsed,
+				hash: contentKey(parsed.cues),
 				seenAt: caught.seenAt,
 				// Загрузка шла через смену видео: файл новый, если плеер взял его недавно.
 				stale: myGen !== gen && caught.seenAt < now() - staleMs,
@@ -176,6 +233,7 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 		} finally {
 			inFlight--;
 			scheduleDecide();
+			refreshPanel();
 		}
 	}
 
@@ -183,35 +241,25 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 		for (const caught of deps.list()) void load(caught);
 	};
 
-	async function decide() {
-		const seq = ++decideSeq;
-		const myGen = gen;
-		const choice = chooseWebTrack(loaded, deps.durationMs(), settled);
-		if (!choice) {
-			// Английской нет и ждать нечего: один раз говорим «субтитров нет».
-			if (settled && inFlight === 0 && !saidNone && deliveredId === null) {
-				saidNone = true;
-				emit({ track: null, videoId: deps.meta().site, missing: "none" });
-			}
-			return;
-		}
-		const { pick, kind } = choice;
-		if (deliveredId === pick.id) return;
+	/** Ядру больше нечего показать (убрали файл или выбор): сброс, дальше — «субтитров нет» по правилам. */
+	function dropDelivered() {
+		for (const cb of resetCbs) cb();
+		deliveredId = null;
+		deliveredHash = null;
+		lastEmit = null;
+		saidNone = false;
+		videoId.value = null;
+	}
 
-		const hash = contentKey(pick.parsed.cues);
-		// Выключено: только ключ видео — по нему E включает это видео. Запись и показ — при включении.
-		if (!active) {
-			videoId.value = hash;
-			return;
-		}
-		const vKey = videoKey("web", hash);
-		const trackId = trackIdOf("en", kind);
-		const tKey = trackKey(vKey, trackId);
+	/** Записать видео, взять дорожку из кэша или почистить и сохранить, отдать ядру. */
+	async function deliver(target: Target, seq: number, myGen: number) {
+		const vKey = videoKey("web", target.hash);
+		const tKey = trackKey(vKey, target.trackId);
 		const page = deps.meta();
 		const parsedMeta = webMeta(page.title, page.pageUrl, page.site);
 		const meta: VideoMeta = {
 			platform: "web",
-			videoId: hash,
+			videoId: target.hash,
 			title: parsedMeta.title,
 			...(parsedMeta.show && { show: parsedMeta.show }),
 			...(parsedMeta.season !== undefined && { season: parsedMeta.season }),
@@ -239,17 +287,15 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			console.warn("[Words EX] кэш субтитров недоступен", error);
 		}
 		if (!cues) {
-			const fixed = await store
-				.fixOcr(pick.parsed.cues)
-				.catch(() => pick.parsed.cues);
+			const fixed = await store.fixOcr(target.raw).catch(() => target.raw);
 			cues = fixed;
 			store
 				.putTrack({
 					key: tKey,
 					videoKey: vKey,
-					trackId,
+					trackId: target.trackId,
 					lang: "en",
-					kind,
+					kind: target.kind,
 					cues: fixed,
 					fetchedAt: now(),
 				})
@@ -261,15 +307,121 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 
 		// Пришла лучшая дорожка, а прежняя уже отдана: ядро сначала сбрасывает состояние.
 		if (deliveredId !== null) for (const cb of resetCbs) cb();
-		deliveredId = pick.id;
+		deliveredId = target.id;
+		deliveredHash = target.hash;
 		saidNone = false;
-		videoId.value = hash;
-		emit({ track: { videoKey: vKey, trackKey: tKey, cues }, videoId: hash });
+		videoId.value = target.hash;
+		emit({
+			track: { videoKey: vKey, trackKey: tKey, cues },
+			videoId: target.hash,
+		});
+	}
+
+	async function decide() {
+		try {
+			await decideOnce();
+		} finally {
+			refreshPanel();
+		}
+	}
+
+	async function decideOnce() {
+		const seq = ++decideSeq;
+		const myGen = gen;
+		const key = currentKey();
+		const read = key ? await deps.pins.get(key).catch(() => null) : null;
+		if (seq !== decideSeq || myGen !== gen) return;
+		pin = read;
+		const pinned = pin?.offsetMs ?? 0;
+		if (offset.value !== pinned) offset.value = pinned;
+
+		// Свой файл: реплики лежат в `tracks`, в привязке — только хеш.
+		const file = pin?.file;
+		if (file && key) {
+			const id = `file:${file.hash}`;
+			if (deliveredId === id) return;
+			if (!active) {
+				videoId.value = file.hash;
+				return;
+			}
+			const record = await store
+				.getTrack(trackKey(videoKey("web", file.hash), "en.file"))
+				.catch(() => null);
+			if (seq !== decideSeq || myGen !== gen) return;
+			if (record?.cues.length) {
+				await deliver(
+					{
+						id,
+						hash: file.hash,
+						trackId: "en.file",
+						kind: "file",
+						raw: record.cues,
+					},
+					seq,
+					myGen,
+				);
+				return;
+			}
+			// Записи файла в БД больше нет — забываем его, дальше как без файла.
+			const rest = { ...(pin?.pick && { pick: pin.pick }) };
+			await deps.pins.set(key, rest).catch(() => undefined);
+			if (seq !== decideSeq || myGen !== gen) return;
+			pin = { ...rest, at: now() };
+			offset.value = 0;
+		}
+
+		const wanted = pin?.pick ?? null;
+		const choice = chooseWebTrack(loaded, deps.durationMs(), settled, wanted);
+		// Выбранной в панели ещё нет: автовыбор до конца ожидания не показываем.
+		if (wanted && choice?.by !== "pick" && !settled) return;
+		if (!choice) {
+			// Отданного больше нет среди возможных (убрали файл или выбор) — ядру нечего показывать.
+			if (deliveredId !== null) dropDelivered();
+			// Английской нет и ждать нечего: один раз говорим «субтитров нет».
+			if (settled && inFlight === 0 && !saidNone) {
+				saidNone = true;
+				emit({ track: null, videoId: deps.meta().site, missing: "none" });
+			}
+			return;
+		}
+		const { pick, kind } = choice;
+		if (deliveredId === pick.id) return;
+
+		// Выключено: только ключ видео — по нему E включает это видео. Запись и показ — при включении.
+		if (!active) {
+			videoId.value = pick.hash;
+			return;
+		}
+		await deliver(
+			{
+				id: pick.id,
+				hash: pick.hash,
+				trackId: trackIdOf("en", kind),
+				kind,
+				raw: pick.parsed.cues,
+			},
+			seq,
+			myGen,
+		);
+	}
+
+	/** Новая привязка страницы и решение заново. Длина видео неизвестна — запоминать негде. */
+	async function repin(body: (current: Pin | null) => Omit<Pin, "at">) {
+		const key = currentKey();
+		if (!key) return;
+		await deps.pins
+			.set(key, body(pin))
+			.catch((error: unknown) =>
+				console.warn("[Words EX] привязка не сохранилась", error),
+			);
+		await decide();
 	}
 
 	startSettle();
 	deps.onChange(loadAll);
 	loadAll();
+	// Привязка с файлом показывается сразу, не через 8 с ожидания.
+	scheduleDecide();
 
 	return {
 		videoId,
@@ -277,6 +429,51 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 		onReset: (cb) => void resetCbs.push(cb),
 		loadedCues: () =>
 			loaded.filter((track) => !track.stale).map((track) => track.parsed.cues),
+		panel,
+		offset,
+		// Выбор дорожки убирает файл и сдвиг: сдвиг был подогнан под другую дорожку.
+		pick: (hash) => repin(() => (hash ? { pick: hash } : {})),
+		async useFile(name, text) {
+			const key = currentKey();
+			if (!key) return { ok: false, error: "no-video" };
+			const parsed = parseSubtitleFile(text);
+			if (!parsed?.cues.length) return { ok: false, error: "not-subtitles" };
+			const hash = contentKey(parsed.cues);
+			const fixed = await store.fixOcr(parsed.cues).catch(() => parsed.cues);
+			const vKey = videoKey("web", hash);
+			await store.putTrack({
+				key: trackKey(vKey, "en.file"),
+				videoKey: vKey,
+				trackId: "en.file",
+				lang: "en",
+				kind: "file",
+				cues: fixed,
+				fetchedAt: now(),
+			});
+			await repin(() => ({ file: { hash, name, cues: fixed.length } }));
+			return { ok: true, cues: fixed.length };
+		},
+		clearFile: () =>
+			repin((current) => ({ ...(current?.pick && { pick: current.pick }) })),
+		async setOffset(ms) {
+			const value = clampOffset(ms);
+			offset.value = value;
+			const key = currentKey();
+			if (key) {
+				const body = {
+					...(pin?.pick && { pick: pin.pick }),
+					...(pin?.file && { file: pin.file }),
+					offsetMs: value,
+				};
+				pin = { ...body, at: now() };
+				await deps.pins
+					.set(key, body)
+					.catch((error: unknown) =>
+						console.warn("[Words EX] сдвиг не сохранился", error),
+					);
+			}
+			refreshPanel();
+		},
 		setActive(on) {
 			active = on;
 			if (!on) return;
@@ -292,14 +489,18 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			decideSeq++;
 			for (const track of loaded) track.stale = track.seenAt < now() - staleMs;
 			deliveredId = null;
+			deliveredHash = null;
 			lastEmit = null;
 			saidNone = false;
 			attempts = 0;
+			pin = null;
+			offset.value = 0;
 			videoId.value = null;
 			for (const cb of resetCbs) cb();
 			startSettle();
 			loadAll();
 			scheduleDecide();
+			refreshPanel();
 		},
 	};
 }

@@ -65,6 +65,7 @@ import {
 } from "./messages";
 import { createNativeHider } from "./native";
 import { createRelayPack, createWebPack } from "./pack";
+import { createPinStore } from "./pins";
 import { findPlayer } from "./players";
 import { createWebSource } from "./source";
 
@@ -188,6 +189,7 @@ export function startWebSession(deps: {
 			return seconds && Number.isFinite(seconds) ? seconds * 1000 : 0;
 		},
 		meta: () => hello,
+		pins: createPinStore(browser.storage.local),
 	});
 	catcher.watchVideo(first);
 

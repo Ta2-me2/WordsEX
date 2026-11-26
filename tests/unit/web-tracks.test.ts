@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	chooseWebTrack,
 	type LoadedTrack,
+	trackRows,
 } from "../../src/adapters/platforms/web/tracks";
 import type { Cue } from "../../src/core/cues";
 
@@ -38,6 +39,7 @@ const track = (
 	label,
 	srclang: "",
 	parsed: { format: "vtt", cues: cues(texts), lang: null, textType: null },
+	hash: `h-${id}`,
 	seenAt: 0,
 	stale: false,
 	...over,
@@ -89,5 +91,92 @@ describe("chooseWebTrack", () => {
 		const en = track("en", "Eng. full - 1", EN);
 		const ru = track("ru", "Рус. полные - 3", RU);
 		expect(chooseWebTrack([ru, en], DURATION_MS, false)?.pick.id).toBe("en");
+	});
+});
+
+describe("chooseWebTrack: выбор в панели (Л5)", () => {
+	it("выбранная дорожка-комментарий берётся, хоть автовыбор её отверг", () => {
+		const com = track("com", "English commentary", EN);
+		const en = track("en", "English", EN);
+		expect(chooseWebTrack([com, en], DURATION_MS, false)).toMatchObject({
+			pick: { id: "en" },
+			by: "auto",
+		});
+		expect(
+			chooseWebTrack([com, en], DURATION_MS, false, "h-com"),
+		).toMatchObject({ pick: { id: "com" }, kind: "human", by: "pick" });
+	});
+
+	it("выбранная русская берётся", () => {
+		const en = track("en", "", EN);
+		const ru = track("ru", "", RU);
+		expect(chooseWebTrack([en, ru], DURATION_MS, false, "h-ru")).toMatchObject({
+			pick: { id: "ru" },
+			by: "pick",
+		});
+	});
+
+	it("неизвестный хеш — автовыбор", () => {
+		const en = track("en", "", EN);
+		expect(chooseWebTrack([en], DURATION_MS, false, "h-nope")).toMatchObject({
+			pick: { id: "en" },
+			by: "auto",
+		});
+	});
+
+	it("выбранная из прежнего видео без includeStale не берётся", () => {
+		const old = track("old", "", RU, { stale: true });
+		const en = track("en", "", EN);
+		expect(
+			chooseWebTrack([old, en], DURATION_MS, false, "h-old"),
+		).toMatchObject({ pick: { id: "en" }, by: "auto" });
+	});
+});
+
+describe("trackRows", () => {
+	const long = `${"word ".repeat(30)}end`;
+
+	it("подпись, имя файла или «Track N»; язык и отказ — из разбора", () => {
+		const rows = trackRows(
+			[
+				track("a", "Eng. full - 1", EN),
+				track("b", "", RU, { url: "https://p.test/subs/ru%20full.vtt" }),
+				track("c", "", ["Hola, ¿qué tal?"], { url: "" }),
+				track("dup", "", EN, { hash: "h-a" }),
+				track("old", "", EN, { stale: true }),
+			],
+			DURATION_MS,
+		);
+		expect(rows.map((r) => r.label)).toEqual([
+			"Eng. full - 1",
+			"ru full.vtt",
+			"Track 3",
+		]);
+		expect(rows.map((r) => r.hash)).toEqual(["h-a", "h-b", "h-c"]);
+		expect(rows.map((r) => r.lang)).toEqual(["en", "ru", null]);
+		expect(rows.map((r) => r.reject)).toEqual([null, "not-en", "not-en"]);
+		expect(rows[0]?.cues).toBe(60);
+		expect(rows[0]?.first).toBe(EN[0]);
+	});
+
+	it("первая реплика: пустые пропущены, переносы — пробел, до 80 символов", () => {
+		const t = track("a", "", EN);
+		t.parsed.cues[0] = {
+			...t.parsed.cues[0],
+			id: "0",
+			startMs: 0,
+			endMs: 1,
+			text: "",
+		};
+		t.parsed.cues[1] = {
+			id: "1",
+			startMs: 2,
+			endMs: 3,
+			text: `First line\n${long}`,
+		};
+		const [row] = trackRows([t], DURATION_MS);
+		expect(row?.first.startsWith("First line word")).toBe(true);
+		expect(row?.first).toHaveLength(80);
+		expect(row?.first.endsWith("…")).toBe(true);
 	});
 });

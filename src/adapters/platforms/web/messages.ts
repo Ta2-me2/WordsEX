@@ -1,6 +1,7 @@
 import type { Key } from "../../../core/keys";
 import type { PackAvailability } from "../../../core/ports";
 import type { VideoInfo } from "./detect";
+import type { TrackRow } from "./tracks";
 
 // Сообщения «любых сайтов» (этап Л3): панель, кадры и фон. Без `#imports`, чтобы типы и ключи
 // импортировали и контент-скрипт, и панель, и тесты.
@@ -77,3 +78,17 @@ export const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
 export type PackAnswer =
 	| { ok: true; availability?: PackAvailability; lines?: string[] }
 	| { ok: false; error: string };
+
+/** Что видно в панели «Серия» о дорожках видео на сайте (Л5): кадр шлёт фону, фон — в `storage.session`. */
+export interface WebPanelState {
+	/** Пойманные дорожки этого видео. */
+	tracks: TrackRow[];
+	/** Откуда дорожка: автовыбор, выбранная в панели или свой файл. */
+	mode: "auto" | "pick" | "file";
+	/** Хеш показанной дорожки; ничего не показано — `null`. */
+	current: string | null;
+	file: { name: string; cues: number } | null;
+	offsetMs: number;
+	/** Длина видео известна: выбор, файл и сдвиг можно запомнить. */
+	ready: boolean;
+}

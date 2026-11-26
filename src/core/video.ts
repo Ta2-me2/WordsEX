@@ -2,7 +2,8 @@ import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
 
 export type Platform = "youtube" | "netflix" | "web";
-export type TrackKind = "human" | "asr" | "cc";
+/** `file` — свой файл пользователя на «любом сайте» (Л5, F15). */
+export type TrackKind = "human" | "asr" | "cc" | "file";
 
 /** Что за видео открыто (SPEC §5, `videos`). Серия Netflix: `show`, `season?`, `episode`, `title` — название серии. */
 export interface VideoMeta {
@@ -43,7 +44,7 @@ export const trackIdOf = (lang: string, kind: TrackKind) =>
 export function parseTrackId(
 	id: string,
 ): { lang: string; kind: TrackKind } | null {
-	const match = /^(.+)\.(human|asr|cc)$/.exec(id);
+	const match = /^(.+)\.(human|asr|cc|file)$/.exec(id);
 	return match?.[1] && match[2]
 		? { lang: match[1], kind: match[2] as TrackKind }
 		: null;
