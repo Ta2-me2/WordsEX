@@ -1190,7 +1190,7 @@ test("Netflix: слово из импорта Words зелёное; плеер �
 });
 
 // Конец серии (27j): Netflix показал «Следующая серия» — плашка записи сразу, справа над ней.
-test("Netflix: кнопка «Следующая серия» — сразу «Save audio to Words?», над кнопками Netflix; наведение держит паузу", async () => {
+test("Netflix: кнопка «Следующая серия» — сразу значок записи справа посередине; наведение раскрывает и держит паузу", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeNetflix(context);
 		await userSeek(page, 2500);
@@ -1220,12 +1220,21 @@ test("Netflix: кнопка «Следующая серия» — сразу «S
 		const theirs = await page
 			.locator('[data-uia="next-episode-seamless-button"]')
 			.boundingBox();
-		if (!ours || !theirs) throw new Error("нет плашки или кнопки");
-		// Справа, но выше кнопок Netflix: не перекрывает их.
+		const player = await page.locator(".watch-video").boundingBox();
+		if (!ours || !theirs || !player)
+			throw new Error("нет значка, кнопки или плеера");
+		// Значок записи (Л6c): свёрнут, справа посередине плеера, выше кнопок Netflix.
+		await expect(prompt).toHaveAttribute("data-open", "false");
+		await expect(page.getByTestId("audio-prompt-count")).toHaveText("1");
+		expect(
+			Math.abs(ours.y + ours.height / 2 - (player.y + player.height / 2)),
+		).toBeLessThan(3);
+		expect(ours.x + ours.width).toBeGreaterThan(player.x + player.width - 60);
 		expect(ours.y + ours.height).toBeLessThan(theirs.y);
 		// Мышь над плашкой — видео стоит, ушла — играет.
 		await page.keyboard.press("Space");
 		await prompt.hover();
+		await expect(prompt).toHaveAttribute("data-open", "true");
 		await expect.poll(async () => (await state(page)).paused).toBe(true);
 		await page.mouse.move(5, 5);
 		await expect.poll(async () => (await state(page)).paused).toBe(false);

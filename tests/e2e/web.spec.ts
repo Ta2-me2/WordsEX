@@ -1727,6 +1727,11 @@ test("Л6b: конец серии — «Save audio to Words?» в кадре п�
 			await expect(prompt).toContainText("Save audio for 1 phrase to Words?", {
 				timeout: 10_000,
 			});
+			// Значок записи (Л6c): свёрнут, с числом фраз.
+			await expect(prompt).toHaveAttribute("data-open", "false");
+			await expect(player.getByTestId("audio-prompt-count")).toHaveText("1");
+			// Значок свёрнут (Л6c): клик раскрывает вопрос.
+			await player.getByTestId("audio-prompt").click();
 			await player.getByTestId("audio-prompt-record").click();
 			await expect(player.getByTestId("audio-prompt-done")).toHaveText(
 				"Audio sent to Words ✓",
@@ -1766,6 +1771,8 @@ test("Л6b: без права на запись Record в кадре плеер�
 				"Save audio for 1 phrase to Words?",
 				{ timeout: 10_000 },
 			);
+			// Значок свёрнут (Л6c): клик раскрывает вопрос.
+			await player.getByTestId("audio-prompt").click();
 			await player.getByTestId("audio-prompt-record").click();
 			await expect(player.getByTestId("audio-prompt-done")).toHaveText(
 				"Audio sent to Words ✓",
@@ -1813,6 +1820,88 @@ test("Л6b: кадр перестал быть главным — сбор ве�
 			const before = await videoState(old);
 			expect(before.paused).toBe(true);
 			expect(Math.abs(before.ms - 1000)).toBeLessThan(100);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+/** Насколько середина `locator` по высоте ниже середины `selector`, px. */
+async function centerGap(
+	frame: Frame,
+	selector: string,
+	locator: ReturnType<Frame["locator"]>,
+): Promise<number> {
+	const a = await frame.locator(selector).boundingBox();
+	const b = await locator.boundingBox();
+	if (!a || !b) return Number.NaN;
+	return Math.round(b.y + b.height / 2 - (a.y + a.height / 2));
+}
+
+test("Л6c: незнакомый плеер — кнопка сбоку посередине; «–» сворачивает в язычок, он переживает перезагрузку, клик возвращает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, player } = await openL4(context, id, "/episode/l4-plain");
+		const float = player.locator("#words-ex-float");
+		await expect(float).toHaveAttribute("data-collapsed", "false");
+		expect(Math.abs(await centerGap(player, "#wrap", float))).toBeLessThan(2);
+		await player.locator("video").hover({ position: { x: 300, y: 200 } });
+		await float.hover();
+		await player.locator("#words-ex-float-hide").click();
+		await expect(float).toHaveAttribute("data-collapsed", "true");
+		await expect(player.locator("#words-ex-button")).toBeHidden();
+		await expect
+			.poll(() => readLocal(context, "words-ex:side-hidden:site.test"))
+			.toBe(true);
+
+		await page.reload();
+		const again = await playerFrame(page);
+		const tab = again.locator("#words-ex-float");
+		await expect(tab).toHaveAttribute("data-collapsed", "true", {
+			timeout: 15_000,
+		});
+		await expect(again.locator("#words-ex-button")).toBeHidden();
+		await again.locator("video").hover({ position: { x: 300, y: 200 } });
+		await tab.click();
+		await expect(tab).toHaveAttribute("data-collapsed", "false");
+		await expect(again.locator("#words-ex-button")).toBeVisible();
+		await expect
+			.poll(() => readLocal(context, "words-ex:side-hidden:site.test"))
+			.toBe(false);
+	});
+});
+
+test("Л6c: значок записи — под боковой кнопкой, свёрнутой кнопке — на её месте", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { player } = await openL4(context, id, "/episode/l4-plain", true);
+			await peekSecond(player, context);
+			await player
+				.locator("video")
+				.first()
+				.evaluate((v: HTMLVideoElement) => {
+					v.currentTime = Math.max(0, v.duration - 2);
+					void v.play();
+				});
+			const prompt = player.getByTestId("audio-prompt");
+			await expect(prompt).toHaveAttribute("data-open", "false", {
+				timeout: 10_000,
+			});
+			await expect(player.getByTestId("audio-prompt-count")).toHaveText("1");
+			const float = player.locator("#words-ex-float");
+			await expect
+				.poll(() => centerGap(player, "#words-ex-float", prompt))
+				.toBe(48);
+			// Кнопку свернули — значок поднимается на её место.
+			await player.locator("video").hover({ position: { x: 300, y: 200 } });
+			await float.hover();
+			await player.locator("#words-ex-float-hide").click();
+			await expect.poll(() => centerGap(player, "#wrap", prompt)).toBe(0);
+			// Наведение раскрывает вопрос.
+			await prompt.hover();
+			await expect(prompt).toHaveAttribute("data-open", "true");
+			await expect(player.getByTestId("audio-prompt-record")).toBeVisible();
 		},
 		"",
 		AUTOPLAY,

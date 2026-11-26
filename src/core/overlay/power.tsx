@@ -1,5 +1,6 @@
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import LOGO from "../../assets/logo-96.png?inline";
 import { type AudioPrompt, leftText } from "../audio-prompt";
 import { plural, t } from "../i18n";
@@ -36,6 +37,61 @@ button {
 }
 @keyframes ask-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .ask .bar::after { animation: none; } }
+/* Значок записи (Л6c): справа посередине — тонкая таблетка; вопрос плавно выезжает влево. */
+.chip {
+	position: absolute; right: 12px; top: calc(50% + var(--words-ex-chip-shift, 0px));
+	transform: translateY(-50%); pointer-events: auto; z-index: 1; box-sizing: border-box;
+	display: flex; flex-direction: row-reverse; align-items: center; min-height: 36px;
+	padding: 0 6px; border-radius: 18px; background: rgba(20, 20, 20, 0.82); color: #fff;
+	font: 500 13px/1.3 system-ui, sans-serif; white-space: nowrap;
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); transition: top 0.2s ease;
+	animation: chip-in 0.25s ease-out;
+}
+@keyframes chip-in { from { opacity: 0; transform: translate(12px, -50%); } }
+.chip .more {
+	display: flex; align-items: center; gap: 8px; overflow: hidden; max-width: 0; opacity: 0;
+	visibility: hidden; padding-left: 0;
+	transition: max-width 0.3s ease, opacity 0.2s ease, visibility 0s linear 0.3s, padding 0.3s ease;
+}
+.chip.open .more {
+	max-width: 520px; opacity: 1; visibility: visible; padding-left: 6px;
+	transition: max-width 0.3s ease, opacity 0.25s ease 0.05s, visibility 0s, padding 0.3s ease;
+}
+.chip.wrap { border-radius: 12px; }
+.chip.wrap .more { white-space: normal; max-width: 340px; padding: 8px 4px 8px 8px; }
+.chip .mini {
+	all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px;
+	height: 36px; padding: 0 6px; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; background: #e50914; flex: none; }
+.chip .dot.live { animation: chip-pulse 1.2s ease-in-out infinite; }
+@keyframes chip-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+	.chip, .chip .dot.live { animation: none; }
+	.chip .more, .chip.open .more { transition: none; }
+}
+.chip .count {
+	min-width: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.16);
+	text-align: center; font-size: 12px; line-height: 18px; box-sizing: border-box;
+}
+.chip .more button {
+	all: unset; box-sizing: border-box; cursor: pointer; padding: 4px 10px; border-radius: 12px;
+	font: 500 12px/1.3 system-ui, sans-serif; background: rgba(255, 255, 255, 0.12);
+}
+.chip .more button:hover { background: rgba(255, 255, 255, 0.24); }
+.chip .more button.yes { background: #fff; color: #111; }
+.chip .more button.yes:hover { background: #e8e8e8; }
+.chip .more button.close { padding: 2px 6px; background: none; opacity: 0.6; font-size: 15px; }
+.chip .more button.close:hover { opacity: 1; background: none; }
+.chip .progress { opacity: 0.75; font-variant-numeric: tabular-nums; }
+.chip .bar {
+	position: relative; width: 64px; height: 3px; border-radius: 2px; flex: none;
+	background: rgba(255, 255, 255, 0.16); overflow: hidden;
+}
+.chip .fill {
+	position: absolute; inset: 0 auto 0 0; border-radius: 2px;
+	background: linear-gradient(90deg, #4f7cff, #ffe9a8); transition: width 0.4s ease;
+}
 ${CONFIRM_STYLE}`;
 
 type TranslationUi = Pick<TranslationControl, "status" | "gesture" | "answer">;
@@ -95,10 +151,29 @@ function powerText(power: PowerState): string {
 	return `Words EX: ${mode}${only}`;
 }
 
-/** Плашка «Save audio to Words?» в конце серии (27j): то же место и вид, что вопрос о цене. */
-function AudioBar({ prompt }: { prompt: AudioPrompt }) {
+/**
+ * Значок записи в конце серии (Л6c, DECISIONS п. 237): справа посередине плеера, вместо плашки
+ * 27j. Тонкая таблетка: справа точка и число фраз (или ход записи), вопрос плавно выезжает влево —
+ * после короткого наведения или по клику. Точка остаётся под курсором: клик по значку не попадёт
+ * в «×». Подсказка, ошибка и итог раскрыты сразу — их надо прочитать. Текст вопроса всегда в DOM.
+ */
+const HOVER_OPEN_MS = 150;
+
+function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 	const view = prompt.view.value;
+	const [over, setOver] = useState(false);
+	const [pinned, setPinned] = useState(false);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const kind = view?.kind;
+	// Новый вопрос — снова свёрнут.
+	useEffect(() => {
+		if (kind !== "ask" && kind !== "recording") setPinned(false);
+	}, [kind]);
+	useEffect(() => () => clearTimeout(timer.current), []);
 	if (!view) return null;
+	const foldable = view.kind === "ask" || view.kind === "recording";
+	const open = !foldable || over || pinned;
+	const wrap = view.kind === "shortcut" || view.kind === "error";
 	const close = (
 		<button
 			type="button"
@@ -111,83 +186,107 @@ function AudioBar({ prompt }: { prompt: AudioPrompt }) {
 			×
 		</button>
 	);
-	if (view.kind === "recording")
-		return (
-			<div class="ask audio" role="status" data-testid="audio-prompt">
+	const pin = () => setPinned(true);
+	let mini: preact.ComponentChildren = null;
+	let body: preact.ComponentChildren;
+	let role: "status" | "alert" | "alertdialog" = "status";
+	if (view.kind === "recording") {
+		mini = (
+			<button
+				type="button"
+				class="mini"
+				aria-label={t("Recording progress", "Ход записи")}
+				onClick={pin}
+			>
+				<span class="dot live" />
+				{`${view.done + view.failed}/${view.total}`}
+			</button>
+		);
+		body = (
+			<>
 				<span>
 					{t("Recording audio for Words", "Записываю аудио для Words")}
 				</span>
 				<RecordBar {...view} />
-			</div>
+			</>
 		);
-	if (view.kind === "done")
-		return (
-			<div class="ask audio" role="status" data-testid="audio-prompt">
-				<div class="head">
-					<span data-testid="audio-prompt-done">
-						{view.failed
-							? t(
-									`Sent to Words: ${view.total - view.failed} of ${view.total}`,
-									`Ушло в Words: ${view.total - view.failed} из ${view.total}`,
-								)
-							: t("Audio sent to Words ✓", "Аудио ушло в Words ✓")}
-					</span>
-					{close}
-				</div>
-			</div>
-		);
-	if (view.kind === "nothing")
-		return (
-			<div class="ask audio" role="status" data-testid="audio-prompt">
-				<div class="head">
-					<span data-testid="audio-prompt-nothing">
-						{t("Every phrase already has audio", "У всех фраз уже есть звук")}
-					</span>
-					{close}
-				</div>
-			</div>
-		);
-	if (view.kind === "error")
-		return (
-			<div class="ask audio" role="alert" data-testid="audio-prompt">
-				<div class="head">
-					<span>{view.error}</span>
-					{close}
-				</div>
-			</div>
-		);
-	const n = view.phrases;
-	return (
-		<div
-			class="ask audio"
-			role="alertdialog"
-			data-testid="audio-prompt"
-			onPointerEnter={() => prompt.hover(true)}
-			onPointerLeave={() => prompt.hover(false)}
-		>
-			<div class="head">
-				<span>
-					{t(
-						`Save audio for ${n} ${n === 1 ? "phrase" : "phrases"} to Words?`,
-						`Сохранить аудио ${n} ${plural(n, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])} в Words?`,
-					)}
+	} else if (view.kind === "done")
+		body = (
+			<>
+				<span data-testid="audio-prompt-done">
+					{view.failed
+						? t(
+								`Sent to Words: ${view.total - view.failed} of ${view.total}`,
+								`Ушло в Words: ${view.total - view.failed} из ${view.total}`,
+							)
+						: t("Audio sent to Words ✓", "Аудио ушло в Words ✓")}
 				</span>
 				{close}
-			</div>
-			{view.kind === "shortcut" ? (
-				<span class="progress" data-testid="audio-prompt-shortcut">
-					{view.shortcut
-						? t(
-								`Press ${view.shortcut} — Chrome allows recording only after the extension’s shortcut.`,
-								`Нажмите ${view.shortcut} — Chrome разрешает запись только после клавиши расширения.`,
-							)
-						: t(
-								"Set a shortcut in Settings → Record shortcut, then press it.",
-								"Назначьте клавишу в «Настройках» → «Клавиша записи» и нажмите её.",
-							)}
+			</>
+		);
+	else if (view.kind === "nothing")
+		body = (
+			<>
+				<span data-testid="audio-prompt-nothing">
+					{t("Every phrase already has audio", "У всех фраз уже есть звук")}
 				</span>
+				{close}
+			</>
+		);
+	else if (view.kind === "error") {
+		role = "alert";
+		body = (
+			<>
+				<span>{view.error}</span>
+				{close}
+			</>
+		);
+	} else {
+		role = "alertdialog";
+		const n = view.phrases;
+		mini = (
+			<button
+				type="button"
+				class="mini"
+				aria-label={t("Save audio to Words?", "Сохранить аудио в Words?")}
+				onClick={pin}
+			>
+				<span class="dot" />
+				<span class="count" data-testid="audio-prompt-count">
+					{n}
+				</span>
+			</button>
+		);
+		const question = (
+			<span>
+				{t(
+					`Save audio for ${n} ${n === 1 ? "phrase" : "phrases"} to Words?`,
+					`Сохранить аудио ${n} ${plural(n, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])} в Words?`,
+				)}
+			</span>
+		);
+		body =
+			view.kind === "shortcut" ? (
+				<>
+					<span>
+						{question}{" "}
+						<span class="progress" data-testid="audio-prompt-shortcut">
+							{view.shortcut
+								? t(
+										`Press ${view.shortcut} — Chrome allows recording only after the extension’s shortcut.`,
+										`Нажмите ${view.shortcut} — Chrome разрешает запись только после клавиши расширения.`,
+									)
+								: t(
+										"Set a shortcut in Settings → Record shortcut, then press it.",
+										"Назначьте клавишу в «Настройках» → «Клавиша записи» и нажмите её.",
+									)}
+						</span>
+					</span>
+					{close}
+				</>
 			) : (
-				<div class="buttons">
+				<>
+					{question}
 					<button
 						type="button"
 						class="yes"
@@ -198,13 +297,37 @@ function AudioBar({ prompt }: { prompt: AudioPrompt }) {
 					</button>
 					<button
 						type="button"
+						class="close"
+						title={t("Not now", "Не сейчас")}
+						aria-label={t("Not now", "Не сейчас")}
 						data-testid="audio-prompt-later"
 						onClick={() => prompt.dismiss()}
 					>
-						{t("Not now", "Не сейчас")}
+						×
 					</button>
-				</div>
-			)}
+				</>
+			);
+	}
+	return (
+		<div
+			class={`chip${open ? " open" : ""}${wrap ? " wrap" : ""}`}
+			role={role}
+			data-testid="audio-prompt"
+			data-open={String(open)}
+			onPointerEnter={() => {
+				clearTimeout(timer.current);
+				timer.current = setTimeout(() => setOver(true), HOVER_OPEN_MS);
+				prompt.hover(true);
+			}}
+			onPointerLeave={() => {
+				clearTimeout(timer.current);
+				setOver(false);
+				setPinned(false);
+				prompt.hover(false);
+			}}
+		>
+			{mini}
+			<div class="more">{body}</div>
 		</div>
 	);
 }
@@ -358,6 +481,8 @@ export function mountPowerButton(
 	 * YouTube на весь экран, «Следующая серия» Netflix. Плашки встают прямо над ними.
 	 */
 	setAskSpace(px: number): void;
+	/** Значок записи ниже середины плеера на `px` (Л6c): под боковой кнопкой сайта. */
+	setChipShift(px: number): void;
 	/** Плашки и вспышка не видны (Л4: кадр перестал быть главным). */
 	setHidden(hidden: boolean): void;
 } {
@@ -442,7 +567,7 @@ export function mountPowerButton(
 		render(
 			<>
 				{translation && <Bars power={power} translation={translation} />}
-				{audioPrompt && <AudioBar prompt={audioPrompt} />}
+				{audioPrompt && <AudioChip prompt={audioPrompt} />}
 				{shown && (
 					<div class="flash" role="status" data-testid="flash">
 						{shown}
@@ -468,6 +593,9 @@ export function mountPowerButton(
 				"--words-ex-ask-bottom",
 				`${Math.max(ASK_MIN_PX, px + ASK_GAP_PX)}px`,
 			);
+		},
+		setChipShift(px) {
+			host.style.setProperty("--words-ex-chip-shift", `${px}px`);
 		},
 		setHidden(hidden) {
 			host.style.display = hidden ? "none" : "";

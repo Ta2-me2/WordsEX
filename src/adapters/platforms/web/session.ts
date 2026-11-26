@@ -267,6 +267,7 @@ export function startWebSession(deps: {
 	chrome.placeButton(controls.button);
 	chrome.onControls(overlay.setControls);
 	chrome.onAskSpace?.(controls.setAskSpace);
+	chrome.onChipShift?.(controls.setChipShift);
 	const hider = createNativeHider({
 		video: first,
 		found,

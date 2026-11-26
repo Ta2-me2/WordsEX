@@ -1,3 +1,4 @@
+import { browser } from "#imports";
 import { followFullscreen } from "../../../core/overlay/fullscreen";
 import { isolate } from "../../../core/overlay/power";
 import type { PlayerChrome } from "../../../core/ports";
@@ -6,8 +7,8 @@ import { type FoundPlayer, isFullscreenLabel } from "./players";
 
 // Кнопка Words EX и панель чужого плеера (этап Л4, SPEC F15, DECISIONS п. 220, 223). Кнопка встаёт в
 // панель перед кнопкой полного экрана: у известных плееров — по правилу, у остальных — по подписи
-// кнопки («fullscreen», «полноэкранный»). Не нашли — плавающая справа над панелью плеера, видна
-// после движения мыши. Размер значка — по соседним кнопкам. Отступ плашки — только у известных.
+// кнопки («fullscreen», «полноэкранный»). Не нашли — плавающая справа посередине плеера, видна
+// после движения мыши, сворачивается в язычок (Л6c). Размер значка — по соседним кнопкам. Отступ плашки — только у известных.
 
 export interface WebChrome extends PlayerChrome {
 	/** Главное видео переехало в другой плеер: кнопка и замеры — за ним. */
@@ -19,8 +20,31 @@ export interface WebChrome extends PlayerChrome {
 const FLOAT_HIDE_MS = 2500;
 const BUTTON_STYLE =
 	"display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:none;border:0;padding:0;color:#fff";
+// Сбоку посередине (Л6c, DECISIONS п. 236): там у плееров обычно пусто.
 const FLOAT_STYLE =
-	"position:absolute;bottom:72px;right:12px;z-index:2147483646;width:40px;height:40px;border-radius:8px;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s;pointer-events:auto";
+	"position:absolute;top:50%;right:12px;transform:translateY(-50%);z-index:2147483646;width:40px;height:40px;border-radius:8px;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s;pointer-events:auto;cursor:pointer";
+/** Язычок свёрнутой кнопки у правого края. */
+const TAB_STYLE =
+	"position:absolute;top:50%;right:0;transform:translateY(-50%);z-index:2147483646;width:8px;height:44px;border-radius:4px 0 0 4px;background:rgba(255,255,255,.35);display:flex;opacity:0;transition:opacity .2s;pointer-events:auto;cursor:pointer";
+const HIDE_STYLE =
+	"position:absolute;top:-6px;left:-6px;width:16px;height:16px;border-radius:50%;background:#333;color:#ddd;font:500 12px/16px system-ui,sans-serif;text-align:center;cursor:pointer;display:none";
+/** Значок записи под боковой кнопкой: её высота и зазор. */
+const CHIP_BELOW_PX = 48;
+
+/** Хост сайта, а не плеера: у кадра чужого плеера — верхняя страница (`ancestorOrigins`). */
+function siteHost(): string {
+	const origins = location.ancestorOrigins;
+	const top = origins?.length ? origins[origins.length - 1] : undefined;
+	if (top) {
+		try {
+			return new URL(top).hostname;
+		} catch {}
+	}
+	return location.hostname;
+}
+
+/** Боковая кнопка свёрнута в язычок на этом сайте (Л6c). */
+export const sideHiddenKey = (host: string) => `words-ex:side-hidden:${host}`;
 
 /** Подпись элемента: `aria-label`, `title`, классы и `data-*` — по ним узнаём кнопку полного экрана. */
 function labelOf(el: Element): string {
@@ -103,6 +127,8 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 	let reinset = () => {};
 	let reask = () => {};
 	let hide = (_hidden: boolean) => {};
+	let chipShift = (_px: number) => {};
+	let reportChip = () => {};
 
 	/** Замер панели: сразу и при каждой смене классов, разметки и размера корня. */
 	function watchBar(
@@ -142,9 +168,55 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			const float = document.createElement("div");
 			float.id = "words-ex-float";
 			float.style.cssText = FLOAT_STYLE;
+			const hideButton = document.createElement("span");
+			hideButton.id = "words-ex-float-hide";
+			hideButton.setAttribute("role", "button");
+			hideButton.title = "Hide button";
+			hideButton.textContent = "–";
+			hideButton.style.cssText = HIDE_STYLE;
+			float.append(hideButton);
+			let hiddenFrame = false;
+			let collapsed = false;
+			const key = sideHiddenKey(siteHost());
+			const side = () => float.isConnected && !hiddenFrame;
+			reportChip = () => chipShift(side() && !collapsed ? CHIP_BELOW_PX : 0);
+			const applyCollapsed = () => {
+				const opacity = float.style.opacity;
+				float.style.cssText = collapsed ? TAB_STYLE : FLOAT_STYLE;
+				float.style.opacity = opacity || "0";
+				if (hiddenFrame) float.style.display = "none";
+				float.dataset.collapsed = String(collapsed);
+				button.style.display =
+					collapsed || hiddenFrame ? "none" : "inline-flex";
+				hideButton.style.display = "none";
+				reportChip();
+			};
+			const setCollapsed = (next: boolean) => {
+				collapsed = next;
+				applyCollapsed();
+				void browser.storage.local.set({ [key]: next }).catch(() => undefined);
+			};
+			void browser.storage.local
+				.get(key)
+				.then((stored) => {
+					if (stored[key] === true && !collapsed) {
+						collapsed = true;
+						applyCollapsed();
+					}
+				})
+				.catch(() => undefined);
+			hideButton.addEventListener("click", (event) => {
+				event.stopPropagation();
+				setCollapsed(true);
+			});
+			float.addEventListener("click", () => {
+				if (collapsed) setCollapsed(false);
+			});
 			hide = (hidden) => {
-				button.style.display = hidden ? "none" : "inline-flex";
+				hiddenFrame = hidden;
+				button.style.display = hidden || collapsed ? "none" : "inline-flex";
 				float.style.display = hidden ? "none" : "flex";
+				reportChip();
 			};
 			isolate(float);
 			followFullscreen(float, () => found.root);
@@ -161,10 +233,12 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			};
 			float.addEventListener("pointerenter", () => {
 				over = true;
+				if (!collapsed) hideButton.style.display = "block";
 				show();
 			});
 			float.addEventListener("pointerleave", () => {
 				over = false;
+				hideButton.style.display = "none";
 				show();
 			});
 			let shownRoot: HTMLElement | null = null;
@@ -202,12 +276,14 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 					}
 					fitTo(anchor);
 					float.remove();
+					reportChip();
 					return;
 				}
 				fitTo(null);
-				if (button.parentElement !== float) float.append(button);
+				if (button.parentElement !== float) float.prepend(button);
 				// В полноэкранном режиме обёртку держит `followFullscreen`.
 				if (!float.isConnected) found.root.append(float);
+				applyCollapsed();
 			};
 			// Плеер дорисовывает панель позже или перерисовывает её: кнопка возвращается.
 			const observer = new MutationObserver(place);
@@ -223,6 +299,10 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 				watch();
 			};
 			watch();
+		},
+		onChipShift(cb) {
+			chipShift = cb;
+			reportChip();
 		},
 		onControls(cb) {
 			const update = watchBar(() => {

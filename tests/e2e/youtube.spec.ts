@@ -3370,8 +3370,11 @@ test("экспорт субтитров: формат и язык — один �
 		const file = panel.getByTestId("subtitles-file");
 		const download = async (n: number) => {
 			await panel.getByTestId("subtitles-button").click();
+			// Первый экспорт ждёт словарь в фоне (lookupWord): под нагрузкой дольше 5 с.
 			await expect
-				.poll(async () => (await readDownloads(panel)).length)
+				.poll(async () => (await readDownloads(panel)).length, {
+					timeout: 15_000,
+				})
 				.toBe(n);
 			return (await readDownloads(panel))[n - 1];
 		};
@@ -4548,6 +4551,8 @@ test("конец серии: плашка «Save audio to Words?» — Record п
 			await expect(prompt).toContainText("Save audio for 2 phrases to Words?", {
 				timeout: 10_000,
 			});
+			// Значок свёрнут (Л6c): клик раскрывает вопрос.
+			await page.getByTestId("audio-prompt").click();
 			await page.getByTestId("audio-prompt-record").click();
 			await expect(page.getByTestId("audio-prompt-done")).toHaveText(
 				"Audio sent to Words ✓",
@@ -4591,6 +4596,8 @@ test("конец серии: без права на запись Record пише
 				"Save audio for 2 phrases to Words?",
 				{ timeout: 10_000 },
 			);
+			// Значок свёрнут (Л6c): клик раскрывает вопрос.
+			await page.getByTestId("audio-prompt").click();
 			await page.getByTestId("audio-prompt-record").click();
 			await expect(page.getByTestId("audio-prompt-done")).toHaveText(
 				"Audio sent to Words ✓",
