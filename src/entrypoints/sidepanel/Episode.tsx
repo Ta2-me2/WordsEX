@@ -15,6 +15,7 @@ import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
 import { ExportSubtitles } from "./ExportSubtitles";
 import { Peeks } from "./Peeks";
+import { WebNames } from "./WebNames";
 import { WebSite } from "./WebSite";
 import { useWebPanel, WebTracks } from "./WebTracks";
 import { Words } from "./Words";
@@ -37,7 +38,9 @@ const RECENT = 20;
 export function Episode() {
 	const [tabId, setTabId] = useState<number | null>(null);
 	const [status, setStatus] = useState<EpisodeStatus | null>(null);
-	const [title, setTitle] = useState("");
+	const [video, setVideo] = useState<VideoRow | null>(null);
+	// Растёт после правки названия (Л6): форма, колода и имя файла перечитываются.
+	const [namesRev, setNamesRev] = useState(0);
 	const [usage, setUsage] = useState<UsageTotal | null>(null);
 	const [recent, setRecent] = useState<VideoRow[]>([]);
 	// Выбранная серия; `null` — видео активной вкладки.
@@ -75,13 +78,18 @@ export function Episode() {
 	}, [activeKey, tick]);
 	useEffect(() => {
 		if (!videoKey) {
-			setTitle("");
+			setVideo(null);
 			setUsage(null);
 			return;
 		}
-		void db.getVideo(videoKey).then((v) => setTitle(v ? videoTitle(v) : ""));
+		void db.getVideo(videoKey).then(setVideo);
 		void db.usageOf(videoKey).then(setUsage);
-	}, [videoKey, tick]);
+	}, [videoKey, tick, namesRev]);
+	const title = video ? videoTitle(video) : "";
+	const onSaved = () => {
+		setNamesRev((n) => n + 1);
+		setTick((n) => n + 1);
+	};
 
 	const live = status && (picked === null || picked === activeKey);
 	const translation = live ? translationText(status) : null;
@@ -117,6 +125,13 @@ export function Episode() {
 				</label>
 			)}
 			{title && <h2 data-testid="episode-title">{title}</h2>}
+			{video?.platform === "web" && video.key === videoKey && (
+				<WebNames
+					key={`${video.key}-${namesRev}`}
+					video={video}
+					onSaved={onSaved}
+				/>
+			)}
 			<dl>
 				{live && (
 					<>
@@ -153,7 +168,11 @@ export function Episode() {
 						videoKey={videoKey}
 						tabId={live ? tabId : null}
 					/>
-					<ExportSubtitles key={`subtitles-${videoKey}`} videoKey={videoKey} />
+					<ExportSubtitles
+						key={`subtitles-${videoKey}`}
+						videoKey={videoKey}
+						revision={namesRev}
+					/>
 				</>
 			) : (
 				!web && <Hint />

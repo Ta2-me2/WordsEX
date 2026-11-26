@@ -19,6 +19,7 @@ import type {
 import type {
 	CueFixer,
 	TranslationStore,
+	VideoOffsetStore,
 	VideoStore,
 	WordLookup,
 } from "../core/ports";
@@ -32,7 +33,7 @@ import type {
 	TranslationRecord,
 } from "../core/translation";
 import type { UsageTotal } from "../core/usage";
-import type { TrackRecord, VideoMeta } from "../core/video";
+import type { TrackRecord, VideoMeta, VideoNames } from "../core/video";
 import type { VideoRow } from "./schema";
 
 // Контент-скрипт → фон: БД живёт в фоне, в origin расширения (DECISIONS п. 42).
@@ -40,6 +41,13 @@ import type { VideoRow } from "./schema";
 export type DbRequest =
 	| { channel: "words-ex:db"; op: "openVideo"; meta: VideoMeta }
 	| { channel: "words-ex:db"; op: "getVideo"; key: string }
+	| {
+			channel: "words-ex:db";
+			op: "renameVideo";
+			key: string;
+			names: VideoNames;
+	  }
+	| { channel: "words-ex:db"; op: "setVideoOffset"; key: string; ms: number }
 	| { channel: "words-ex:db"; op: "getTrack"; key: string }
 	| { channel: "words-ex:db"; op: "putTrack"; track: TrackRecord }
 	| { channel: "words-ex:db"; op: "getTranslation"; key: string }
@@ -159,6 +167,8 @@ async function call(req: DbRequest): Promise<unknown> {
 /** Что панель читает из БД: видео и его токены (F12 «Серия»). */
 export interface LibraryReader {
 	getVideo(key: string): Promise<VideoRow | null>;
+	/** Названия из панели «Серия» (Л6). */
+	renameVideo(key: string, names: VideoNames): Promise<VideoRow>;
 	usageOf(videoKey: string): Promise<UsageTotal>;
 	wordsOf(videoKey: string): Promise<WordRow[]>;
 	updateWord(id: string, meaning: string): Promise<void>;
@@ -171,6 +181,7 @@ export interface LibraryReader {
 
 /** В контент-скрипте и панели: хранилище через сообщения фону. */
 export function createDbClient(): VideoStore &
+	VideoOffsetStore &
 	TranslationStore &
 	LibraryReader &
 	WordLookup &
@@ -290,6 +301,16 @@ export function createDbClient(): VideoStore &
 			(await call({ channel: CHANNEL, op: "usageOf", videoKey })) as UsageTotal,
 		openVideo: async (meta) => {
 			await call({ channel: CHANNEL, op: "openVideo", meta });
+		},
+		renameVideo: async (key, names) =>
+			(await call({
+				channel: CHANNEL,
+				op: "renameVideo",
+				key,
+				names,
+			})) as VideoRow,
+		setVideoOffset: async (key, ms) => {
+			await call({ channel: CHANNEL, op: "setVideoOffset", key, ms });
 		},
 		getTrack: async (key) =>
 			(await call({

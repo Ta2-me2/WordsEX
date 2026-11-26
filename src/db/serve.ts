@@ -32,8 +32,10 @@ import {
 	putTranslated,
 	recentVideos,
 	refineWord,
+	renameVideo,
 	savedWords,
 	setPeekSelected,
+	setVideoOffset,
 	updateWordMeaning,
 	usageOf,
 	wordsOf,
@@ -89,6 +91,8 @@ async function handle(
 		return undefined;
 	}
 	if (req.op === "getVideo") return getVideo(db, req.key);
+	if (req.op === "renameVideo") return renameVideo(db, req.key, req.names);
+	if (req.op === "setVideoOffset") return setVideoOffset(db, req.key, req.ms);
 	if (req.op === "usageOf") return usageOf(db, req.videoKey);
 	if (req.op === "getTrack") return getTrack(db, req.key);
 	if (req.op === "putTrack") return putTrack(db, req.track);

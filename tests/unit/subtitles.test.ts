@@ -10,6 +10,8 @@ import {
 	pickSubtitleTrack,
 	type SubtitleLine,
 	type SubtitlesDraft,
+	shiftLines,
+	shiftTerms,
 	srtTime,
 	subtitleFiles,
 	subtitleLines,
@@ -516,5 +518,45 @@ describe("виды файлов", () => {
 		);
 		expect(new TextDecoder().decode(files[0]?.bytes)).toBe("ran — бежал\n");
 		expect(files[0]?.name).toBe("Show S01E02.new-words.txt");
+	});
+});
+
+describe("сдвиг во время видео (Л6)", () => {
+	const line = (startMs: number, endMs: number): SubtitleLine => ({
+		startMs,
+		endMs,
+		lines: [{ speaker: null, text: "Hi." }],
+		ru: "Привет.",
+	});
+
+	it("0 — тот же массив", () => {
+		const lines = [line(1000, 2000)];
+		expect(shiftLines(lines, 0)).toBe(lines);
+		const terms = [{ term: "run", meaning: "", startMs: 1000 }];
+		expect(shiftTerms(terms, 0)).toBe(terms);
+	});
+
+	it("+1000: обе границы позже, текст как был", () => {
+		expect(shiftLines([line(1000, 2000)], 1000)).toEqual([line(2000, 3000)]);
+	});
+
+	it("раньше начала видео — с нуля, конец не раньше начала", () => {
+		const [shifted] = shiftLines([line(1000, 1500)], -2000);
+		expect(shifted?.startMs).toBe(0);
+		expect(shifted?.endMs).toBeGreaterThanOrEqual(0);
+		expect(shiftLines([line(1000, 3000)], -2000)[0]).toMatchObject({
+			startMs: 0,
+			endMs: 1000,
+		});
+	});
+
+	it("слова: где встретилось — во времени видео", () => {
+		expect(
+			shiftTerms([{ term: "run", meaning: "бежать", startMs: 1000 }], 500),
+		).toEqual([{ term: "run", meaning: "бежать", startMs: 1500 }]);
+		expect(
+			shiftTerms([{ term: "run", meaning: "", startMs: 300 }], -500)[0]
+				?.startMs,
+		).toBe(0);
 	});
 });

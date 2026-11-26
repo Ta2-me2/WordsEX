@@ -19,6 +19,59 @@ export interface VideoMeta {
 	site?: string;
 	/** Только у `web`: адрес верхней страницы, откуда открыли видео. */
 	pageUrl?: string;
+	/** Только у `web`: названия поправлены в панели «Серия» (Л6) — `openVideo` их не меняет. */
+	edited?: true;
+	/** Только у `web`: сдвиг субтитров (Л5) при последнем показе, мс; `> 0` — субтитры позже видео. */
+	offsetMs?: number;
+}
+
+/** Название серии или фильма из формы панели «Серия» (Л6). */
+export interface VideoNames {
+	title: string;
+	show?: string;
+	season?: number;
+	episode?: number;
+}
+
+export type NamesError = "need-title" | "need-episode" | "bad-number";
+
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Форма «Название в Words» (Л6, DECISIONS п. 231): сериал пуст — фильм, нужно название, сезон и
+ * серия отбрасываются; сериал задан — нужна серия, сезон необязателен. Числа — целые 0–999.
+ */
+export function parseNames(form: {
+	title: string;
+	show: string;
+	season: string;
+	episode: string;
+}): { ok: true; names: VideoNames } | { ok: false; error: NamesError } {
+	const title = squash(form.title);
+	const show = squash(form.show);
+	const num = (text: string): number | undefined | null => {
+		const value = text.trim();
+		if (!value) return undefined;
+		return /^\d{1,3}$/.test(value) ? Number(value) : null;
+	};
+	const season = num(form.season);
+	const episode = num(form.episode);
+	if (season === null || episode === null)
+		return { ok: false, error: "bad-number" };
+	if (!show)
+		return title
+			? { ok: true, names: { title } }
+			: { ok: false, error: "need-title" };
+	if (episode === undefined) return { ok: false, error: "need-episode" };
+	return {
+		ok: true,
+		names: {
+			title,
+			show,
+			episode,
+			...(season !== undefined && { season }),
+		},
+	};
 }
 
 /** Дорожка в кэше (SPEC §5, `tracks`): вывод парсера до очистки — очистка в ядре (DECISIONS п. 39). */

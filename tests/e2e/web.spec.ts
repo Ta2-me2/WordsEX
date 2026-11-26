@@ -16,8 +16,10 @@ import { parseSubtitleFile } from "../../src/core/formats/parse";
 import {
 	fixture,
 	readDb,
+	readDownloads,
 	readSession,
 	serveVideo,
+	spyDownloads,
 	tabIdByUrl,
 	withExtension,
 } from "./helpers";
@@ -203,9 +205,14 @@ async function routeDouble(context: BrowserContext) {
 				? SITE("")
 				: path === "/episode/track"
 					? SITE(iframe("https://player.test/s/track"))
-					: /^\/episode\/l[345]/.test(path)
-						? SITE(iframe(`https://player.test/s/${path.split("/").pop()}`))
-						: SITE(iframe("https://player.test/s/1"));
+					: path === "/episode/l6-movie"
+						? SITE(
+								iframe("https://player.test/s/l3"),
+								"Мачо и ботан (2012) смотреть онлайн — Kinogo",
+							)
+						: /^\/episode\/l[345]/.test(path)
+							? SITE(iframe(`https://player.test/s/${path.split("/").pop()}`))
+							: SITE(iframe("https://player.test/s/1"));
 		return route.fulfill({ contentType: "text/html", body });
 	});
 	// Зеркало той же серии: другой сайт и заголовок, тот же плеер и те же субтитры.
@@ -1471,5 +1478,112 @@ test("Л5: сдвиг кнопками и «эта реплика звучит �
 		await expect(value).toHaveText("+4.5 s");
 		// Файл в привязке остался: сдвиг его не трогает.
 		expect((await onlyPin(context))?.file?.name).toBe("ep.srt");
+	});
+});
+
+// Этап Л6a: название в Words, имена файлов и колод, сдвиг в экспорте.
+
+/** Сайт включён, дорожка Л3 переведена, панель «Серия» открыта. */
+async function openTranslated(
+	context: BrowserContext,
+	id: string,
+	path = "/episode/l3",
+) {
+	const { page, player } = await openSite(context, path);
+	const tabId = await enableSite(context, id, "https://site.test/*");
+	await waitStatus(
+		context,
+		tabId,
+		(s) => s.subtitles.trackKey === L3_TRACK && s.translated === 5,
+	);
+	const panel = await episodePanel(context, id, tabId);
+	return { page, player, tabId, panel };
+}
+
+test("Л6a: экспорт субтитров — имя файла по сериалу и серии из заголовка", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { panel } = await openTranslated(context, id);
+		await expect(panel.getByTestId("web-names-deck")).toHaveText(
+			"Deck: Декстер › S01E01",
+		);
+		await expect(panel.getByTestId("subtitles-file")).toHaveText(
+			"Декстер S01E01.en-ru.srt",
+		);
+		await spyDownloads(panel);
+		await panel.getByTestId("subtitles-button").click();
+		await expect
+			.poll(async () => (await readDownloads(panel)).map((f) => f.name))
+			.toEqual(["Декстер S01E01.en-ru.srt"]);
+	});
+});
+
+test("Л6a: фильм — колода и файл по названию страницы", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { panel } = await openTranslated(context, id, "/episode/l6-movie");
+		await expect(panel.getByTestId("web-names-deck")).toHaveText(
+			"Deck: Мачо и ботан",
+		);
+		await expect(panel.getByTestId("subtitles-file")).toHaveText(
+			"Мачо и ботан.en-ru.srt",
+		);
+	});
+});
+
+test("Л6a: правка названия в панели — колода и имя файла, переживает перезагрузку", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, tabId, panel } = await openTranslated(context, id);
+		await panel.getByTestId("web-names-head").click();
+		await panel.getByTestId("web-names-show").fill("Dexter");
+		await panel.getByTestId("web-names-season").fill("1");
+		await panel.getByTestId("web-names-episode").fill("2");
+		await expect(panel.getByTestId("web-names-deck")).toHaveText(
+			"Deck: Dexter › S01E02",
+		);
+		await panel.getByTestId("web-names-save").click();
+		await expect(panel.getByTestId("subtitles-file")).toHaveText(
+			"Dexter S01E02.en-ru.srt",
+		);
+		await expect(panel.getByTestId("episode-title")).toContainText(
+			"Dexter · S01E02",
+		);
+		const edited = { show: "Dexter", season: 1, episode: 2, edited: true };
+		await expect
+			.poll(() => readDb(context, "videos", L3_KEY))
+			.toMatchObject(edited);
+
+		// Заголовок страницы «Декстер 1 сезон 1 серия» правку не затирает.
+		await clearStatus(context, tabId);
+		await page.reload();
+		await waitStatus(context, tabId, (s) => s.subtitles.trackKey === L3_TRACK);
+		// Статус после перезагрузки — уже после нового `openVideo` (`deliver` ждёт его).
+		expect(await readDb(context, "videos", L3_KEY)).toMatchObject(edited);
+
+		// Сериал без серии — сохранить нельзя.
+		await panel.getByTestId("web-names-episode").fill("");
+		await expect(panel.getByTestId("web-names-save")).toBeDisabled();
+		await expect(panel.getByTestId("web-names-deck")).toHaveText(
+			"Enter the episode number",
+		);
+	});
+});
+
+test("Л6a: сдвиг попадает в экспорт субтитров", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { panel } = await openWithFile(context, id);
+		await panel.getByTestId("web-offset-later").click();
+		await panel.getByTestId("web-offset-later").click();
+		await expect(panel.getByTestId("web-offset")).toHaveText("+1.0 s");
+		await expect
+			.poll(() => readDb(context, "videos", L5_KEY))
+			.toMatchObject({ offsetMs: 1000 });
+		await spyDownloads(panel);
+		await panel.getByTestId("subtitles-format-srt").check();
+		await panel.getByTestId("subtitles-lang-en").check();
+		await panel.getByTestId("subtitles-button").click();
+		await expect.poll(async () => (await readDownloads(panel)).length).toBe(1);
+		const [file] = await readDownloads(panel);
+		expect(file?.text).toContain(
+			"1\n00:00:02,000 --> 00:00:04,000\nNobody told me about the meeting.",
+		);
 	});
 });

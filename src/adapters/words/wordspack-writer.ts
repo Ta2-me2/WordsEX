@@ -29,17 +29,23 @@ const iso = (ms: number) =>
 /** Реплика многострочная (`Cue.text` хранит строки через `\n`), а поле Words — одна строка. */
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Откуда слово: серия и тайм-код, у YouTube ещё ссылка на момент. */
+/**
+ * Откуда слово: серия и тайм-код, у YouTube ещё ссылка на момент, у любого сайта — ссылка на
+ * страницу (Л6, DECISIONS п. 233). Тайм-код — время видео: свой файл бывает сдвинут (п. 232).
+ */
 function sourceOf(video: VideoMeta, ms: number): EntrySource {
-	const at = timeCode(ms);
 	if (video.platform === "youtube")
 		return {
-			label: `${video.channel || video.title || video.videoId} · ${at}`,
+			label: `${video.channel || video.title || video.videoId} · ${timeCode(ms)}`,
 			url: youtubeUrlAt(video.videoId, ms),
 		};
+	const at = timeCode(ms + (video.offsetMs ?? 0));
+	const url =
+		video.platform === "web" && video.pageUrl ? { url: video.pageUrl } : {};
 	const code = episodeCode(video);
-	if (video.show && code) return { label: `${video.show} ${code} · ${at}` };
-	return { label: `${video.title || video.videoId} · ${at}` };
+	if (video.show && code)
+		return { label: `${video.show} ${code} · ${at}`, ...url };
+	return { label: `${video.title || video.videoId} · ${at}`, ...url };
 }
 
 function readme(

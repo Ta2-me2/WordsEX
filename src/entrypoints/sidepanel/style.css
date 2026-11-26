@@ -650,6 +650,22 @@ button.primary,
 .web-tracks {
 	margin-bottom: 12px;
 }
+.web-names {
+	margin-bottom: 12px;
+}
+.web-names .fold > *:not(summary) {
+	margin-top: 6px;
+}
+.web-names-row {
+	display: flex;
+	gap: 8px;
+}
+.web-names-row .field {
+	flex: 1;
+}
+.web-names .deck {
+	margin: 6px 0;
+}
 .web-file,
 .web-offset {
 	display: flex;

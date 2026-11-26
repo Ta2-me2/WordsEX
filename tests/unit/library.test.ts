@@ -32,9 +32,11 @@ import {
 	putTranslated,
 	recentVideos,
 	refineWord,
+	renameVideo,
 	saveClip,
 	savedWords,
 	setPeekSelected,
+	setVideoOffset,
 	tracksOf,
 	translationsOf,
 	updateWordMeaning,
@@ -1095,5 +1097,100 @@ describe("collectSubtitles: зелёные и новые слова", () => {
 		expect(draft?.fresh).toEqual([
 			{ term: "run", meaning: "бежать", startMs: 1000 },
 		]);
+	});
+});
+
+describe("правка названия и сдвиг (Л6)", () => {
+	const page: VideoMeta = {
+		platform: "web",
+		videoId: "h1",
+		title: "",
+		show: "Декстер",
+		season: 1,
+		episode: 1,
+		site: "site.test",
+		pageUrl: "https://site.test/e/1",
+		durationMs: 20_000,
+	};
+
+	it("после правки openVideo названия не меняет, lastOpenedAt — меняет", async () => {
+		await openVideo(db, page, 1000);
+		await renameVideo(db, "web:h1", {
+			title: "",
+			show: "Dexter",
+			season: 1,
+			episode: 2,
+		});
+		await openVideo(db, { ...page, show: "Декстер", episode: 1 }, 5000);
+		expect(await db.videos.get("web:h1")).toMatchObject({
+			title: "",
+			show: "Dexter",
+			season: 1,
+			episode: 2,
+			edited: true,
+			lastOpenedAt: 5000,
+		});
+	});
+
+	it("правка в фильм убирает сериал, сезон и серию — и openVideo их не вернёт", async () => {
+		await openVideo(db, page);
+		const row = await renameVideo(db, "web:h1", { title: "Мачо и ботан" });
+		expect(row.title).toBe("Мачо и ботан");
+		for (const field of ["show", "season", "episode"])
+			expect(field in row).toBe(false);
+		await openVideo(db, page);
+		const again = await db.videos.get("web:h1");
+		expect(again?.title).toBe("Мачо и ботан");
+		expect(again?.show).toBeUndefined();
+		expect(again?.episode).toBeUndefined();
+	});
+
+	it("правка несуществующего видео — исключение", async () => {
+		await expect(renameVideo(db, "web:nope", { title: "X" })).rejects.toThrow(
+			"Видео не найдено",
+		);
+	});
+
+	it("setVideoOffset: число — поле, 0 — поля нет; без записи — ничего", async () => {
+		await openVideo(db, page);
+		await setVideoOffset(db, "web:h1", 1500);
+		expect((await db.videos.get("web:h1"))?.offsetMs).toBe(1500);
+		await setVideoOffset(db, "web:h1", 0);
+		expect("offsetMs" in ((await db.videos.get("web:h1")) ?? {})).toBe(false);
+		await setVideoOffset(db, "web:nope", 100);
+		expect(await db.videos.get("web:nope")).toBeUndefined();
+	});
+
+	it("collectSubtitles со сдвигом: реплики и новые слова — во времени видео", async () => {
+		await openVideo(db, page);
+		await setVideoOffset(db, "web:h1", 1000);
+		await putTrack(db, {
+			key: "web:h1:en.file",
+			videoKey: "web:h1",
+			trackId: "en.file",
+			lang: "en",
+			kind: "file",
+			cues: [{ id: "0", startMs: 1000, endMs: 3000, text: "Hi, run away." }],
+			fetchedAt: 1,
+		});
+		await addWord(db, {
+			id: "w",
+			videoKey: "web:h1",
+			cueId: "0",
+			startMs: 1000,
+			endMs: 3000,
+			term: "run",
+			lemmas: ["run"],
+			meaning: "бежать",
+			generalMeanings: [],
+			example: "Hi, run away.",
+			createdAt: 1,
+		});
+		const draft = await collectSubtitles(db, "web:h1");
+		expect(draft?.lines[0]).toMatchObject({ startMs: 2000, endMs: 4000 });
+		expect(draft?.fresh).toEqual([
+			{ term: "run", meaning: "бежать", startMs: 2000 },
+		]);
+		expect(draft?.marked.find((m) => m.term === "run")?.startMs).toBe(2000);
 	});
 });

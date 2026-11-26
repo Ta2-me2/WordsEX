@@ -80,6 +80,11 @@ export interface VideoStore {
 	putTrack(track: TrackRecord): Promise<void>;
 }
 
+/** Сдвиг субтитров в записи видео (Л6, DECISIONS п. 232): по нему экспорт и пакеты Words берут время видео. */
+export interface VideoOffsetStore {
+	setVideoOffset(key: string, ms: number): Promise<void>;
+}
+
 /** Чистка OCR-ошибок английской дорожки (F1, DECISIONS п. 209): словарь живёт в фоне. */
 export interface CueFixer {
 	fixOcr(cues: readonly Cue[]): Promise<Cue[]>;

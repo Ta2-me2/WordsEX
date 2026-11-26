@@ -505,6 +505,50 @@ describe("поля и колоды (F9)", () => {
 		expect(label(SHOW) && "url" in (label(SHOW) ?? {})).toBe(false);
 	});
 
+	it("любой сайт (Л6): подпись как у Netflix, ссылка на страницу, тайм-код со сдвигом", () => {
+		const web: VideoMeta = {
+			platform: "web",
+			videoId: "h1",
+			title: "",
+			show: "Декстер",
+			season: 1,
+			episode: 1,
+			pageUrl: "https://site.test/episode/l3",
+			offsetMs: 1000,
+			durationMs: 0,
+		};
+		const pack = (video: VideoMeta): ExportPack => ({
+			...FULL,
+			video,
+			words: [word({ startMs: 4000 })],
+			phrases: [],
+		});
+		const { manifest } = written(pack(web));
+		expect(entryOf(manifest, "run").source).toEqual({
+			label: "Декстер S01E01 · 0:05",
+			url: "https://site.test/episode/l3",
+		});
+		const parent = manifest.decks.find((d) => d.name === "Декстер");
+		expect(manifest.decks.find((d) => d.name === "S01E01")?.parentID).toBe(
+			parent?.id,
+		);
+		const movie = written(
+			pack({
+				...web,
+				title: "Мачо и ботан",
+				show: undefined,
+				season: undefined,
+				episode: undefined,
+				offsetMs: undefined,
+			}),
+		).manifest;
+		expect(entryOf(movie, "run").source).toEqual({
+			label: "Мачо и ботан · 0:04",
+			url: "https://site.test/episode/l3",
+		});
+		expect(movie.decks.map((d) => d.name)).toEqual(["Мачо и ботан"]);
+	});
+
 	it("пустой пакет — исключение", () => {
 		expect(() => written({ ...FULL, words: [], phrases: [] })).toThrow(
 			"Нечего экспортировать",

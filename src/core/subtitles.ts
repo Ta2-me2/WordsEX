@@ -119,6 +119,24 @@ export function subtitleLines(
 	}));
 }
 
+/** Время реплик — во время видео: свой файл бывает сдвинут (Л5, Л6, DECISIONS п. 232). */
+export function shiftLines(lines: SubtitleLine[], ms: number): SubtitleLine[] {
+	if (!ms) return lines;
+	return lines.map((line) => {
+		const startMs = Math.max(0, line.startMs + ms);
+		return { ...line, startMs, endMs: Math.max(startMs, line.endMs + ms) };
+	});
+}
+
+/** Где слово впервые встретилось — во времени видео. */
+export function shiftTerms(terms: MarkedTerm[], ms: number): MarkedTerm[] {
+	if (!ms) return terms;
+	return terms.map((term) => ({
+		...term,
+		startMs: Math.max(0, term.startMs + ms),
+	}));
+}
+
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
 /** Время SRT: `01:02:03,004`. */

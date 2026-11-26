@@ -11,6 +11,7 @@ import type {
 	MissingTrack,
 	SubtitleSource,
 	Track,
+	VideoOffsetStore,
 	VideoStore,
 } from "../../../core/ports";
 import {
@@ -36,7 +37,8 @@ import { chooseWebTrack, type LoadedTrack, trackRows } from "./tracks";
 const MAX_FILES = 20;
 
 export interface WebSourceDeps {
-	store: VideoStore & CueFixer;
+	/** `setVideoOffset` — копия сдвига в записи видео для экспорта и Words (Л6). */
+	store: VideoStore & CueFixer & VideoOffsetStore;
 	/** Пойманные дорожки главного видео сейчас. */
 	list: () => Caught[];
 	/** Что-то могло появиться: звать `load` для новых. */
@@ -273,6 +275,11 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			.catch((error: unknown) =>
 				console.warn("[Words EX] видео не записалось", error),
 			);
+		await store
+			.setVideoOffset(vKey, offset.peek())
+			.catch((error: unknown) =>
+				console.warn("[Words EX] сдвиг видео не записался", error),
+			);
 
 		// Дорожка в кэше лежит после чистки OCR; нашлась — чистить и писать заново не нужно.
 		let cues: Cue[] | undefined;
@@ -472,6 +479,12 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 						console.warn("[Words EX] сдвиг не сохранился", error),
 					);
 			}
+			if (deliveredHash)
+				await store
+					.setVideoOffset(videoKey("web", deliveredHash), value)
+					.catch((error: unknown) =>
+						console.warn("[Words EX] сдвиг видео не записался", error),
+					);
 			refreshPanel();
 		},
 		setActive(on) {

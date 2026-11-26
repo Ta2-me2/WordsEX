@@ -75,6 +75,7 @@ function setup(
 	});
 	const store = {
 		openVideo: vi.fn(async () => {}),
+		setVideoOffset: vi.fn(async (_key: string, _ms: number) => {}),
 		getTrack: vi.fn(
 			async (key: string) => state.records.get(key) ?? state.cached,
 		),
@@ -551,5 +552,37 @@ describe("createWebSource: Л5", () => {
 		t.source.videoChanged();
 		expect(t.source.offset.value).toBe(0);
 		expect(t.source.panel.value?.current).toBeNull();
+	});
+});
+
+describe("createWebSource: Л6", () => {
+	it("доставка пишет сдвиг в запись видео: без привязки — 0", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")]);
+		t.source.setActive(true);
+		await settle();
+		expect(t.store.setVideoOffset).toHaveBeenCalledWith(keyOf(EN), 0);
+	});
+
+	it("сдвиг из привязки уходит в запись видео при доставке", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")], {
+			pins: { [KEY]: { pick: hashOf(EN), offsetMs: 1234, at: 1 } },
+		});
+		t.source.setActive(true);
+		await settle();
+		expect(t.store.setVideoOffset).toHaveBeenCalledWith(keyOf(EN), 1234);
+	});
+
+	it("setOffset после доставки — в запись показанного видео", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")]);
+		t.source.setActive(true);
+		await settle();
+		await t.source.setOffset(500);
+		expect(t.store.setVideoOffset).toHaveBeenLastCalledWith(keyOf(EN), 500);
+	});
+
+	it("setOffset до доставки — записи видео не трогаем", async () => {
+		const t = setup({}, []);
+		await t.source.setOffset(500);
+		expect(t.store.setVideoOffset).not.toHaveBeenCalled();
 	});
 });

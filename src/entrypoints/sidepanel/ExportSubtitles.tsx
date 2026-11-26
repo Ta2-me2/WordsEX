@@ -130,7 +130,14 @@ function Seg<T extends string>({
  * «Экспорт субтитров» (F11, F12; вид 27g): формат и язык — сегментами, под форматом — что это за
  * файл, ниже — его имя. Одна кнопка «Скачать». Выбор панель помнит.
  */
-export function ExportSubtitles({ videoKey }: { videoKey: string }) {
+export function ExportSubtitles({
+	videoKey,
+	revision = 0,
+}: {
+	videoKey: string;
+	/** Растёт после правки названия (Л6): имя файла перечитывается. */
+	revision?: number;
+}) {
 	const [choice, setChoice] = useState<Choice>(readChoice);
 	const [base, setBase] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -141,7 +148,7 @@ export function ExportSubtitles({ videoKey }: { videoKey: string }) {
 		void db.getVideo(videoKey).then((video) => {
 			setBase(video ? fileBase(video) : "");
 		});
-	}, [videoKey]);
+	}, [videoKey, revision]);
 
 	const choose = (patch: Partial<Choice>) => {
 		const next = { ...choice, ...patch };

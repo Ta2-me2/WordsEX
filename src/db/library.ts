@@ -16,6 +16,8 @@ import {
 	markedTerms,
 	pickSubtitleTrack,
 	type SubtitlesDraft,
+	shiftLines,
+	shiftTerms,
 	subtitleLines,
 	subtitleTokens,
 	type TermToFind,
@@ -29,7 +31,12 @@ import type {
 } from "../core/translation";
 import { fixBreaks, recordLang } from "../core/translation";
 import { sumUsage, type UsageRow, type UsageTotal } from "../core/usage";
-import { type TrackRecord, type VideoMeta, videoKey } from "../core/video";
+import {
+	type TrackRecord,
+	type VideoMeta,
+	type VideoNames,
+	videoKey,
+} from "../core/video";
 import { lookupWord } from "./dictionary";
 import type { VideoRow, WordsDb } from "./schema";
 
@@ -56,9 +63,58 @@ export function openVideo(
 			key,
 			lastOpenedAt: now,
 		};
+		// Названия поправлены в панели (Л6, DECISIONS п. 231): заголовок страницы их не затирает.
+		if (old?.edited) keepNames(row, old);
 		await db.videos.put(row);
 		return row;
 	});
+}
+
+function keepNames(row: VideoRow, old: VideoRow) {
+	row.title = old.title;
+	row.edited = true;
+	delete row.show;
+	delete row.season;
+	delete row.episode;
+	if (old.show !== undefined) row.show = old.show;
+	if (old.season !== undefined) row.season = old.season;
+	if (old.episode !== undefined) row.episode = old.episode;
+}
+
+/** Названия из панели «Серия» (Л6): дальше `openVideo` их не меняет. */
+export function renameVideo(
+	db: WordsDb,
+	key: string,
+	names: VideoNames,
+): Promise<VideoRow> {
+	return db.transaction("rw", db.videos, async () => {
+		const old = await db.videos.get(key);
+		if (!old) throw new Error("Видео не найдено");
+		const row: VideoRow = { ...old, title: names.title, edited: true };
+		delete row.show;
+		delete row.season;
+		delete row.episode;
+		if (names.show !== undefined) row.show = names.show;
+		if (names.season !== undefined) row.season = names.season;
+		if (names.episode !== undefined) row.episode = names.episode;
+		await db.videos.put(row);
+		return row;
+	});
+}
+
+/** Сдвиг субтитров (Л5) — копия привязки страницы для экспорта и пакетов Words (Л6, п. 232). */
+export async function setVideoOffset(
+	db: WordsDb,
+	key: string,
+	ms: number,
+): Promise<void> {
+	await db.videos
+		.where("key")
+		.equals(key)
+		.modify((row) => {
+			if (ms) row.offsetMs = ms;
+			else delete row.offsetMs;
+		});
 }
 
 export async function getVideo(
@@ -505,8 +561,13 @@ export async function collectSubtitles(
 		await tracksOf(db, videoKey),
 		video.durationMs,
 	);
+	// Время в файлах — время видео: сдвиг своего файла (Л6).
+	const shift = video.offsetMs ?? 0;
 	const lines = track
-		? subtitleLines(track, await translationsOf(db, track.key, lang))
+		? shiftLines(
+				subtitleLines(track, await translationsOf(db, track.key, lang)),
+				shift,
+			)
 		: [];
 	const tokens = subtitleTokens(lines);
 	const articles = await Promise.all(tokens.map((t) => lookupWord(db, t)));
@@ -530,7 +591,7 @@ export async function collectSubtitles(
 		trackId: track?.trackId ?? "",
 		lines,
 		marked: markedTerms(lines, found, terms),
-		fresh: freshTerms(own),
+		fresh: shiftTerms(freshTerms(own), shift),
 		...(lang === "en" && { lang: "en" as const }),
 	};
 }
