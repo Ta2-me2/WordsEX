@@ -187,6 +187,8 @@ export interface BridgeHello {
 	words: string;
 	libraryID: string;
 	changedAt: string;
+	/** Что умеет Words (Мост 2.0): `"ai"`, `"keys"` и т. п. Words 1.x поля не шлёт. */
+	features?: string[];
 }
 
 /** Мост к Words (docs/BRIDGE.md): чтение известных слов. Ошибки — значением, не исключением. */

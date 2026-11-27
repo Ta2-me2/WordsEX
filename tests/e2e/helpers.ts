@@ -211,28 +211,42 @@ export const translatedLines = (page: Page) =>
 /**
  * Настройки в боковой панели (F12): провайдер и, если задан, ключ. Вопрос перед платным
  * переводом (этап 8) по умолчанию снимаем: тестам облачных он не нужен; `ask` — оставить.
- * У Gemini — модель и тариф (`free`).
+ * У Gemini — модель и тариф (`free`). У Custom API (27i-b) — адрес (`url`, по умолчанию поддельный
+ * сервер) и модель (`model`, по умолчанию `test-model`; пустая — не заполнять).
  */
 export async function chooseProvider(
 	context: BrowserContext,
 	id: string,
-	provider: "chrome" | "anthropic" | "gemini",
+	provider: "chrome" | "anthropic" | "gemini" | "custom",
 	key?: string,
 	{
 		ask = false,
 		free,
 		model,
-	}: { ask?: boolean; free?: boolean; model?: string } = {},
+		url,
+	}: { ask?: boolean; free?: boolean; model?: string; url?: string } = {},
 ) {
 	const panel = await context.newPage();
 	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 	await panel.getByRole("tab", { name: "Settings" }).click();
 	await panel.getByTestId(`provider-${provider}`).check();
+	const custom = provider === "custom";
+	const customUrl = url ?? "https://llm.example.test/v1";
+	const customModel = model ?? "test-model";
+	if (custom) {
+		await panel.getByTestId("custom-url").fill(customUrl);
+		await panel.getByTestId("custom-url").press("Enter");
+		if (customModel) {
+			await panel.getByTestId("custom-model").fill(customModel);
+			await panel.getByTestId("custom-model").press("Enter");
+		}
+	}
 	if (key) {
 		await panel.getByTestId(`${provider}-key`).fill(key);
 		await panel.getByTestId(`${provider}-key`).press("Enter");
 	}
-	if (model) await panel.getByTestId("gemini-model").selectOption(model);
+	if (model && !custom)
+		await panel.getByTestId("gemini-model").selectOption(model);
 	// Тесты Gemini писались под платный тариф: он у них, пока тест не попросит бесплатный.
 	const tier = free ?? (provider === "gemini" ? false : undefined);
 	if (tier !== undefined)
@@ -243,12 +257,11 @@ export async function chooseProvider(
 	await waitStored(panel, {
 		"words-ex:provider": provider,
 		...(!ask && { "words-ex:paid-confirm": false }),
-		...(key && {
-			[provider === "anthropic"
-				? "words-ex:anthropic-key"
-				: "words-ex:gemini-key"]: key,
-		}),
-		...(model &&
+		...(key && { [`words-ex:${provider}-key`]: key }),
+		...(custom && { "words-ex:custom-url": customUrl }),
+		...(custom && customModel && { "words-ex:custom-model": customModel }),
+		...(!custom &&
+			model &&
 			model !== "gemini-3.5-flash-lite" && { "words-ex:gemini-model": model }),
 		...(tier === false && { "words-ex:gemini-free": false }),
 	});
@@ -283,6 +296,8 @@ export interface FakeCloudOptions {
 	sceneDelayMs?: number;
 	/** Идиомы пачки по тексту реплики (этап 16); нет — идиома из первых двух слов, как раньше. */
 	idioms?: (line: string) => { expr: string; meaning: string }[];
+	/** Custom API (27i): сервер не знает `response_format` — 400, расширение пишет схему в текст. */
+	rejectSchema?: boolean;
 }
 
 /** Протокол облачного API: что достать из запроса и как ответить. */
@@ -471,6 +486,48 @@ const GEMINI_WIRE: Wire = {
 	}),
 };
 
+/** Custom API (27i): сервер с протоколом OpenAI Chat Completions. */
+const OPENAI_WIRE: Wire = {
+	url: "https://llm.example.test/**",
+	prefix: "custom",
+	read(body) {
+		const b = body as { messages: { content: string }[] };
+		return {
+			system: b.messages[0]?.content ?? "",
+			text: b.messages[1]?.content ?? "",
+		};
+	},
+	reply: (text, refusal) => ({
+		choices: [
+			{
+				message: { role: "assistant", content: refusal ? "" : text },
+				finish_reason: refusal ? "content_filter" : "stop",
+			},
+		],
+		usage: { prompt_tokens: 100, completion_tokens: 50 },
+	}),
+	stream: (pieces) =>
+		sse([
+			...pieces.map((text): [null, unknown] => [
+				null,
+				{ choices: [{ delta: { content: text } }] },
+			]),
+			[
+				null,
+				{
+					choices: [{ delta: {}, finish_reason: "stop" }],
+					usage: { prompt_tokens: 100, completion_tokens: 50 },
+				},
+			],
+		]).concat("data: [DONE]\n\n"),
+	error: (status): { headers: Record<string, string>; body: unknown } => ({
+		headers: status === 429 ? { "retry-after": "0" } : {},
+		body: {
+			error: { message: status === 429 ? "rate limited" : "invalid key" },
+		},
+	}),
+};
+
 /**
  * Поддельный облачный API: запросы фона перехватываются в контексте. Подготовка — глоссарий,
  * пачка — `<провайдер>: <фраза>` с идиомой из первых двух слов. Сбои — по `FakeCloudOptions`.
@@ -511,7 +568,26 @@ async function fakeCloudApi(
 		const request = route.request();
 		if (request.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: CORS });
-		const { system, text: all } = wire.read(request.postDataJSON());
+		// «Check connection» (27i-b): список моделей сервера.
+		if (request.method() === "GET" && request.url().endsWith("/models")) {
+			if (options.status) return route.fulfill(fail(options.status));
+			return route.fulfill({
+				headers: CORS,
+				contentType: "application/json",
+				body: JSON.stringify({ data: [{ id: "test-model" }] }),
+			});
+		}
+		const json = request.postDataJSON() as Record<string, unknown>;
+		if (options.rejectSchema && "response_format" in json)
+			return route.fulfill({
+				status: 400,
+				headers: CORS,
+				contentType: "application/json",
+				body: JSON.stringify({
+					error: { message: "response_format is not supported" },
+				}),
+			});
+		const { system, text: all } = wire.read(json);
 		seen.systems.push(system);
 		// Слой 2 попапа (этап 15): форма `base-<слово>`, значение `в сцене: <слово>`, объяснение — `(<слово клика>)`
 		// и реплика, потоком в три куска.
@@ -639,6 +715,12 @@ export const fakeGeminiApi = (
 	context: BrowserContext,
 	options: FakeCloudOptions = {},
 ) => fakeCloudApi(context, GEMINI_WIRE, options);
+
+/** Поддельный Custom API (27i): сервер с протоколом OpenAI, тот же разбор и те же сбои. */
+export const fakeCustomApi = (
+	context: BrowserContext,
+	options: FakeCloudOptions = {},
+) => fakeCloudApi(context, OPENAI_WIRE, options);
 
 /** Все строки таблицы: читаем в service worker, где живёт БД. Таблицы ещё нет — `[]`. */
 export async function readAll(

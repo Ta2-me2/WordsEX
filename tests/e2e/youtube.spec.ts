@@ -13,6 +13,7 @@ import {
 	chooseProvider,
 	type FakeCloudOptions,
 	fakeClaudeApi,
+	fakeCustomApi,
 	fakeGeminiApi,
 	fakeTranslator,
 	fixture,
@@ -1746,6 +1747,147 @@ test("Gemini: сеть пропала посреди перевода — зап
 // Фраза k: 5 слов с 1000 + 3000k мс через 300 мс, конец — через 1 с после последнего слова.
 const ASR = { id: "e2asr", ready: "4 фраз для e2asr (youtube:e2asr:en.asr)" };
 
+// Этап 27i-a: Custom API — сервер с протоколом OpenAI (`fakeCustomApi`).
+const CUSTOM_TRANSLATION =
+	"youtube:e2e:en.human:custom:test-model@llm.example.test/v1:1";
+const NO_CALLS = { prepare: 0, batch: 0, lookup: 0, explain: 0, chat: 0 };
+
+test("Custom API: подготовка и перевод ложатся в кэш; ↑ показывает его; перезагрузка — 0 запросов к API", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeCustomApi(context);
+		await chooseProvider(context, id, "custom", "sk-test");
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(api).toEqual({ ...NO_CALLS, prepare: 1, batch: 1 });
+		const row = await readDb(context, "translations", CUSTOM_TRANSLATION);
+		expect(row).toMatchObject({ provider: "custom", model: "test-model" });
+		expect(row?.synopsis).toBe("Тестовое видео.");
+		expect(await translatedLines(page)).toBe(0);
+		expect(await translatorStatus(page)).toBe("Translation: test-model");
+
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("custom: Second line.");
+
+		logs.length = 0;
+		await page.reload();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		expect(api).toEqual({ ...NO_CALLS, prepare: 1, batch: 1 });
+	});
+});
+
+test("Custom API: сервер не знает response_format — JSON в тексте, серия переведена", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeCustomApi(context, { rejectSchema: true });
+		await chooseProvider(context, id, "custom", "sk-test");
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(
+			api.systems.some((s) => s.includes("matching this JSON Schema")),
+		).toBe(true);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("custom: Second line.");
+	});
+});
+
+test("кэш у каждого провайдера свой: Gemini → Custom API → снова Gemini, без новых запросов", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const gemini = await fakeGeminiApi(context);
+		const custom = await fakeCustomApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page, logs } = await openFakeYoutube(context);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+
+		logs.length = 0;
+		await chooseProvider(context, id, "custom", "sk-test");
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 5");
+		expect(custom).toEqual({ ...NO_CALLS, prepare: 1, batch: 1 });
+		expect(
+			await readDb(context, "translations", GEMINI_TRANSLATION),
+		).not.toBeNull();
+		expect(
+			await readDb(context, "translations", CUSTOM_TRANSLATION),
+		).not.toBeNull();
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("custom: Second line.");
+
+		logs.length = 0;
+		await chooseProvider(context, id, "gemini");
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 5, переведено 0");
+		expect(gemini).toEqual({ ...NO_CALLS, prepare: 1, batch: 1 });
+		expect(custom).toEqual({ ...NO_CALLS, prepare: 1, batch: 1 });
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("gemini: Second line.");
+	});
+});
+
+test("Custom API, «спрашивать»: вопрос без цены в $ — только токены; «да» — перевод; usage с ценой 0", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeCustomApi(context);
+		await chooseProvider(context, id, "custom", "sk-test", { ask: true });
+		const { page, logs } = await openFakeYoutube(context);
+		const ask = page.locator("#words-ex-controls").getByTestId("confirm");
+		await expect(ask).toBeVisible();
+		const question = await translatorStatus(page);
+		expect(question).toBe("Translate the episode with test-model? ≈ 1K tokens");
+		expect(question).not.toContain("$");
+		expect(api).toEqual(NO_CALLS);
+		await ask.getByTestId("confirm-yes").click();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		await expect
+			.poll(async () => (await readUsage(context, "youtube:e2e")).length)
+			.toBe(api.prepare + api.batch);
+		for (const row of await readUsage(context, "youtube:e2e"))
+			expect(row).toMatchObject({
+				provider: "custom",
+				model: "test-model",
+				tokensIn: 100,
+				tokensOut: 50,
+				costUsd: 0,
+			});
+	});
+});
+
+test("Custom API без модели — «настройте Custom API», запросов нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeCustomApi(context);
+		await chooseProvider(context, id, "custom", "sk-test", { model: "" });
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText(
+			"Set up Custom API in Words EX settings",
+		);
+		expect(await translatorStatus(page)).toBe(
+			"Translation: set up Custom API in Settings",
+		);
+		expect(api).toEqual(NO_CALLS);
+		expect(await translatedLines(page)).toBe(0);
+	});
+});
+
 test("автосубтитры: фразы по паузам, ←/→ по ним; поток слов в БД; перезагрузка — из кэша", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const json3: string[] = [];
@@ -2401,6 +2543,18 @@ test("Gemini: клик по слову — объяснение потоком",
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const api = await fakeGeminiApi(context);
 		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		await word(page, "ran").click();
+		await expect(explanation(page)).toHaveText(explained("ran"), DICT_LOAD);
+		expect(api).toMatchObject({ lookup: 0, explain: 1 });
+	});
+});
+
+test("Custom API: клик по слову — объяснение потоком", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeCustomApi(context);
+		await chooseProvider(context, id, "custom", "sk-test");
 		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
 		await peekFirst(page);
 		await word(page, "ran").click();

@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, test } from "@playwright/test";
 import { EXTENSION_ID } from "../../tools/extension-id";
-import { chooseProvider, readDb, waitStored, withExtension } from "./helpers";
+import {
+	chooseProvider,
+	fakeCustomApi,
+	readDb,
+	waitStored,
+	withExtension,
+} from "./helpers";
 
 const BUILD_DIR = resolve(".output/chrome-mv3");
 const DICT_META = JSON.parse(
@@ -102,10 +108,11 @@ test("Настройки: рекомендуемый Gemini — первый о�
 		await panel.getByRole("tab", { name: "Settings" }).click();
 		await expect(panel.getByTestId("provider-chrome")).toBeChecked();
 		const radios = panel.locator("input[name=provider]");
-		await expect(radios).toHaveCount(3);
+		await expect(radios).toHaveCount(4);
 		await expect(radios.nth(0)).toHaveAttribute("value", "chrome");
 		await expect(radios.nth(1)).toHaveAttribute("value", "gemini");
 		await expect(radios.nth(2)).toHaveAttribute("value", "anthropic");
+		await expect(radios.nth(3)).toHaveAttribute("value", "custom");
 		await expect(panel.getByTestId("recommended")).toHaveCount(1);
 		await expect(
 			panel.locator("label", { has: panel.getByTestId("provider-gemini") }),
@@ -175,6 +182,109 @@ test("Настройки: Gemini — модель, ключ и тариф сох
 		// У Claude ключа нет — ✕ рядом с полем.
 		await panel.getByTestId("provider-anthropic").check();
 		await expect(panel.getByTestId("anthropic-key-state")).toHaveText("✕");
+	});
+});
+
+// Этап 27i-b: Custom API в «Settings».
+async function customSettings(context: BrowserContext, id: string) {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+	await panel.getByRole("tab", { name: "Settings" }).click();
+	await panel.getByTestId("provider-custom").check();
+	return panel;
+}
+
+test("Настройки: Custom API — с иконкой компаньона; пресет Groq ставит адрес; адрес, модель и ключ переживают перезагрузку", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await customSettings(context, id);
+		await expect(
+			panel.locator("label", { has: panel.getByTestId("provider-custom") }),
+		).toContainText("Custom API");
+		await expect(
+			panel
+				.locator("label", { has: panel.getByTestId("provider-custom") })
+				.locator("svg.buddy"),
+		).toHaveCount(1);
+		await expect(panel.getByTestId("custom-service")).toHaveValue("");
+		await panel
+			.getByTestId("custom-service")
+			.selectOption("https://api.groq.com/openai/v1");
+		await expect(panel.getByTestId("custom-url")).toHaveValue(
+			"https://api.groq.com/openai/v1",
+		);
+		await expect(panel.getByTestId("custom-url-state")).toHaveText("✓");
+		await panel.getByTestId("custom-model").fill("llama-4-scout");
+		await panel.getByTestId("custom-model").press("Enter");
+		await expect(panel.getByTestId("custom-key-state")).toHaveText("✕");
+		await panel.getByTestId("custom-key").fill("gsk-e2e-1234");
+		await panel.getByTestId("custom-key").press("Enter");
+		await expect(panel.getByTestId("custom-key-state")).toHaveText("✓");
+		await waitStored(panel, {
+			"words-ex:provider": "custom",
+			"words-ex:custom-url": "https://api.groq.com/openai/v1",
+			"words-ex:custom-model": "llama-4-scout",
+			"words-ex:custom-key": "gsk-e2e-1234",
+		});
+
+		await panel.reload();
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await expect(panel.getByTestId("provider-custom")).toBeChecked();
+		await expect(panel.getByTestId("custom-service")).toHaveValue(
+			"https://api.groq.com/openai/v1",
+		);
+		await expect(panel.getByTestId("custom-url")).toHaveValue(
+			"https://api.groq.com/openai/v1",
+		);
+		await expect(panel.getByTestId("custom-model")).toHaveValue(
+			"llama-4-scout",
+		);
+		await expect(panel.getByTestId("custom-key")).toHaveValue("");
+		await expect(panel.getByTestId("custom-key-state")).toHaveText("✓");
+	});
+});
+
+test("Настройки: Custom API — Check connection: модели сервера в списке, первая подставлена", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeCustomApi(context);
+		const panel = await customSettings(context, id);
+		await panel.getByTestId("custom-url").fill("https://llm.example.test/v1");
+		await panel.getByTestId("custom-url").press("Enter");
+		await panel.getByTestId("custom-key").fill("sk-e2e");
+		await panel.getByTestId("custom-key").press("Enter");
+		await panel.getByTestId("custom-check").click();
+		await expect(panel.getByTestId("custom-check-result")).toHaveText(
+			"Connected · 1 models",
+		);
+		await expect(panel.getByTestId("custom-model")).toHaveValue("test-model");
+		await expect(panel.locator("#custom-models option")).toHaveCount(1);
+		await waitStored(panel, { "words-ex:custom-model": "test-model" });
+	});
+});
+
+test("Настройки: Custom API — Check connection с отвергнутым ключом (401) — «The key didn't work»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeCustomApi(context, { status: 401 });
+		const panel = await customSettings(context, id);
+		await panel.getByTestId("custom-url").fill("https://llm.example.test/v1");
+		await panel.getByTestId("custom-url").press("Enter");
+		await panel.getByTestId("custom-check").click();
+		await expect(panel.getByTestId("custom-check-result")).toHaveText(
+			"The key didn't work",
+		);
+	});
+});
+
+test("Настройки: Custom API — адрес по http не на этом Mac — ✕, проверить связь нельзя", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await customSettings(context, id);
+		await panel.getByTestId("custom-url").fill("http://example.com/v1");
+		await panel.getByTestId("custom-url").press("Enter");
+		await expect(panel.getByTestId("custom-url-state")).toHaveText("✕");
+		await expect(panel.getByTestId("custom-check")).toBeDisabled();
+		await panel.getByTestId("custom-url").fill("http://localhost:11434/v1");
+		await panel.getByTestId("custom-url").press("Enter");
+		await expect(panel.getByTestId("custom-url-state")).toHaveText("✓");
+		await expect(panel.getByTestId("custom-check")).toBeEnabled();
 	});
 });
 

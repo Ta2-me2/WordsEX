@@ -112,6 +112,11 @@ export function translationText(status: EpisodeStatus): string | null {
 		case "unavailable":
 			return t("unavailable in this browser", "недоступен в этом браузере");
 		case "needs-key":
+			if (state.setup)
+				return t(
+					`set up ${state.vendor ?? "the provider"} in the Settings tab`,
+					`настройте ${state.vendor ?? "провайдера"} во вкладке «Настройки»`,
+				);
 			return t(
 				`${state.vendor ?? "provider"} key needed in the Settings tab`,
 				`нужен ключ ${state.vendor ?? "провайдера"} во вкладке «Настройки»`,

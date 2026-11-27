@@ -10,7 +10,8 @@ import {
 import { join } from "node:path";
 import { unzipSync } from "fflate";
 
-// Поддельный посредник по контракту docs/BRIDGE.md: `hello`, `snapshot`, `push`.
+// Поддельный посредник по контракту docs/BRIDGE.md: `hello`, `snapshot`, `push`, `remove`,
+// `keys.put` (27i-c). `features` в `hello` — из `features.json` папки данных, если он есть.
 
 const MAX_PACK = 60 * 1024 * 1024;
 
@@ -62,11 +63,16 @@ export function handle(
 			changedAt: string;
 		};
 		if (op === "snapshot") return done(id, snapshot);
+		const featuresFile = join(dataDir, "features.json");
+		const features = existsSync(featuresFile)
+			? (JSON.parse(readFileSync(featuresFile, "utf8")) as string[])
+			: undefined;
 		return done(id, {
 			bridge: "fake-1",
 			words: "fake",
 			libraryID: "fake-library",
 			changedAt: snapshot.changedAt,
+			...(features && { features }),
 		});
 	}
 
@@ -115,5 +121,59 @@ export function handle(
 		return done(id, { queued: name });
 	}
 
+	// Ключи (27i-c): настоящий Words кладёт их в Keychain; подделка — в `keys.json` для тестов.
+	if (op === "keys.put") {
+		if (!validKeys(req.items))
+			return fail(id, "bad-request", "Нужен items: 1–10 ключей");
+		const file = join(dataDir, "keys.json");
+		const old = existsSync(file)
+			? (JSON.parse(readFileSync(file, "utf8")) as unknown[])
+			: [];
+		writeFileSync(file, JSON.stringify([...old, ...req.items]));
+		return done(id, { saved: req.items.length });
+	}
+
 	return fail(id, "bad-request", `Неизвестная операция: ${op}`);
+}
+
+const PROVIDERS = new Set(["anthropic", "gemini", "openai"]);
+
+/** `https`, а `http` — только для этого Mac (BRIDGE.md «Ключи из расширения»). */
+function validAddress(address: unknown): boolean {
+	if (typeof address !== "string") return false;
+	try {
+		const url = new URL(address);
+		if (url.protocol === "https:") return true;
+		const host = url.hostname;
+		return (
+			url.protocol === "http:" &&
+			(host === "localhost" ||
+				host === "127.0.0.1" ||
+				host === "[::1]" ||
+				host.endsWith(".localhost"))
+		);
+	} catch {
+		return false;
+	}
+}
+
+function validKeys(items: unknown): items is unknown[] {
+	return (
+		Array.isArray(items) &&
+		items.length >= 1 &&
+		items.length <= 10 &&
+		items.every((raw) => {
+			const item = (raw ?? {}) as Record<string, unknown>;
+			const key = item.key;
+			return (
+				PROVIDERS.has(String(item.provider)) &&
+				validAddress(item.address) &&
+				typeof key === "string" &&
+				key !== "" &&
+				key === key.trim() &&
+				(item.model === undefined ||
+					(typeof item.model === "string" && item.model !== ""))
+			);
+		})
+	);
 }

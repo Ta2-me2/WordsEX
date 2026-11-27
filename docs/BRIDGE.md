@@ -229,11 +229,29 @@
 - `ai-failed` + `reason`: `no-network`, `bad-key`, `rate-limited`, `model-missing`, `context-full`, `unsupported-language`, `refused`, `timeout`, `server-error`, `interrupted`, `other`.
 - `cancelled`.
 
-Расширение показывает причину своими словами (С16 Words: ошибка названа человеческим языком); на другой ИИ само не переключается и в облако без согласия слова не отправляет. Запасной путь при `no-words`, `ai-unavailable` и обрыве — свой провайдер расширения (Anthropic, Gemini, Custom API, Local model) или Chrome Translator, как до моста.
+Расширение показывает причину своими словами (С16 Words: ошибка названа человеческим языком); на другой ИИ само не переключается и в облако без согласия слова не отправляет. Запасной путь при `no-words`, `ai-unavailable` и обрыве — свой провайдер расширения (Anthropic, Gemini, Custom API) или Chrome Translator, как до моста.
 
 ### Что остаётся как было
 
 Писатель библиотеки, чатов и памяти — один, Words. Посредник читает `Library.json`, `Memory.json` и настройки Words и кладёт файлы в `Inbox`, но ничего из этого не пишет. Ключи API в расширение не уходят.
+
+## Ключи из расширения (27i-c, 27.11.2026) — нужна правка в Words
+
+Ключ API, введённый в «Settings» Words EX (Claude, Gemini, Custom API), сохраняется и в Words, чтобы не вводить его дважды. Решение пользователя 27.11.2026, DECISIONS п. 242.
+
+```json
+{ "v": 1, "id": "…", "op": "keys.put",
+  "items": [ { "provider": "anthropic" | "gemini" | "openai", "address": "https://api.anthropic.com", "model": "…"?, "key": "…" } ] }
+→ { "saved": 1 }
+```
+
+- **Направление — только расширение → Words.** Правило «ключ API не отдаётся никогда» для ответов Words остаётся: из Words ключи в расширение не идут.
+- **Words ключ не включает.** Words кладёт ключ в Keychain под `APIConnection.keyAccount` (`"<provider>@<host>"`, хост из `address`) и **не меняет** выбранный ИИ (`apiConnection`), даже если ИИ ещё не выбран. Человек увидит ключ в поле, когда сам выберет этот сервис в настройках ИИ Words. Иначе он мог бы не узнать, что Words тратит его токены (решение пользователя 27.11.2026). `model` — только подсказка для поля модели, Words её никуда не ставит.
+- `provider` — как `APIProvider` в Words; `address` — адрес сервиса без хвостового `/`. У Claude и Gemini — `defaultAddress` из Words: `https://api.anthropic.com` и `https://generativelanguage.googleapis.com/v1beta`; у Custom API — адрес из настроек расширения, `provider: "openai"`.
+- **Проверка:** `items` — от 1 до 10 записей; `provider` — одно из трёх; `address` — `https`, а `http` — только для этого Mac (localhost, 127.0.0.1, ::1, *.localhost); `key` — непустая строка без пробелов по краям. Иначе — `bad-request`, ничего не сохранено.
+- Команда **будит Words**, как `ai.ask`: писатель Keychain — один, Words. Посредник ключ не хранит, в журналы не пишет (в журнал — только `op`, `id` и размер).
+- В `hello.features` Words добавляет `"keys"`. Words без `"keys"` эту команду не получает: расширение держит ключ в очереди до связи с таким Words.
+- Тот же ключ ещё раз — перезапись, не ошибка. Удаление ключа в расширении в Words не уходит.
 
 ## Поведение расширения
 

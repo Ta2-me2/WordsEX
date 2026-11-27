@@ -312,6 +312,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			pack: status.kind,
 			fallback: translated?.fallback,
 			vendor: "vendor" in status ? status.vendor : undefined,
+			setup: "setup" in status ? status.setup : undefined,
 			cloud: status.kind === "ready" ? status.name : undefined,
 			progress: t.control.progress?.value ?? undefined,
 		});

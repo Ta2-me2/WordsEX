@@ -212,3 +212,65 @@ it("размер snapshot на 5000 записей", () => {
 	console.info(`snapshot на 5000 записей: ${size} байт`);
 	expect(size).toBeGreaterThan(0);
 });
+
+// Ключи из расширения (27i-c, BRIDGE.md «Ключи из расширения»).
+const KEY = {
+	provider: "anthropic",
+	address: "https://api.anthropic.com",
+	key: "sk-ant-secret-1",
+};
+
+it("hello: features из features.json — как у Words 2.0", async () => {
+	const dir = tmp();
+	writeFileSync(
+		join(dir, "snapshot.json"),
+		JSON.stringify(syntheticSnapshot(1)),
+	);
+	writeFileSync(join(dir, "features.json"), JSON.stringify(["ai", "keys"]));
+	const host = start(dir);
+	expect(await host.ask({ v: 1, id: "1", op: "hello" })).toMatchObject({
+		ok: true,
+		value: { features: ["ai", "keys"] },
+	});
+});
+
+it("keys.put: saved по числу записей; ключ не попадает в журнал", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const custom = {
+		provider: "openai",
+		address: "http://localhost:11434/v1",
+		model: "m",
+		key: "k2",
+	};
+	expect(
+		await host.ask({ v: 1, id: "1", op: "keys.put", items: [KEY, custom] }),
+	).toMatchObject({ ok: true, value: { saved: 2 } });
+	expect(JSON.parse(readFileSync(join(dir, "keys.json"), "utf8"))).toEqual([
+		KEY,
+		custom,
+	]);
+	expect(readFileSync(join(dir, "log.jsonl"), "utf8")).not.toContain(
+		"sk-ant-secret",
+	);
+});
+
+it("keys.put: http не на этом Mac, пустой ключ, пробелы, чужой провайдер, 11 записей — bad-request", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const bad: unknown[] = [
+		[],
+		[{ ...KEY, address: "http://example.com/v1" }],
+		[{ ...KEY, key: "" }],
+		[{ ...KEY, key: " k " }],
+		[{ ...KEY, provider: "mistral" }],
+		[{ ...KEY, model: "" }],
+		Array.from({ length: 11 }, () => KEY),
+		"x",
+	];
+	for (const items of bad)
+		expect(
+			await host.ask({ v: 1, id: "1", op: "keys.put", items }),
+		).toMatchObject({ ok: false, code: "bad-request" });
+	expect(existsSync(join(dir, "keys.json"))).toBe(false);
+});

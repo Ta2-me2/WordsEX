@@ -15,6 +15,11 @@ import {
 	type GenerateClient,
 	geminiInfo,
 } from "../../src/adapters/translators/gemini";
+import {
+	createOpenAiTranslator,
+	customInfo,
+	forgetCompat,
+} from "../../src/adapters/translators/openai";
 import type { Cue } from "../../src/core/cues";
 import type { OnUsage, UsageMeta } from "../../src/core/llm/translator";
 import type { TranslationStore, Translator } from "../../src/core/ports";
@@ -257,6 +262,92 @@ const gemini: Stand = {
 	},
 };
 
+const CUSTOM_BASE = "https://llm.example.test/v1";
+const CUSTOM_INFO = customInfo(CUSTOM_BASE, "test-model");
+
+/** Ответ OpenAI-сервера потоком: куски, итог с причиной и токенами, `[DONE]`. */
+const openAiSse = (parts: string[], finish: string) =>
+	[
+		...parts.map((content) => ({ choices: [{ delta: { content } }] })),
+		{
+			choices: [{ delta: {}, finish_reason: finish }],
+			usage: { prompt_tokens: 10, completion_tokens: 5 },
+		},
+	]
+		.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+		.join("")
+		.concat("data: [DONE]\n\n");
+
+// Custom API (27i): поддельный `fetch` вместо SDK.
+const custom: Stand = {
+	name: "Custom API",
+	info: CUSTOM_INFO,
+	make(answer, onUsage) {
+		const sent: Sent[] = [];
+		const fetchFn = (async (_url: string, init?: RequestInit) => {
+			const body = JSON.parse(String(init?.body)) as {
+				messages: { content: string }[];
+				stream?: boolean;
+			};
+			const s: Sent = {
+				system: body.messages[0]?.content ?? "",
+				text: body.messages[1]?.content ?? "",
+				signal: init?.signal ?? undefined,
+				...(body.stream && { stream: true as const }),
+			};
+			sent.push(s);
+			const reply = answer(s, sent.length);
+			const [out, finish] =
+				typeof reply === "string"
+					? [reply, "stop"]
+					: "refusal" in reply
+						? ["", "content_filter"]
+						: [reply.truncated, "length"];
+			if (body.stream)
+				return new Response(openAiSse(pieces(out), finish), {
+					headers: { "content-type": "text/event-stream" },
+				});
+			return Response.json({
+				choices: [
+					{
+						message: { role: "assistant", content: out },
+						finish_reason: finish,
+					},
+				],
+				usage: { prompt_tokens: 10, completion_tokens: 5 },
+			});
+		}) as typeof fetch;
+		return {
+			translator: createOpenAiTranslator(
+				{ base: CUSTOM_BASE, key: "sk-test", fetch: fetchFn },
+				CUSTOM_INFO,
+				onUsage,
+			),
+			sent,
+		};
+	},
+	failing(failure) {
+		const fetchFn = (async () => {
+			if (failure === "network") throw new TypeError("Failed to fetch");
+			if (failure === "abort") throw new Error("aborted");
+			return Response.json(
+				{ error: { message: "ошибка" } },
+				{
+					status: failure.status,
+					headers:
+						failure.retrySeconds !== undefined
+							? { "retry-after": String(failure.retrySeconds) }
+							: {},
+				},
+			);
+		}) as typeof fetch;
+		return createOpenAiTranslator(
+			{ base: CUSTOM_BASE, key: "sk-test", fetch: fetchFn },
+			CUSTOM_INFO,
+		);
+	},
+};
+
 const isPrep = (sent: Sent) => sent.system.startsWith("You prepare");
 
 // Валидный ответ на пачку — по номерам из текста запроса.
@@ -316,12 +407,13 @@ const translate = (
 	});
 
 beforeEach(() => {
+	forgetCompat();
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	vi.spyOn(console, "info").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe.each([claude, gemini])(
+describe.each([claude, gemini, custom])(
 	"$name: контракт облачного адаптера",
 	(stand) => {
 		describe("ответ", () => {
@@ -446,11 +538,13 @@ describe.each([claude, gemini])(
 				expect(error).not.toHaveProperty("status");
 			});
 
-			it("сигнал отмены уходит в SDK", async () => {
+			it("сигнал отмены уходит в API: отмена вкладки обрывает запрос", async () => {
 				const { translator, sent } = stand.make(translateAll);
 				const abort = new AbortController();
 				await translator.translateBatch(cuesOf(1), abort.signal);
-				expect(sent[0]?.signal).toBe(abort.signal);
+				expect(sent[0]?.signal?.aborted).toBe(false);
+				abort.abort();
+				expect(sent[0]?.signal?.aborted).toBe(true);
 			});
 		});
 
@@ -532,7 +626,7 @@ describe.each([claude, gemini])(
 				expect(sent.filter(isPrep)).toHaveLength(1);
 				expect(sent.filter((s) => !isPrep(s))).toHaveLength(3);
 				const key = translationKey(TRACK, stand.info);
-				expect(key).toContain(`:${stand.info.provider}:${stand.info.model}:`);
+				expect(key).toContain(`:${stand.info.provider}:${stand.info.model}`);
 				const row = rows.get(key);
 				expect(row).toMatchObject(PREP);
 				expect(row?.byCue["7"]?.idioms).toHaveLength(1);
@@ -575,6 +669,35 @@ describe("кэш у каждого провайдера свой", () => {
 			translated: 0,
 		});
 		expect(third.sent).toHaveLength(0);
+	});
+
+	it("Gemini → Custom API → снова Gemini — две записи, третий проход — 0 запросов", async () => {
+		const { store, rows } = memoryStore();
+		await translate(gemini.make(prepOrBatch).translator, store, 60);
+		const second = custom.make(prepOrBatch);
+		expect(await translate(second.translator, store, 60)).toMatchObject({
+			cached: 0,
+			translated: 60,
+		});
+		expect([...rows.keys()].sort()).toEqual(
+			[
+				translationKey(TRACK, geminiInfo()),
+				translationKey(TRACK, CUSTOM_INFO),
+			].sort(),
+		);
+		const third = gemini.make(prepOrBatch);
+		expect(await translate(third.translator, store, 60)).toMatchObject({
+			cached: 60,
+			translated: 0,
+		});
+		expect(third.sent).toHaveLength(0);
+	});
+
+	it("Custom API: у одной модели на разных серверах кэш свой; ключ без протокола", () => {
+		const a = translationKey(TRACK, customInfo("https://a.test/v1", "m"));
+		const b = translationKey(TRACK, customInfo("https://b.test/v1", "m"));
+		expect(a).not.toBe(b);
+		expect(a).toBe(`${TRACK}:custom:m@a.test/v1:1`);
 	});
 
 	it("у моделей Gemini кэш свой, у тарифов одной модели — общий", () => {
@@ -794,7 +917,7 @@ const scene = {
 	videoKey: "youtube:abc",
 };
 
-describe.each([claude, gemini])(
+describe.each([claude, gemini, custom])(
 	"$name: значение в сцене и объяснение",
 	(stand) => {
 		const metas = () => {

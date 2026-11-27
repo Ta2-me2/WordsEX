@@ -121,6 +121,11 @@ function packText(state: PackState): string {
 				? t(`Translation: ${state.by}`, `Перевод: ${state.by}`)
 				: t("Translation ready", "Перевод готов");
 		case "needs-key":
+			if (state.setup)
+				return t(
+					`Translation: set up ${state.vendor ?? "the provider"} in Settings`,
+					`Перевод: настройте ${state.vendor ?? "провайдера"} в настройках`,
+				);
 			return t(
 				`Translation: ${state.vendor ?? "provider"} key needed in Settings`,
 				`Перевод: нужен ключ ${state.vendor ?? "провайдера"} в настройках`,

@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
-import { withBridge } from "./helpers";
+import { chooseProvider, withBridge } from "./helpers";
 
 // Мост к Words на поддельном посреднике (этап М1a): настоящий Native Messaging, посредник —
 // процесс Node из tools/fake-bridge. Результаты замеров идут в аннотации и в «Итоги спайков».
@@ -154,6 +154,79 @@ test("мост: connect держит процесс, send запускает н�
 			await probe(panel, "hello", "send");
 			expect(base.count("hello")).toBe(base.hello + 4);
 			expect(base.count("start")).toBe(base.start + 3);
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+// Этап 27i-c: ключи из «Settings» — и в Words (`keys.put`), только если Words умеет (`"keys"`).
+const keysOf = (dataDir: string) => {
+	const file = join(dataDir, "keys.json");
+	return existsSync(file)
+		? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>[])
+		: null;
+};
+
+test("27i-c: ключ Claude из «Settings» уходит в Words; сноска в «Settings»; ключ не в журнале посредника", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			writeFileSync(
+				join(bridge.dataDir, "features.json"),
+				JSON.stringify(["ai", "keys"]),
+			);
+			await chooseProvider(context, id, "anthropic", "sk-ant-e2e-keys");
+			await expect
+				.poll(() => keysOf(bridge.dataDir), { timeout: 15_000 })
+				.toEqual([
+					{
+						provider: "anthropic",
+						address: "https://api.anthropic.com",
+						key: "sk-ant-e2e-keys",
+					},
+				]);
+			expect(
+				readFileSync(join(bridge.dataDir, "log.jsonl"), "utf8"),
+			).not.toContain("sk-ant-e2e-keys");
+
+			const panel = await openProbe(context, id);
+			await panel.getByTestId("provider-anthropic").check();
+			await expect(panel.getByTestId("keys-to-words")).toContainText(
+				"also saved in Words",
+			);
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+test("27i-c: Words без keys — ключ ждёт; Words научился — ключ уходит после сверки", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			await chooseProvider(context, id, "gemini", "AIza-e2e-keys");
+			const panel = await openProbe(context, id);
+			await expect
+				.poll(() => bridge.log().filter((l) => l.op === "hello").length)
+				.toBeGreaterThan(0);
+			await expect(panel.getByTestId("keys-to-words")).toHaveCount(0);
+			expect(bridge.log().some((l) => l.op === "keys.put")).toBe(false);
+			expect(keysOf(bridge.dataDir)).toBeNull();
+
+			writeFileSync(
+				join(bridge.dataDir, "features.json"),
+				JSON.stringify(["keys"]),
+			);
+			// Открыли панель — повод сверить слова с Words: hello принёс `"keys"`.
+			await panel.reload();
+			await expect
+				.poll(() => keysOf(bridge.dataDir), { timeout: 15_000 })
+				.toEqual([
+					{
+						provider: "gemini",
+						address: "https://generativelanguage.googleapis.com/v1beta",
+						key: "AIza-e2e-keys",
+					},
+				]);
 		},
 		{ snapshot: syntheticSnapshot(10) },
 	);

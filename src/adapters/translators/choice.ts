@@ -6,6 +6,9 @@ import type { TranslatorChoice } from "../../core/translate-runner";
 import type { TranslatorInfo } from "../../core/translation";
 import {
 	ANTHROPIC_KEY,
+	CUSTOM_KEY,
+	CUSTOM_MODEL_KEY,
+	CUSTOM_URL_KEY,
 	GEMINI_FREE_KEY,
 	GEMINI_KEY,
 	GEMINI_MODEL_KEY,
@@ -17,6 +20,7 @@ import {
 import { CLAUDE_INFO } from "./anthropic";
 import { createCloudTranslator, LLM_PORT } from "./cloud";
 import { DEFAULT_GEMINI_MODEL, geminiInfo, isGeminiModel } from "./gemini";
+import { customInfo, isThisMac, normalizeBase } from "./openai";
 
 /** Настройки, от которых зависит переводчик: их читает и на их смену подписывается вкладка. */
 export const TRANSLATOR_SETTINGS = [
@@ -25,6 +29,9 @@ export const TRANSLATOR_SETTINGS = [
 	GEMINI_KEY,
 	GEMINI_MODEL_KEY,
 	GEMINI_FREE_KEY,
+	CUSTOM_URL_KEY,
+	CUSTOM_MODEL_KEY,
+	CUSTOM_KEY,
 	PAID_CONFIRM_KEY,
 	MEANINGS_KEY,
 ];
@@ -66,8 +73,33 @@ export function chooseTranslator(
 			cloud,
 		);
 	}
+	if (provider === "custom") return chooseCustom(values, ask, lang, cloud);
 	if (english) return { kind: "needs-key", vendor: "Gemini" };
 	return { kind: "pack" };
+}
+
+/**
+ * Custom API (27i): без адреса или модели — «настройте Custom API»; ключ нужен всем, кроме
+ * сервера на этом Mac (как `needsKey` в Words). Цену расширение не знает — спрашивает всегда,
+ * пока вопрос не выключен (DECISIONS п. 240).
+ */
+function chooseCustom(
+	values: Record<string, unknown>,
+	ask: boolean,
+	lang: { lang?: "en" },
+	cloud: (info: TranslatorInfo) => Translator,
+): TranslatorChoice {
+	const url = values[CUSTOM_URL_KEY];
+	const m = values[CUSTOM_MODEL_KEY];
+	const base = typeof url === "string" ? normalizeBase(url) : null;
+	const model = typeof m === "string" ? m.trim() : "";
+	if (!base || !model)
+		return { kind: "needs-key", vendor: "Custom API", setup: true };
+	const info: TranslatorInfo = { ...customInfo(base, model), ...lang };
+	const key = values[CUSTOM_KEY];
+	if (!isThisMac(base) && !(typeof key === "string" && key.trim()))
+		return { kind: "needs-key", ...(info.vendor && { vendor: info.vendor }) };
+	return { kind: "cloud", translator: cloud(info), confirm: ask };
 }
 
 function withKey(

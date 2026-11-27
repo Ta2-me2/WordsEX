@@ -26,6 +26,8 @@ export interface TranslatorInfo {
 	 * так у прежних переводов тот же ключ кэша.
 	 */
 	lang?: "en";
+	/** Custom API (27i): нормализованный адрес сервера; входит в ключ кэша. */
+	endpoint?: string;
 }
 
 /** Цена за 1M токенов: вход, выход, чтение и запись кэша промпта. */
@@ -185,8 +187,14 @@ export const EXPLAIN_CONTEXT = 3;
 export const recordLang = (record: { key: string }): "ru" | "en" =>
 	record.key.endsWith(":en") ? "en" : "ru";
 
+/** Модель в ключе кэша: у Custom API — вместе с адресом, у одной модели на разных серверах кэш свой. */
+const modelPart = (info: TranslatorInfo) =>
+	info.endpoint
+		? `${info.model}@${info.endpoint.replace(/^https?:\/\//, "")}`
+		: info.model;
+
 export const translationKey = (trackKey: string, info: TranslatorInfo) =>
-	`${trackKey}:${info.provider}:${info.model}:${info.promptVersion}${info.lang ? `:${info.lang}` : ""}`;
+	`${trackKey}:${info.provider}:${modelPart(info)}:${info.promptVersion}${info.lang ? `:${info.lang}` : ""}`;
 
 export const headOf = (
 	trackKey: string,
@@ -291,7 +299,8 @@ const TOKENS_PER_CUE = { input: 46, output: 54 };
 
 export interface CostEstimate {
 	tokens: number;
-	usd: number;
+	/** Нет — цену провайдера расширение не знает (Custom API, 27i): в вопросе только токены. */
+	usd?: number;
 }
 
 /** Оценка цены перевода дорожки (F4 «Подтверждение»): по числу реплик (`cueUnits`). */
@@ -301,13 +310,16 @@ export function estimateCost(
 ): CostEstimate {
 	const input = cueCount * TOKENS_PER_CUE.input;
 	const output = cueCount * TOKENS_PER_CUE.output;
-	const usd = price ? (input * price.input + output * price.output) / 1e6 : 0;
+	if (!price) return { tokens: input + output };
+	const usd = (input * price.input + output * price.output) / 1e6;
 	return { tokens: input + output, usd };
 }
 
 /** «≈ 37 тыс. токенов, ≈ $0,01» — для вопроса о платном переводе. */
 export function costText({ tokens, usd }: CostEstimate): string {
 	const thousands = Math.max(1, Math.round(tokens / 1000));
+	if (usd === undefined)
+		return t(`≈ ${thousands}K tokens`, `≈ ${thousands} тыс. токенов`);
 	const ru = uiLang.value === "ru";
 	const cents = usd.toFixed(2);
 	const money =
@@ -386,6 +398,8 @@ export function translationView(input: {
 	fallback?: FallbackReason;
 	/** Чей ключ нужен или не подошёл. */
 	vendor?: string;
+	/** Провайдер не настроен (Custom API без адреса или модели, 27i). */
+	setup?: boolean;
 	/** Короткое имя облачного переводчика — для подсказки запасного перевода. */
 	cloud?: string;
 	/** Доля переведённых фраз серии, 0…1. */
@@ -395,7 +409,7 @@ export function translationView(input: {
 	if (!ru) {
 		if (!reveal) return null;
 		const view: TranslationView = {
-			text: noteFor(pack, input.vendor),
+			text: noteFor(pack, input.vendor, input.setup),
 			look: "note",
 		};
 		if (isPreparing(pack) && progress !== undefined)
@@ -415,14 +429,16 @@ const isPreparing = (pack: PackKind) =>
 	pack === "checking" || pack === "ready" || pack === "downloading";
 
 // Подписи в плеере — по-английски (этап 27: весь интерфейс на английском).
-function noteFor(pack: PackKind, vendor = "provider"): string {
+function noteFor(pack: PackKind, vendor = "provider", setup?: boolean): string {
 	switch (pack) {
 		case "unavailable":
 			return "Translation isn't available in this browser";
 		case "needs-download":
 			return "Click the Words EX button to download translation";
 		case "needs-key":
-			return `Add your ${vendor} key in Words EX settings`;
+			return setup
+				? `Set up ${vendor} in Words EX settings`
+				: `Add your ${vendor} key in Words EX settings`;
 		case "bad-key":
 			return `The ${vendor} key didn't work — check it in Words EX settings`;
 		case "confirm":

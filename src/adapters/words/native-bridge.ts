@@ -13,7 +13,7 @@ import { knownPackSchema } from "./wordspack-reader";
 
 export const BRIDGE_HOST = "com.words.bridge";
 
-export type BridgeOp = "hello" | "snapshot" | "push" | "remove";
+export type BridgeOp = "hello" | "snapshot" | "push" | "remove" | "keys.put";
 
 export interface BridgeRequest {
 	v: 1;
@@ -168,6 +168,7 @@ const helloSchema = v.object({
 	words: v.string(),
 	libraryID: v.string(),
 	changedAt: v.string(),
+	features: v.optional(v.array(v.string())),
 });
 
 const snapshotSchema = v.object({
@@ -240,6 +241,33 @@ export function createNativeOutbound(
 				await callBridge(transport, "remove", { items }),
 				parse,
 				"remove",
+			),
+	};
+}
+
+/** Ключ API для Words (27i-c, BRIDGE.md «Ключи из расширения»): Words его не включает сам. */
+export interface KeyItem {
+	provider: "anthropic" | "gemini" | "openai";
+	address: string;
+	model?: string;
+	key: string;
+}
+
+const savedSchema = v.object({ saved: v.number() });
+
+/** `keys.put` поверх Native Messaging. Ошибки — значением, как у остальных команд. */
+export function createNativeKeys(transport: BridgeTransport): {
+	put(items: KeyItem[]): Promise<BridgeResult<{ saved: number }>>;
+} {
+	return {
+		put: async (items) =>
+			checked(
+				await callBridge(transport, "keys.put", { items }),
+				(value) => {
+					const r = v.safeParse(savedSchema, value);
+					return r.success ? r.output : undefined;
+				},
+				"keys.put",
 			),
 	};
 }

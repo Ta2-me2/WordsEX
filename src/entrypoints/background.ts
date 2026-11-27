@@ -7,6 +7,8 @@ import { serveWeb } from "../adapters/platforms/web/background";
 import { serveWebProbe } from "../adapters/platforms/web/probe-background";
 import {
 	ANTHROPIC_KEY,
+	CUSTOM_KEY,
+	CUSTOM_URL_KEY,
 	extensionSettings,
 	GEMINI_KEY,
 	onSettingsChange,
@@ -15,9 +17,15 @@ import { serveTabStatus, USAGE_AT_KEY } from "../adapters/tab-status";
 import { createClaudeTranslator } from "../adapters/translators/anthropic";
 import { LLM_PORT, serveLlmPort } from "../adapters/translators/cloud";
 import { createGeminiTranslator } from "../adapters/translators/gemini";
+import {
+	createOpenAiTranslator,
+	isThisMac,
+	normalizeBase,
+} from "../adapters/translators/openai";
 import { serveBridgeProbe } from "../adapters/words/bridge-probe";
 import { serveOutbox } from "../adapters/words/bridge-push";
 import { serveBridgeSync } from "../adapters/words/bridge-sync";
+import { serveKeySync } from "../adapters/words/key-push";
 import type { DictBundle, DictMeta } from "../core/dictionary";
 import {
 	loadMeanings,
@@ -109,6 +117,7 @@ const translators = new Map<string, { key: string; translator: Translator }>();
 
 /** Переводчик под `info` запроса: провайдер, модель и тариф — те, под чей кэш ляжет ответ. */
 async function translatorFor(info: TranslatorInfo): Promise<Translator | null> {
+	if (info.provider === "custom") return customFor(info);
 	const name = KEYS[info.provider];
 	if (!name) return null;
 	const key = (await browser.storage.local.get(name))[name];
@@ -117,6 +126,30 @@ async function translatorFor(info: TranslatorInfo): Promise<Translator | null> {
 	const held = translators.get(id);
 	if (held?.key === key) return held.translator;
 	const translator = createTranslator(info, key);
+	translators.set(id, { key, translator });
+	return translator;
+}
+
+/**
+ * Custom API (27i): адрес и ключ — из настроек. Ключ уходит только на адрес из настроек, а не на
+ * тот, что прислала вкладка; серверу на этом Mac ключ не нужен.
+ */
+async function customFor(info: TranslatorInfo): Promise<Translator | null> {
+	const s = await browser.storage.local.get([CUSTOM_URL_KEY, CUSTOM_KEY]);
+	const url = s[CUSTOM_URL_KEY];
+	const base = typeof url === "string" ? normalizeBase(url) : null;
+	if (!base || base !== info.endpoint) return null;
+	const raw = s[CUSTOM_KEY];
+	const key = typeof raw === "string" ? raw.trim() : "";
+	if (!key && !isThisMac(base)) return null;
+	const id = JSON.stringify(info);
+	const held = translators.get(id);
+	if (held?.key === key) return held.translator;
+	const translator = createOpenAiTranslator(
+		{ base, key, timeoutMs: REQUEST_TIMEOUT_MS },
+		info,
+		recordUsage(info),
+	);
 	translators.set(id, { key, translator });
 	return translator;
 }
@@ -162,7 +195,13 @@ export default defineBackground(() => {
 	// Мост к Words (этап М3): известные слова. Открытие видео — повод сверить их с Words.
 	// Очередь отправки в Words (М4): слово уходит после «+», отмена — после ✓; нет связи — ждёт.
 	const drain = serveOutbox(db);
-	serveDb(db, dictionary, serveBridgeSync(db, dictionary, drain), drain);
+	// Ключи API — и в Words (27i-c): после сверки известно, умеет ли Words их принимать.
+	const sendKeys = serveKeySync();
+	const afterLinked = () => {
+		drain();
+		sendKeys();
+	};
+	serveDb(db, dictionary, serveBridgeSync(db, dictionary, afterLinked), drain);
 	drain();
 	serveTabStatus();
 	serveAudioCollect(db, drain);

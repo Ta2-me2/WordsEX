@@ -34,6 +34,7 @@ describe("язык интерфейса", () => {
 		expect(costText({ tokens: 37_000, usd: 0.02 })).toBe(
 			"≈ 37K tokens, ≈ $0.02",
 		);
+		expect(costText({ tokens: 40_000 })).toBe("≈ 40K tokens");
 		expect(
 			costLine({
 				requests: 2,

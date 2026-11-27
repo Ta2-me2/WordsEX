@@ -1,9 +1,13 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { browser } from "#imports";
 import { COLLECT_COMMAND } from "../../adapters/audio/collect";
 import {
 	ANTHROPIC_KEY,
 	AUDIO_PROMPT_KEY,
+	BRIDGE_KEY,
+	CUSTOM_KEY,
+	CUSTOM_MODEL_KEY,
+	CUSTOM_URL_KEY,
 	DEFAULT_PROVIDER,
 	extensionSettings,
 	GEMINI_FREE_KEY,
@@ -12,6 +16,7 @@ import {
 	isAudioPrompt,
 	isGeminiFree,
 	isProvider,
+	onSettingsChange,
 	PAID_CONFIRM_KEY,
 	PROVIDER_KEY,
 	type Provider,
@@ -24,6 +29,16 @@ import {
 	geminiInfo,
 	isGeminiModel,
 } from "../../adapters/translators/gemini";
+import {
+	CUSTOM_PRESETS,
+	hostOf,
+	listModels,
+	type ModelCheck,
+	normalizeBase,
+	originPattern,
+	serviceName,
+} from "../../adapters/translators/openai";
+import { canSendKeys } from "../../adapters/words/key-sync";
 import claudeIcon from "../../assets/providers/claude.png";
 import geminiIcon from "../../assets/providers/gemini.png";
 import googleIcon from "../../assets/providers/google.png";
@@ -37,6 +52,7 @@ import {
 	KNOWN_HIGHLIGHT_KEY,
 } from "../../core/display";
 import { t } from "../../core/i18n";
+import { Companion } from "../../core/overlay/Companion";
 import type { Display } from "../../core/translation";
 import { LanguageRow } from "./LanguageSheet";
 
@@ -44,7 +60,8 @@ const PROVIDERS = (): {
 	id: Provider;
 	label: string;
 	hint: string;
-	icon: string;
+	/** Нет — компаньон Words (Custom API, 27i-b). */
+	icon: string | null;
 }[] => [
 	{
 		id: "chrome",
@@ -68,7 +85,124 @@ const PROVIDERS = (): {
 		icon: claudeIcon,
 		hint: t("Paid, ≈ $0.03–0.06 per episode", "Платно, ≈ $0,03–0,06 за серию"),
 	},
+	// Свой сервер по протоколу OpenAI (27i): иконка — компаньон Words.
+	{
+		id: "custom",
+		label: "Custom API",
+		icon: null,
+		hint: t("Any OpenAI-compatible server", "Любой сервер с протоколом OpenAI"),
+	},
 ];
+
+/** Итог «Check connection» в строке под группой Custom API. */
+type Check = ModelCheck | { kind: "checking" } | { kind: "denied" } | null;
+
+function checkText(check: Check, base: string | null, model: string): string {
+	if (!check) return "";
+	switch (check.kind) {
+		case "checking":
+			return t("Checking…", "Проверяем…");
+		case "ok": {
+			const n = check.models.length;
+			const missing =
+				model && n && !check.models.includes(model)
+					? t(
+							" · the model isn't on the server",
+							" · такой модели на сервере нет",
+						)
+					: "";
+			return (
+				t(`Connected · ${n} models`, `Связь есть · моделей: ${n}`) + missing
+			);
+		}
+		case "bad-key":
+			return t("The key didn't work", "Ключ не подошёл");
+		case "no-access":
+			return t(
+				"The server refused access (403)",
+				"Сервер отказал в доступе (403)",
+			);
+		case "no-answer":
+			return t("No answer at this address", "По этому адресу никто не ответил");
+		case "http":
+			return t(
+				`Server error ${check.status}`,
+				`Ошибка сервера ${check.status}`,
+			);
+		case "denied": {
+			const host = base ? hostOf(base) : "";
+			return t(`Access to ${host} not granted`, `Нет права на ${host}`);
+		}
+	}
+}
+
+/**
+ * Текстовое поле Custom API (27i-b): значение видно, в настройки уходит по Enter или уходу из
+ * поля. Справа — ✓ или ✕, если задано `valid`.
+ */
+function TextField(props: {
+	label: string;
+	testId: string;
+	value: string;
+	placeholder: string;
+	type?: "url" | "text";
+	list?: string;
+	valid?: boolean;
+	invalidHint?: string;
+	onSave(value: string): void;
+}) {
+	const [value, setValue] = useState(props.value);
+	// Сохранённое сменилось (пресет, чтение настроек) — показываем его. Только при смене: эффект
+	// после монтирования иначе затёр бы то, что уже успели ввести.
+	const shown = useRef(props.value);
+	useEffect(() => {
+		if (shown.current === props.value) return;
+		shown.current = props.value;
+		setValue(props.value);
+	}, [props.value]);
+	const commit = () => {
+		const next = value.trim();
+		if (next === props.value) return;
+		// Своё сохранение не возвращаем в поле: к этому времени там может быть уже новый ввод.
+		shown.current = next;
+		props.onSave(next);
+	};
+	return (
+		<label class="row">
+			<span>{props.label}</span>
+			<span class="key-field">
+				<input
+					type={props.type ?? "text"}
+					class="key"
+					autocomplete="off"
+					spellcheck={false}
+					data-testid={props.testId}
+					list={props.list}
+					placeholder={props.placeholder}
+					value={value}
+					onInput={(e) => setValue(e.currentTarget.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") {
+							e.preventDefault();
+							commit();
+						}
+					}}
+					onBlur={commit}
+				/>
+				{props.valid !== undefined && (
+					<span
+						class={props.valid ? "key-state ok" : "key-state no"}
+						data-testid={`${props.testId}-state`}
+						data-valid={props.valid ? "" : undefined}
+						title={props.valid ? undefined : props.invalidHint}
+					>
+						{props.valid ? "✓" : "✕"}
+					</span>
+				)}
+			</span>
+		</label>
+	);
+}
 
 // Способ показа перевода в «всегда» (F2): раньше — в меню кнопки плеера, с этапа 3c — здесь.
 const DISPLAYS = (): { id: Display; label: string; hint: string }[] => [
@@ -200,7 +334,23 @@ function Toggle(props: {
 export function Settings() {
 	const store = extensionSettings();
 	const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
-	const [saved, setSaved] = useState({ anthropic: false, gemini: false });
+	const [saved, setSaved] = useState({
+		anthropic: false,
+		gemini: false,
+		custom: false,
+	});
+	const [customUrl, setCustomUrl] = useState("");
+	const [customModel, setCustomModel] = useState("");
+	const [models, setModels] = useState<string[]>([]);
+	const [check, setCheck] = useState<Check>(null);
+	// Мост умеет принимать ключи (27i-c): сноска, что ключ сохранится и в Words.
+	const [keysToWords, setKeysToWords] = useState(false);
+	useEffect(() => {
+		const read = () =>
+			void store.get(BRIDGE_KEY).then((v) => setKeysToWords(canSendKeys(v)));
+		read();
+		return onSettingsChange([BRIDGE_KEY], read);
+	}, []);
 	const [model, setModel] = useState<GeminiModel>(DEFAULT_GEMINI_MODEL);
 	const [free, setFree] = useState(true);
 	const [confirm, setConfirm] = useState(true);
@@ -225,14 +375,20 @@ export function Settings() {
 				HOVER_PAUSE_KEY,
 				AUDIO_PROMPT_KEY,
 				KNOWN_HIGHLIGHT_KEY,
+				CUSTOM_URL_KEY,
+				CUSTOM_MODEL_KEY,
+				CUSTOM_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c, d, h, r, k]) => {
+		).then(([p, a, g, m, f, c, d, h, r, k, cu, cm, ck]) => {
+			if (typeof cu === "string") setCustomUrl(cu);
+			if (typeof cm === "string") setCustomModel(cm);
 			setKnownHighlight(isKnownHighlight(k));
 			setAudioPrompt(isAudioPrompt(r));
 			if (isProvider(p)) setProvider(p);
 			setSaved({
 				anthropic: typeof a === "string" && Boolean(a),
 				gemini: typeof g === "string" && Boolean(g),
+				custom: typeof ck === "string" && Boolean(ck),
 			});
 			if (isGeminiModel(m)) setModel(m);
 			setFree(isGeminiFree(f));
@@ -262,6 +418,36 @@ export function Settings() {
 			void store.set(key, value);
 		};
 
+	const customBase = normalizeBase(customUrl);
+	const preset =
+		CUSTOM_PRESETS.find((p) => normalizeBase(p.address) === customBase)
+			?.address ?? "";
+
+	/**
+	 * «Check connection» (27i-b): право на адрес просим здесь — у кнопки есть жест, у ухода из поля
+	 * нет. Без права фон не достучится до сервера: запрос упадёт как сбой сети.
+	 */
+	const checkConnection = async () => {
+		const base = normalizeBase(customUrl);
+		if (!base) return;
+		// Жест есть только до первого await.
+		const granted = await browser.permissions
+			.request({ origins: [originPattern(base)] })
+			.catch(() => false);
+		if (!granted) return setCheck({ kind: "denied" });
+		setCheck({ kind: "checking" });
+		const key = await store.get(CUSTOM_KEY);
+		const result = await listModels(
+			base,
+			typeof key === "string" ? key.trim() : "",
+		);
+		setCheck(result);
+		if (result.kind !== "ok") return;
+		setModels(result.models);
+		const first = result.models[0];
+		if (!customModel && first) put(CUSTOM_MODEL_KEY, setCustomModel)(first);
+	};
+
 	return (
 		<div class="settings" data-testid="settings">
 			<LanguageRow />
@@ -278,7 +464,13 @@ export function Settings() {
 							checked={provider === p.id}
 							onChange={() => put(PROVIDER_KEY, setProvider)(p.id)}
 						/>
-						<img class="provider-icon" src={p.icon} alt="" />
+						{p.icon ? (
+							<img class="provider-icon" src={p.icon} alt="" />
+						) : (
+							<span class="provider-icon">
+								<Companion mood="talking" size={20} />
+							</span>
+						)}
 						<span class="pick-text">
 							{p.label}
 							{p.id === RECOMMENDED_PROVIDER && (
@@ -353,6 +545,112 @@ export function Settings() {
 						}}
 					/>
 				</fieldset>
+			)}
+			{provider === "custom" && (
+				<>
+					<fieldset class="group" disabled={!loaded}>
+						<label class="row">
+							<span>{t("Service", "Сервис")}</span>
+							<select
+								data-testid="custom-service"
+								value={preset}
+								onChange={(e) => {
+									const address = e.currentTarget.value;
+									if (!address) return;
+									put(CUSTOM_URL_KEY, setCustomUrl)(address);
+									setCheck(null);
+									setModels([]);
+								}}
+							>
+								{CUSTOM_PRESETS.map((p) => (
+									<option key={p.address} value={p.address}>
+										{p.name}
+									</option>
+								))}
+								<option value="">{t("Other", "Другой")}</option>
+							</select>
+						</label>
+						<TextField
+							label={t("Address", "Адрес")}
+							testId="custom-url"
+							type="url"
+							placeholder="https://…/v1"
+							value={customUrl}
+							valid={customBase !== null}
+							invalidHint={t(
+								"https only; http — only for this Mac",
+								"Только https; http — только для этого Mac",
+							)}
+							onSave={(value) => {
+								put(CUSTOM_URL_KEY, setCustomUrl)(value);
+								setCheck(null);
+								setModels([]);
+							}}
+						/>
+						<TextField
+							label={t("Model", "Модель")}
+							testId="custom-model"
+							list="custom-models"
+							placeholder="gpt-5-mini"
+							value={customModel}
+							onSave={put(CUSTOM_MODEL_KEY, setCustomModel)}
+						/>
+						<datalist id="custom-models">
+							{models.map((m) => (
+								<option key={m} value={m} />
+							))}
+						</datalist>
+						<KeyField
+							vendor={customBase ? serviceName(customBase) : "Custom API"}
+							testId="custom-key"
+							placeholder="sk-…"
+							saved={saved.custom}
+							onSave={(key) => {
+								void store.set(CUSTOM_KEY, key);
+								setSaved({ ...saved, custom: true });
+								setCheck(null);
+							}}
+						/>
+						<button
+							type="button"
+							class="row link"
+							data-testid="custom-check"
+							disabled={!customBase || check?.kind === "checking"}
+							onClick={() => void checkConnection()}
+						>
+							<span>{t("Check connection", "Проверить связь")}</span>
+							<span class="value">
+								<span class="disclosure" aria-hidden="true">
+									›
+								</span>
+							</span>
+						</button>
+					</fieldset>
+					{check && (
+						<p
+							class="footnote"
+							role="status"
+							data-testid="custom-check-result"
+							data-kind={check.kind}
+						>
+							{checkText(check, customBase, customModel)}
+						</p>
+					)}
+					<p class="footnote" role="note">
+						{t(
+							"Words EX asks before translating an episode: the server's price is unknown.",
+							"Перед переводом серии Words EX спросит: цену сервера он не знает.",
+						)}
+					</p>
+				</>
+			)}
+			{provider !== "chrome" && keysToWords && (
+				<p class="footnote" role="note" data-testid="keys-to-words">
+					{t(
+						"The key is also saved in Words; Words won't start using it on its own.",
+						"Ключ сохранится и в Words; сам Words его не включит.",
+					)}
+				</p>
 			)}
 			<div class="group">
 				<Toggle

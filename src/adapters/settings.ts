@@ -20,10 +20,25 @@ export const GEMINI_MODEL_KEY = "words-ex:gemini-model";
  */
 export const GEMINI_FREE_KEY = "words-ex:gemini-free";
 
-/** Провайдер перевода (F12, F14): Chrome без ключа, Claude или Gemini. */
+/**
+ * Custom API (27i): адрес сервера с протоколом OpenAI, как его ввёл человек. Нормализует его
+ * `normalizeBase` (`adapters/translators/openai.ts`).
+ */
+export const CUSTOM_URL_KEY = "words-ex:custom-url";
+
+/** Custom API (27i): модель на сервере, как её зовёт сервер. */
+export const CUSTOM_MODEL_KEY = "words-ex:custom-model";
+
+/**
+ * Ключ Custom API (27i): как ключ Anthropic — не шифруется, запросы с ним делает только фон,
+ * и только на адрес из настроек. Серверу на этом Mac ключ не нужен.
+ */
+export const CUSTOM_KEY = "words-ex:custom-key";
+
+/** Провайдер перевода (F12, F14): Chrome без ключа, Claude, Gemini или свой сервер по API. */
 export const PROVIDER_KEY = "words-ex:provider";
 
-export type Provider = "chrome" | "anthropic" | "gemini";
+export type Provider = "chrome" | "anthropic" | "gemini" | "custom";
 
 export const DEFAULT_PROVIDER: Provider = "chrome";
 
@@ -51,7 +66,7 @@ export const AUDIO_PROMPT_KEY = "words-ex:audio-prompt";
 export const isAudioPrompt = (v: unknown) => v !== false;
 
 export const isProvider = (v: unknown): v is Provider =>
-	v === "chrome" || v === "anthropic" || v === "gemini";
+	v === "chrome" || v === "anthropic" || v === "gemini" || v === "custom";
 
 /** Настройки в `chrome.storage.local` (SPEC §5): общие для всех вкладок и сайтов. */
 export const extensionSettings = (): SettingsStore => ({

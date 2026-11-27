@@ -220,8 +220,11 @@ describe("оценка цены", () => {
 		expect(usd).toBeLessThan(0.012 * 1.3);
 	});
 
-	it("без цены (Chrome) — бесплатно", () => {
-		expect(estimateCost(374, CHROME_INFO.price).usd).toBe(0);
+	it("без цены (Chrome, Custom API) — без долларов: цену расширение не знает (27i)", () => {
+		const estimate = estimateCost(400, CHROME_INFO.price);
+		expect(estimate.usd).toBeUndefined();
+		expect(estimate.tokens).toBe(40_000);
+		expect(costText(estimate)).toBe("≈ 40 тыс. токенов");
 	});
 
 	it("текст вопроса: тысячи токенов и доллары с запятой", () => {

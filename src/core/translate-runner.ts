@@ -382,7 +382,12 @@ export type PackState =
 				"downloading" | "ready" | "confirm" | "needs-key" | "bad-key"
 			>;
 	  }
-	| { kind: "needs-key" | "bad-key"; vendor?: string }
+	| {
+			kind: "needs-key" | "bad-key";
+			vendor?: string;
+			/** Провайдер не настроен (Custom API без адреса или модели, 27i): «настройте», а не «ключ». */
+			setup?: true;
+	  }
 	| { kind: "downloading"; progress: number }
 	| { kind: "ready"; by?: string; name?: string }
 	| {
@@ -400,7 +405,7 @@ export type PackState =
 export type TranslatorChoice =
 	| { kind: "loading" }
 	| { kind: "pack" }
-	| { kind: "needs-key"; vendor?: string }
+	| { kind: "needs-key"; vendor?: string; setup?: true }
 	| { kind: "cloud"; translator: Translator; confirm?: boolean };
 
 export interface TranslationControl {
@@ -587,7 +592,11 @@ export function createTranslation(deps: {
 			usingPack = true;
 			status.value = packState;
 		} else if (choice.kind === "needs-key")
-			status.value = { kind: "needs-key", ...vendorOf(choice.vendor) };
+			status.value = {
+				kind: "needs-key",
+				...vendorOf(choice.vendor),
+				...(choice.setup && { setup: true as const }),
+			};
 		else if (badKey)
 			status.value = {
 				kind: "bad-key",

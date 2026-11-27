@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
 	ANTHROPIC_KEY,
+	CUSTOM_KEY,
+	CUSTOM_MODEL_KEY,
+	CUSTOM_URL_KEY,
 	DEFAULT_PROVIDER,
 	GEMINI_FREE_KEY,
 	GEMINI_KEY,
@@ -12,6 +15,7 @@ import {
 import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { chooseTranslator } from "../../src/adapters/translators/choice";
 import { geminiInfo } from "../../src/adapters/translators/gemini";
+import { customInfo } from "../../src/adapters/translators/openai";
 import type { Translator } from "../../src/core/ports";
 import type { TranslatorInfo } from "../../src/core/translation";
 
@@ -113,5 +117,43 @@ describe("chooseTranslator", () => {
 		expect(choose({})).toEqual({ kind: "pack" });
 		expect(RECOMMENDED_PROVIDER).toBe("gemini");
 		expect(DEFAULT_PROVIDER).toBe("chrome");
+	});
+
+	describe("Custom API (27i)", () => {
+		const custom = {
+			[PROVIDER_KEY]: "custom",
+			[CUSTOM_URL_KEY]: "https://api.openai.com/v1/",
+			[CUSTOM_MODEL_KEY]: " gpt-5-mini ",
+		};
+
+		it("без адреса или модели — «настройте Custom API»", () => {
+			const setup = { kind: "needs-key", vendor: "Custom API", setup: true };
+			expect(choose({ [PROVIDER_KEY]: "custom" })).toEqual(setup);
+			expect(choose({ ...custom, [CUSTOM_MODEL_KEY]: " " })).toEqual(setup);
+			expect(
+				choose({ ...custom, [CUSTOM_URL_KEY]: "http://example.com/v1" }),
+			).toEqual(setup);
+		});
+
+		it("облачный адрес без ключа — «нужен ключ» этого сервиса", () => {
+			expect(choose(custom)).toEqual({ kind: "needs-key", vendor: "OpenAI" });
+		});
+
+		it("сервер на этом Mac — без ключа", () => {
+			expect(
+				choose({ ...custom, [CUSTOM_URL_KEY]: "http://localhost:11434/v1" }),
+			).toMatchObject({ kind: "cloud" });
+		});
+
+		it("с ключом — облачный, спрашивает перед переводом; адрес нормализован", () => {
+			const values = { ...custom, [CUSTOM_KEY]: "sk-x" };
+			expect(choose(values)).toMatchObject({ kind: "cloud", confirm: true });
+			expect(infoOf(values)).toEqual(
+				customInfo("https://api.openai.com/v1", "gpt-5-mini"),
+			);
+			expect(choose({ ...values, [PAID_CONFIRM_KEY]: false })).toMatchObject({
+				confirm: false,
+			});
+		});
 	});
 });

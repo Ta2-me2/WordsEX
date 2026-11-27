@@ -90,6 +90,19 @@ describe("createKnownSync", () => {
 		expect(await t.sync()).toEqual({ link: "no-library" });
 		expect(t.links).toEqual([{ link: "no-library" }]);
 	});
+	it("features из hello — в состоянии связи: по ним фон шлёт ключи (27i-c)", async () => {
+		const t = setup({
+			summary: summary(AT2),
+			hello: async () => ({
+				ok: true,
+				value: { changedAt: AT2, features: ["ai", "keys"] },
+			}),
+		});
+		expect(await t.sync()).toEqual({
+			link: "linked",
+			features: ["ai", "keys"],
+		});
+	});
 	it("changedAt тот же — snapshot не нужен", async () => {
 		const t = setup({ summary: summary(AT2) });
 		expect(await t.sync()).toEqual({ link: "linked" });
