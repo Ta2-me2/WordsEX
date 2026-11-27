@@ -24,9 +24,11 @@ import { requestBridgeSync } from "../adapters/words/bridge-client";
 import { createCollection } from "../core/collection";
 import type { Cue } from "../core/cues";
 import {
+	CLEAN_SDH_KEY,
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
 	KNOWN_HIGHLIGHT_KEY,
+	loadCleanSdh,
 	loadDisplay,
 	loadHoverPause,
 	loadKnownHighlight,
@@ -127,6 +129,9 @@ export default defineContentScript({
 		);
 		const overlay = mountOverlay(container, {
 			look,
+			cleanSdh: loadCleanSdh(extensionSettings(), (cb) =>
+				onSettingsChange([CLEAN_SDH_KEY], cb),
+			),
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
 			words: {

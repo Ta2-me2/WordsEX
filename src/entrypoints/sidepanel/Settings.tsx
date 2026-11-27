@@ -43,9 +43,11 @@ import claudeIcon from "../../assets/providers/claude.png";
 import geminiIcon from "../../assets/providers/gemini.png";
 import googleIcon from "../../assets/providers/google.png";
 import {
+	CLEAN_SDH_KEY,
 	DEFAULT_DISPLAY,
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
+	isCleanSdh,
 	isDisplay,
 	isHoverPause,
 	isKnownHighlight,
@@ -357,6 +359,7 @@ export function Settings() {
 	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
 	const [hoverPause, setHoverPause] = useState(true);
 	const [knownHighlight, setKnownHighlight] = useState(true);
+	const [cleanSdh, setCleanSdh] = useState(true);
 	const [audioPrompt, setAudioPrompt] = useState(true);
 	const [shortcut, setShortcut] = useState("");
 	// До прочтения сохранённого поля неактивны: иначе чтение затрёт то, что успели выбрать.
@@ -378,8 +381,10 @@ export function Settings() {
 				CUSTOM_URL_KEY,
 				CUSTOM_MODEL_KEY,
 				CUSTOM_KEY,
+				CLEAN_SDH_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c, d, h, r, k, cu, cm, ck]) => {
+		).then(([p, a, g, m, f, c, d, h, r, k, cu, cm, ck, sdh]) => {
+			setCleanSdh(isCleanSdh(sdh));
 			if (typeof cu === "string") setCustomUrl(cu);
 			if (typeof cm === "string") setCustomModel(cm);
 			setKnownHighlight(isKnownHighlight(k));
@@ -729,11 +734,22 @@ export function Settings() {
 					checked={knownHighlight}
 					onChange={put(KNOWN_HIGHLIGHT_KEY, setKnownHighlight)}
 				/>
+				<Toggle
+					label={t("Remove SDH marks", "Убирать SDH-пометки")}
+					testId="clean-sdh"
+					checked={cleanSdh}
+					onChange={put(CLEAN_SDH_KEY, setCleanSdh)}
+				/>
 			</fieldset>
 			<p class="footnote">
 				{t(
 					"Right-click the subtitles to change their size, font and color; drag to move.",
 					"ПКМ по субтитрам — размер, шрифт и цвет; перетащите, чтобы сдвинуть.",
+				)}
+				<br />
+				{t(
+					"SDH marks: [music], (laughs), JOEY:. Navigation and translation skip them either way.",
+					"SDH-пометки: [music], (laughs), JOEY:. Навигация и перевод их пропускают в любом случае.",
 				)}
 			</p>
 		</div>

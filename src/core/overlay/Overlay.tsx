@@ -1,6 +1,7 @@
 import { type ReadonlySignal, type Signal, useComputed } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
+import type { RawView } from "../clean";
 import { type Cue, type Token, tokenize } from "../cues";
 import { idiomSegments } from "../idioms";
 import {
@@ -134,7 +135,8 @@ function Word({
 
 // Строки реплики; слова — span с номером токена (F5): на них встаёт попап.
 function CueLines({
-	text,
+	text: cleanText,
+	raw,
 	hover,
 	spoken,
 	idioms,
@@ -143,6 +145,8 @@ function CueLines({
 	flashed,
 }: {
 	text: string;
+	/** Реплика как есть (27k): исходный текст, строки и тире — его, пометки — простым текстом. */
+	raw?: RawView | null;
 	hover?: WordHover;
 	spoken?: ReadonlySignal<number | null>;
 	idioms: readonly Idiom[];
@@ -150,13 +154,16 @@ function CueLines({
 	marked?: ReadonlySignal<ReadonlySet<number>>;
 	flashed?: ReadonlySignal<ReadonlySet<number>>;
 }) {
-	const tokens = tokenize(text);
-	const segs = idiomSegments(text, idioms);
+	const text = raw?.text ?? cleanText;
+	const tokens = raw?.tokens ?? tokenize(text);
+	const marks = raw?.marks ?? [];
+	const segs = idiomSegments(text, idioms, tokens);
 	// Отрезок идиомы, в который целиком попадает `[s, e)`; нет — -1.
 	const segOf = (s: number, e: number) =>
 		segs.findIndex((g) => g.start <= s && e <= g.end);
 	const lines = text.split("\n");
-	const dialogue = lines.length > 1;
+	// Тире диалога рисуем сами только у очищенной реплики: в исходной они свои.
+	const dialogue = !raw && lines.length > 1;
 	let offset = 0;
 	return (
 		<>
@@ -211,12 +218,33 @@ function CueLines({
 					piece(blank, e - word);
 					piece(e - word, e, right);
 				};
+				// Промежуток с пометками (27k): пометка — простой текст без слова-хозяина, знаки до
+				// неё — левому слову, после — правому.
+				const between = (s: number, e: number, left?: Token, right?: Token) => {
+					let pos = s;
+					let owner = left;
+					for (const m of marks) {
+						if (m.end <= pos || m.start >= e) continue;
+						const start = Math.max(pos, m.start);
+						const end = Math.min(m.end, e);
+						gap(pos, start, owner);
+						push(
+							<span class="sdh" key={`sdh-${start}`}>
+								{text.slice(start, end)}
+							</span>,
+							segOf(start, end),
+						);
+						pos = end;
+						owner = undefined;
+					}
+					gap(pos, e, owner, right);
+				};
 				let at = from;
 				let last: Token | undefined;
 				for (const token of tokens) {
 					if (token.start < from || token.end > to) continue;
 					const seg = segOf(token.start, token.end);
-					gap(at, token.start, last, token);
+					between(at, token.start, last, token);
 					// Ключ — номер токена: у компонента слова он не меняется, и подсветка не устаревает.
 					push(
 						<Word
@@ -234,7 +262,7 @@ function CueLines({
 					at = token.end;
 					last = token;
 				}
-				gap(at, to, last);
+				between(at, to, last);
 				flush();
 				return <div class="line">{parts}</div>;
 			})}
@@ -324,6 +352,7 @@ export interface CueZone {
 
 export function Overlay({
 	shown,
+	raw,
 	spoken,
 	translation,
 	idioms,
@@ -333,6 +362,8 @@ export function Overlay({
 	menu,
 }: {
 	shown: Signal<Cue | null>;
+	/** Реплика как есть, с SDH-пометками (27k); `null` — очищенная. */
+	raw?: ReadonlySignal<RawView | null>;
 	/** Сколько слов показанной фразы уже сказано; `null` — подсветки нет. */
 	spoken?: ReadonlySignal<number | null>;
 	translation: ReadonlySignal<TranslationView | null>;
@@ -527,6 +558,7 @@ export function Overlay({
 			<div class="lines">
 				<CueLines
 					text={cue.text}
+					raw={raw?.value}
 					hover={popup?.hover}
 					spoken={spoken}
 					idioms={idioms.value}

@@ -6,6 +6,7 @@ import {
 	signal,
 } from "@preact/signals";
 import { h, render } from "preact";
+import { type RawView, rawView } from "../clean";
 import {
 	type Collection,
 	firstMeaning,
@@ -275,6 +276,8 @@ export interface OverlayOptions {
 	};
 	/** Редактор субтитров (27f): место, размер, шрифт и цвет; нет — как раньше. */
 	look?: SubtitleStyleControl;
+	/** Галочка «Remove SDH marks» (27k): снята — реплика как есть; нет — пометки убраны. */
+	cleanSdh?: ReadonlySignal<boolean>;
 }
 
 // Попап закрывается не сразу: мышь успевает дойти со слова до попапа.
@@ -289,6 +292,15 @@ const SWITCH_MS = 250;
 export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	let container = initial;
 	const shown = signal<Cue | null>(null);
+	// Текст показанной реплики до очистки (27k).
+	const shownRaw = signal<string | undefined>(undefined);
+	const raw = computed((): RawView | null => {
+		const cue = shown.value;
+		const text = shownRaw.value;
+		if (!cue || text === undefined || (options.cleanSdh?.value ?? true))
+			return null;
+		return rawView(text, cue.text);
+	});
 	// Подсветка автосубтитров (этап 11c): время токенов показанной фразы и время видео.
 	const times = signal<number[] | null>(null);
 	const now = signal(0);
@@ -357,6 +369,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	render(
 		h(Overlay, {
 			shown,
+			raw,
 			spoken,
 			translation,
 			idioms,
@@ -379,10 +392,11 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			container = next;
 			if (!document.fullscreenElement?.contains(host)) next.append(host);
 		},
-		show(cue: Cue, cueTimes?: number[] | null) {
+		show(cue: Cue, cueTimes?: number[] | null, rawText?: string) {
 			batch(() => {
 				if (shown.peek()?.id !== cue.id) reveal.value = false;
 				times.value = cueTimes ?? null;
+				shownRaw.value = rawText;
 				shown.value = cue;
 			});
 			host.dataset.state = "shown";

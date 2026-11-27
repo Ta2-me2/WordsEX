@@ -288,6 +288,26 @@ test("Настройки: Custom API — адрес по http не на этом
 	});
 });
 
+test("Настройки: «О расширении» — версия и авторство Wiktionary (CC BY-SA, GFDL)", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		const about = panel.getByTestId("about");
+		await expect(about.getByTestId("about-version")).toHaveText(/^\d+\.\d+/);
+		const credits = about.getByTestId("about-credits");
+		await expect(credits).toContainText("Wiktionary");
+		await expect(credits).toContainText("kaikki.org");
+		await expect(
+			credits.getByRole("link", { name: "CC BY-SA 4.0" }),
+		).toHaveAttribute(
+			"href",
+			"https://creativecommons.org/licenses/by-sa/4.0/",
+		);
+		await expect(credits.getByRole("link", { name: "GFDL" })).toBeVisible();
+	});
+});
+
 test("словарь загружается в IndexedDB один раз: повторный запуск браузера его не перезаливает", async () => {
 	// Настоящий словарь — мегабайты: два запуска браузера и загрузка не влезают в 30 с по умолчанию.
 	test.setTimeout(90_000);

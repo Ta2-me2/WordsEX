@@ -37,8 +37,11 @@ import type { PowerState } from "./power-state";
 import type { TranslationControl } from "./translate-runner";
 
 export interface OverlayControl {
-	/** `times` — время начала каждого токена у автосубтитров (этап 11c); нет — без подсветки. */
-	show(cue: Cue, times?: number[] | null): void;
+	/**
+	 * `times` — время начала каждого токена у автосубтитров (этап 11c); нет — без подсветки.
+	 * `raw` — текст реплики до очистки: с SDH-пометками (27k).
+	 */
+	show(cue: Cue, times?: number[] | null, raw?: string): void;
 	/** Время видео для подсветки произносимых слов. */
 	tick?(ms: number): void;
 	hide(): void;
@@ -59,6 +62,9 @@ export interface SceneContext {
 	cues: readonly Cue[];
 	videoKey?: string;
 }
+
+const rawTexts = (cues: readonly Cue[]) =>
+	new Map(cues.map((cue) => [cue.id, cue.text]));
 
 /**
  * Циклы С1 и С2: источник субтитров, плеер и оверлей связываются навигацией. Сайта ядро не знает.
@@ -99,6 +105,8 @@ export function startSession(deps: {
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
 	let hover = HOVER_IDLE;
 	let cues: Cue[] = [];
+	// Тексты реплик до очистки по id: галочка «Remove SDH marks» снята — показываем их (27k).
+	let raws = new Map<string, string>();
 	// Автосубтитры: эвристическая нарезка и поток слов — из них и нарезки LLM строятся фразы.
 	let asr: { heuristic: Cue[]; words: AsrWord[] } | null = null;
 	const subtitles = signal<Subtitles>({ kind: "waiting" });
@@ -127,7 +135,11 @@ export function startSession(deps: {
 			else if (effect.type === "show") {
 				// Показ без своей перемотки (смена режима, включение, перенарезка) — по времени видео сейчас.
 				if (!clock.seek) tick({ ms: player.currentMs(), seek: null });
-				overlay.show(effect.cue, asr && tokenTimes(effect.cue, asr.words));
+				overlay.show(
+					effect.cue,
+					asr && tokenTimes(effect.cue, asr.words),
+					raws.get(effect.cue.id),
+				);
 			} else if (effect.type === "hide") overlay.hide();
 			else if (effect.type === "reveal") overlay.toggleReveal();
 		}
@@ -165,6 +177,7 @@ export function startSession(deps: {
 	source.onReset(() => {
 		heard.reset();
 		videoKey = undefined;
+		raws = new Map();
 		setCues([]);
 		asr = null;
 		subtitles.value = { kind: "waiting" };
@@ -174,6 +187,7 @@ export function startSession(deps: {
 	source.onTrack((track, videoId, missing) => {
 		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
 		videoKey = track?.videoKey;
+		raws = rawTexts(track?.cues ?? []);
 		setCues(track ? cleanCues(track.cues) : []);
 		asr = track?.words ? { heuristic: cues, words: track.words } : null;
 		subtitles.value =
@@ -210,15 +224,19 @@ export function startSession(deps: {
 	effect(() => {
 		const translations = translation?.translations.value;
 		if (!asr || !translations) return;
-		const next = cleanCues(
-			phrasesOf(asr.heuristic, asr.words, llmPhrases(translations)),
+		const phrases = phrasesOf(
+			asr.heuristic,
+			asr.words,
+			llmPhrases(translations),
 		);
+		const next = cleanCues(phrases);
 		if (
 			next.length === cues.length &&
 			next.every((cue, i) => cue.id === cues[i]?.id)
 		)
 			return;
 		const old = cues;
+		raws = rawTexts(phrases);
 		setCues(next);
 		const current = subtitles.peek();
 		if (current.kind === "track")

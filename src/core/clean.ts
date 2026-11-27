@@ -1,7 +1,8 @@
-import type { Cue } from "./cues";
+import { type Cue, type Token, tokenize } from "./cues";
 
-// Очистка субтитров (F1): SDH-пометки, строки из одних ♪, говорящие. Чистая функция:
-// настройка «убирать SDH-пометки» (этап 27) просто не будет её вызывать.
+// Очистка субтитров (F1): SDH-пометки, строки из одних ♪, говорящие. Навигация, перевод и кэш
+// всегда идут по очищенным репликам; галочка «Remove SDH marks» (27k) только показывает
+// реплику как есть — `rawView`.
 
 // Начало строки диалога: тире или `>>` (смена говорящего в субтитрах YouTube).
 const TURN = /^(?:[-–—]|>>)\s*/;
@@ -112,4 +113,72 @@ export function cleanCue(cue: Cue): Cue | null {
 /** Очистка дорожки. Пустые реплики выпадают из навигации, id остальных не меняются. */
 export function cleanCues(cues: readonly Cue[]): Cue[] {
 	return cues.flatMap((cue) => cleanCue(cue) ?? []);
+}
+
+/** Отрезок пометки в исходном тексте реплики: `[start, end)`. */
+export interface Span {
+	start: number;
+	end: number;
+}
+
+/**
+ * Пометки реплики, которые убирает `cleanCue`: звуки в скобках (`[door creaks]`, `(laughs)`,
+ * `[boy 1]`) и говорящий капсом в начале строки (`JOEY:`). Тире и ♪ пометками не считаются:
+ * в них нет слов.
+ */
+export function sdhMarks(text: string): Span[] {
+	const marks: Span[] = [];
+	let offset = 0;
+	for (const line of text.split("\n")) {
+		const dash = TURN.exec(line);
+		const at = dash ? dash[0].length : 0;
+		const rest = line.slice(at);
+		const bracket = BRACKET_SPEAKER.exec(rest);
+		// Как в `splitLine`: после говорящего в скобках капс уже не ищем.
+		const speaker =
+			bracket?.[1] &&
+			isSpeakerTag(bracket[1]) &&
+			WORDY.test(rest.slice(bracket[0].length).replace(SOUND, ""));
+		if (!speaker) {
+			const caps = CAPS_SPEAKER.exec(rest);
+			if (caps?.[1] && /[A-Z]/.test(caps[1]))
+				marks.push({
+					start: offset + at,
+					end: offset + at + caps[1].length + 1,
+				});
+		}
+		offset += line.length + 1;
+	}
+	for (const m of text.matchAll(SOUND))
+		marks.push({ start: m.index, end: m.index + m[0].length });
+	return marks.sort((a, b) => a.start - b.start);
+}
+
+/** Реплика как есть (27k): исходный текст, его слова с номерами очищенной реплики и пометки. */
+export interface RawView {
+	text: string;
+	/** Слова вне пометок; `i` — номер того же слова в очищенном тексте. */
+	tokens: Token[];
+	marks: Span[];
+}
+
+/**
+ * Исходный текст реплики для показа с пометками. Номера слов остаются от очищенного текста:
+ * попап, идиомы, подсветка и коллекция работают по ним. Слова не сошлись по порядку — `null`:
+ * показываем очищенную реплику.
+ */
+export function rawView(raw: string, clean: string): RawView | null {
+	if (raw === clean) return null;
+	const marks = sdhMarks(raw);
+	const inMark = (t: Token) =>
+		marks.some((m) => t.start < m.end && m.start < t.end);
+	const own = tokenize(raw).filter((t) => !inMark(t));
+	const target = tokenize(clean);
+	if (own.length !== target.length) return null;
+	const tokens: Token[] = [];
+	for (const [k, t] of own.entries()) {
+		if (t.text !== target[k]?.text) return null;
+		tokens.push({ ...t, i: k });
+	}
+	return { text: raw, tokens, marks };
 }

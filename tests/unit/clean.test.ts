@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseJson3 } from "../../src/adapters/platforms/youtube/json3";
-import { cleanCue, cleanCues, isSpeakerTag } from "../../src/core/clean";
+import {
+	cleanCue,
+	cleanCues,
+	isSpeakerTag,
+	rawView,
+} from "../../src/core/clean";
 import type { Cue } from "../../src/core/cues";
 import { parseTtml } from "../../src/core/formats/ttml";
 import sdh from "../fixtures/json3-sdh.json";
@@ -178,5 +183,56 @@ describe("isSpeakerTag", () => {
 		["dynamic rock music playing", false],
 	])("[%s] → %s", (tag, expected) => {
 		expect(isSpeakerTag(tag)).toBe(expected);
+	});
+});
+
+describe("реплика как есть (27k)", () => {
+	const view = (raw: string) => {
+		const clean = cleanCue(cue(raw));
+		return clean ? rawView(raw, clean.text) : null;
+	};
+	const words = (raw: string) =>
+		view(raw)?.tokens.map((t) => `${t.i}:${t.text}`);
+	const marked = (raw: string) =>
+		view(raw)?.marks.map((m) => raw.slice(m.start, m.end));
+
+	it("пометки звуков и говорящий капсом — отрезки; номера слов — как у очищенной", () => {
+		const raw = "- JOEY: [laughs] Hi there!\n- (sighs) Bye.";
+		expect(marked(raw)).toEqual(["JOEY:", "[laughs]", "(sighs)"]);
+		expect(words(raw)).toEqual(["0:Hi", "1:there", "2:Bye"]);
+	});
+
+	it("говорящий в скобках — пометка; капс после него не ищем", () => {
+		const raw = "[boy 1] OK: let's go";
+		expect(marked(raw)).toEqual(["[boy 1]"]);
+		expect(words(raw)).toEqual(["0:OK", "1:let's", "2:go"]);
+	});
+
+	it("пометка через перенос строки — один отрезок", () => {
+		const raw = "Wait [door\ncreaks] what?";
+		expect(marked(raw)).toEqual(["[door\ncreaks]"]);
+		expect(words(raw)).toEqual(["0:Wait", "1:what"]);
+	});
+
+	it("без пометок — null: показываем очищенную", () => {
+		expect(rawView("Hello there", "Hello there")).toBeNull();
+	});
+
+	it("слова не сошлись — null", () => {
+		expect(rawView("[music] Hello", "Goodbye")).toBeNull();
+		expect(rawView("[music] Hello", "Hello there")).toBeNull();
+	});
+
+	it("пометки на серии Netflix CC: у каждой реплики с пометками слова сходятся", () => {
+		const raws = parseTtml(fixture("netflix-cc.ttml")).cues;
+		let checked = 0;
+		for (const r of raws) {
+			const clean = cleanCue(r);
+			if (!clean || clean.text === r.text) continue;
+			// Перенос строки внутри реплики очищенная склеивает пробелом — слова те же.
+			expect(rawView(r.text, clean.text), r.text).not.toBeNull();
+			checked++;
+		}
+		expect(checked).toBeGreaterThan(10);
 	});
 });

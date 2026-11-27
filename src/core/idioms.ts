@@ -1,4 +1,4 @@
-import { tokenize } from "./cues";
+import { type Token, tokenize } from "./cues";
 import type { Idiom } from "./translation";
 
 // Идиомы от LLM в оверлее (F2, F5, этап 16): отрезки подчёркивания и выражение для попапа.
@@ -19,8 +19,9 @@ export interface IdiomSegment {
 export function idiomSegments(
 	text: string,
 	idioms: readonly Idiom[],
+	/** Слова текста с номерами; нет — `tokenize(text)` (реплика как есть, 27k, даёт свои). */
+	tokens: readonly Token[] = tokenize(text),
 ): IdiomSegment[] {
-	const tokens = tokenize(text);
 	const claimed = new Set<number>();
 	const out: IdiomSegment[] = [];
 	idioms.forEach((idiom, k) => {

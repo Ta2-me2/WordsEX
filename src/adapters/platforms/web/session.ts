@@ -3,9 +3,11 @@ import { browser } from "#imports";
 import { createCollection } from "../../../core/collection";
 import type { Cue } from "../../../core/cues";
 import {
+	CLEAN_SDH_KEY,
 	DISPLAY_KEY,
 	HOVER_PAUSE_KEY,
 	KNOWN_HIGHLIGHT_KEY,
+	loadCleanSdh,
 	loadDisplay,
 	loadHoverPause,
 	loadKnownHighlight,
@@ -216,6 +218,9 @@ export function startWebSession(deps: {
 	});
 	const overlay = mountOverlay(anchor(found.root), {
 		look,
+		cleanSdh: loadCleanSdh(extensionSettings(), (cb) =>
+			onSettingsChange([CLEAN_SDH_KEY], cb),
+		),
 		// CSS известного плеера; у незнакомого его дополнит найденный элемент реплики (Л4).
 		nativeCss: found.rule?.hideCss ?? "",
 		translation: { control: translation, mode: tab.mode, display },

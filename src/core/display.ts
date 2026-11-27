@@ -89,3 +89,31 @@ export function loadKnownHighlight(
 	onChange?.(() => void read());
 	return enabled;
 }
+
+/** Убирать SDH-пометки на экране (F1, 27k): `[music]`, `(laughs)`, `JOEY:`. По умолчанию — да. */
+export const CLEAN_SDH_KEY = "words-ex:clean-sdh";
+
+/** Пометки убираются, пока галочку не сняли явно. */
+export const isCleanSdh = (v: unknown) => v !== false;
+
+/**
+ * Галочка «Remove SDH marks» на вкладке: сразу — включена, панель поменяла — на лету. Снята —
+ * реплика на экране как есть; навигация, перевод и кэш по-прежнему по очищенной.
+ */
+export function loadCleanSdh(
+	store: SettingsStore | null,
+	onChange?: (cb: () => void) => void,
+): ReadonlySignal<boolean> {
+	const enabled = signal(true);
+	if (!store) return enabled;
+	const read = () =>
+		store
+			.get(CLEAN_SDH_KEY)
+			.catch(() => undefined)
+			.then((saved) => {
+				enabled.value = isCleanSdh(saved);
+			});
+	void read();
+	onChange?.(() => void read());
+	return enabled;
+}

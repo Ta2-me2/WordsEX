@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_DISPLAY,
+	isCleanSdh,
 	isKnownHighlight,
+	loadCleanSdh,
 	loadDisplay,
 	type SettingsStore,
 } from "../../src/core/display";
@@ -73,5 +75,29 @@ describe("isKnownHighlight", () => {
 		expect(isKnownHighlight(undefined)).toBe(true);
 		expect(isKnownHighlight(true)).toBe(true);
 		expect(isKnownHighlight(false)).toBe(false);
+	});
+});
+
+describe("loadCleanSdh (27k)", () => {
+	it("по умолчанию пометки убираются; снята галочка — нет; мусор — да", () => {
+		expect(isCleanSdh(undefined)).toBe(true);
+		expect(isCleanSdh(false)).toBe(false);
+		expect(isCleanSdh("no")).toBe(true);
+		expect(loadCleanSdh(null).value).toBe(true);
+	});
+
+	it("сохранённое читается, смена в панели — на лету", async () => {
+		const { store, data } = memory({ "words-ex:clean-sdh": false });
+		let changed = () => {};
+		const clean = loadCleanSdh(store, (cb) => {
+			changed = cb;
+		});
+		await flush();
+		expect(clean.value).toBe(false);
+		data["words-ex:clean-sdh"] = true;
+		changed();
+		await flush();
+		expect(clean.value).toBe(true);
+		expect(store.set).not.toHaveBeenCalled();
 	});
 });

@@ -18,6 +18,7 @@ import {
 	setPower,
 	translatedLines,
 	useTone,
+	waitStored,
 	withExtension,
 	wordsPack,
 } from "./helpers";
@@ -422,6 +423,50 @@ test("Netflix: CC с пометками — пустые реплики проп
 		await page.keyboard.press("ArrowLeft");
 		await expect(cueText(page)).toHaveText("First line.");
 		expect(await cueText(page).textContent()).not.toMatch(/[[\]()♪]|JOEY/);
+	});
+});
+
+test("Netflix: галочка «Remove SDH marks» снята — пометки и говорящие видны, номера слов прежние; переживает перезагрузку панели", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeNetflix(context, true, {
+			watch: "1003",
+			phrases: 3,
+		});
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		const toggle = panel.getByTestId("clean-sdh");
+		await expect(toggle).toBeChecked();
+		await toggle.uncheck();
+		await waitStored(panel, { "words-ex:clean-sdh": false });
+
+		await page.bringToFront();
+		await userSeek(page, 4500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("JOEY: First line.");
+		await expect(cueText(page).locator(".sdh")).toHaveText(["JOEY:"]);
+		await expect(cueText(page).locator(".w")).toHaveText(["First", "line"]);
+
+		// [door creaks] и ♪♪ по-прежнему пропускаются: навигация — по очищенным.
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("ArrowRight");
+		await expectPausedAtEnd(page, 4);
+		const lines = cueText(page).locator(".line");
+		await expect(lines).toHaveText(["-Hi.", "-[boy 1] Hey."]);
+		await expect(cueText(page).locator(".w")).toHaveText(["Hi", "Hey"]);
+		await expect(
+			cueText(page)
+				.locator(".w")
+				.evaluateAll((els) => els.map((el) => el.getAttribute("data-i"))),
+		).resolves.toEqual(["0", "1"]);
+
+		// Перезагрузка панели — галочка снята; вернули — пометки уходят на лету.
+		await panel.reload();
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await expect(panel.getByTestId("clean-sdh")).not.toBeChecked();
+		await panel.getByTestId("clean-sdh").check();
+		await expect(lines).toHaveText(["– Hi.", "– Hey."]);
+		await expect(cueText(page).locator(".sdh")).toHaveCount(0);
 	});
 });
 

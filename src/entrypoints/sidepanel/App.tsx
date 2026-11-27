@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { t } from "../../core/i18n";
+import { About } from "./About";
 import { BridgeProbe } from "./BridgeProbe";
 import { Episode } from "./Episode";
 import { Settings } from "./Settings";
@@ -36,6 +37,7 @@ export function App() {
 				<>
 					<Settings />
 					<WordsStatus />
+					<About />
 					{(import.meta.env.DEV || import.meta.env.WXT_E2E) && (
 						<>
 							<WebProbe />
