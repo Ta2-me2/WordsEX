@@ -191,10 +191,14 @@ export interface BridgeHello {
 	features?: string[];
 }
 
+/** Страница `snapshot` (BRIDGE.md «`snapshot`: стадия и страницы»): `next` — пока записи остались. */
+export type SnapshotPage = KnownPack & { changedAt: string; next?: string };
+
 /** Мост к Words (docs/BRIDGE.md): чтение известных слов. Ошибки — значением, не исключением. */
 export interface WordsBridge {
 	hello(): Promise<BridgeResult<BridgeHello>>;
-	snapshot(): Promise<BridgeResult<KnownPack & { changedAt: string }>>;
+	/** Без `cursor` — первая страница; Words 1.x страниц не знает и отдаёт всё без `next`. */
+	snapshot(cursor?: string): Promise<BridgeResult<SnapshotPage>>;
 }
 
 /** Запись в Words через мост (docs/BRIDGE.md): `push` и `remove`. Ошибки — значением. */

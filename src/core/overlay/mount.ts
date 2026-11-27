@@ -21,6 +21,7 @@ import { type DictEntry, dictKey } from "../dictionary";
 import { spokenCount } from "../highlight";
 import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
+import { type KnownWord, litWords } from "../known";
 import type { Mode } from "../navigation";
 import type { WordLookup } from "../ports";
 import type { Scene } from "../scene";
@@ -269,8 +270,8 @@ export interface OverlayOptions {
 			Collection,
 			"saved" | "add" | "refine" | "remove" | "ready"
 		>;
-		/** Слова из импорта Words (F10): подсветка и неактивная ✓ в попапе. */
-		known?: ReadonlySignal<readonly Pick<SavedWord, "lemmas">[]>;
+		/** Слова из импорта Words (F10): подсветка (кроме выученных, М8) и неактивная ✓ в попапе. */
+		known?: ReadonlySignal<readonly KnownWord[]>;
 		/** Галочка «Подсветка слов из Words» (26.11.2026): снята — слова из Words не зелёные. */
 		knownHighlight?: ReadonlySignal<boolean>;
 	};
@@ -674,7 +675,7 @@ function createPopup(
 		const known =
 			words.knownHighlight?.value === false ? [] : (words.known?.value ?? []);
 		if (!cue || !found || (!saved.length && !known.length)) return NO_TOKENS;
-		return savedTokens(tokenize(cue.text), found, [...saved, ...known]);
+		return savedTokens(tokenize(cue.text), found, litWords(saved, known));
 	});
 
 	// Слова нет в словаре — один запрос переводчику на слово за вкладку.

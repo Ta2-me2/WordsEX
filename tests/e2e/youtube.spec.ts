@@ -3997,6 +3997,43 @@ test("мост к Words: удалил все слова в Words — подсв�
 	);
 });
 
+test("М8: snapshot страницами — слово со второй страницы горит; выученное в Words не горит, но «+» нет", async () => {
+	const snapshot = bridgeSnapshot(["every", "run"], "2026-11-04T10:00:00Z");
+	const [every, run] = snapshot.entries;
+	Object.assign(every ?? {}, { stage: "known" });
+	Object.assign(run ?? {}, { stage: "learning" });
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(page, 1);
+			// «run» — на второй странице: без обхода по `next` его бы не было.
+			await expect(savedWords(page)).toHaveText(["run"], DICT_LOAD);
+			expect(
+				bridge.log().filter((l) => l.op === "snapshot").length,
+			).toBeGreaterThanOrEqual(2);
+			const known = await readKnown(context);
+			expect(
+				known
+					.map((row) => [row.lemma, row.mature ?? false])
+					.sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+			).toEqual([
+				["every", true],
+				["run", false],
+			]);
+			// Выученное не горит, но оно в Words: в попапе неактивная ✓, а не «+».
+			await word(page, "every").hover();
+			await expect(popup(page)).toHaveAttribute(
+				"data-state",
+				"words",
+				DICT_LOAD,
+			);
+			await expect(page.getByTestId("word-known")).toBeDisabled();
+		},
+		{ snapshot, pageSize: 1 },
+	);
+});
+
 // Запись в Words (этап М4): «+» кладёт пакет из одного слова в `Inbox` поддельного посредника, ✓ —
 // команду `.wordsremove` за ним; нет связи — очередь ждёт.
 const packOf = (dataDir: string, name: string) => {

@@ -11,6 +11,7 @@ export interface FakeSnapshot {
 		deckID?: string;
 		term: string;
 		kind?: string;
+		stage?: "new" | "learning" | "known";
 	}[];
 }
 

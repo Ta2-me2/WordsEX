@@ -13,12 +13,25 @@ export interface KnownRow {
 	term: string;
 	source: "words";
 	importedAt: number;
+	/** Выучено в Words (`stage: "known"`, М8): в Words, но не подсвечивается. */
+	mature?: true;
 }
 
 export interface KnownTerms {
 	words: string[];
 	expressions: string[];
+	/** Термины из `words`/`expressions`, у которых все записи Words выучены (М8). */
+	mature?: string[];
 }
+
+/** Лемма известного слова для вкладки: `mature` — выучено, не подсвечивается (М8). */
+export interface KnownLemma {
+	lemma: string;
+	mature?: true;
+}
+
+/** Известное слово для оверлея: «+» не нужен; `mature` — без подсветки. */
+export type KnownWord = Pick<SavedWord, "lemmas"> & { mature?: true };
 
 /** Сводка последнего импорта: строка статуса в панели и сигнал вкладкам. */
 export interface KnownSummary {
@@ -36,9 +49,9 @@ export interface KnownSummary {
 
 /**
  * Растёт, когда сверка со снимком Words начинает делать больше: 1 — удалённое в Words уходит из
- * коллекции (06.11.2026). Сводка со старой версией — повод взять снимок, даже если Words не менялся.
+ * коллекции (06.11.2026); 2 — стадии слов, выученные не подсвечиваются (М8, 27.11.2026). Сводка со старой версией — повод взять снимок, даже если Words не менялся.
  */
-export const SYNC_VERSION = 1;
+export const SYNC_VERSION = 2;
 
 export const isKnownSummary = (v: unknown): v is KnownSummary =>
 	typeof v === "object" && v !== null && "file" in v && "words" in v;
@@ -52,11 +65,13 @@ export interface KnownPack {
 		deckID?: string;
 		term: string;
 		kind?: string;
+		/** Стадия в Words (с 24a, BRIDGE.md): `new`, `learning`, `known`; Words 1.x не шлёт. */
+		stage?: string;
 	}[];
 }
 
 export interface KnownStore {
-	knownLemmas(): Promise<string[]>;
+	knownLemmas(): Promise<KnownLemma[]>;
 }
 
 export interface KnownImport {
@@ -108,6 +123,8 @@ export function knownTerms(
 	);
 	const seen = new Set<string>();
 	const out: KnownTerms = { words: [], expressions: [] };
+	// Термин выучен, только если выучены все его записи (одно слово бывает в двух колодах).
+	const mature = new Map<string, boolean>();
 	for (const entry of pack.entries) {
 		if (!profiles.has(entry.profileID)) continue;
 		if (entry.kind === "phrase") continue;
@@ -117,11 +134,20 @@ export function knownTerms(
 		const count = term.split(" ").length;
 		if (count > MAX_WORDS) continue;
 		const key = dictKey(term);
-		if (seen.has(key)) continue;
+		const known = entry.stage === "known";
+		if (seen.has(key)) {
+			if (!known) mature.set(key, false);
+			continue;
+		}
 		if (count === 1 && functionWord(key)) continue;
 		seen.add(key);
+		mature.set(key, known);
 		(count === 1 ? out.words : out.expressions).push(term);
 	}
+	const learned = [...out.words, ...out.expressions].filter((term) =>
+		mature.get(dictKey(term)),
+	);
+	if (learned.length) out.mature = learned;
 	if (!options.allowEmpty && !out.words.length && !out.expressions.length)
 		throw new Error(
 			t(
@@ -144,34 +170,75 @@ export function knownLemmas(
 	return termLemmas(term, entries).filter((lemma) => !functionWord(lemma));
 }
 
-/** Строки `known`; одинаковая лемма у двух терминов — побеждает первый. */
+/**
+ * Строки `known`; одинаковая лемма у двух терминов — побеждает первый, но невыученный сильнее
+ * выученного: лемма горит, если её ещё учат хоть в одном термине.
+ */
 export function knownRows(
 	terms: KnownTerms,
 	found: Record<string, DictEntry[]>,
 	now: number,
 ): KnownRow[] {
+	const mature = new Set(terms.mature ?? []);
 	const rows = new Map<string, KnownRow>();
 	for (const term of [...terms.words, ...terms.expressions])
-		for (const lemma of knownLemmas(term, found[term] ?? []))
-			if (!rows.has(lemma))
-				rows.set(lemma, { lemma, term, source: "words", importedAt: now });
+		for (const lemma of knownLemmas(term, found[term] ?? [])) {
+			const old = rows.get(lemma);
+			if (old && !(old.mature && !mature.has(term))) continue;
+			rows.set(lemma, {
+				lemma,
+				term,
+				source: "words",
+				importedAt: now,
+				...(mature.has(term) && { mature: true as const }),
+			});
+		}
 	return [...rows.values()];
+}
+
+/** Леммы выученных в Words слов (М8). */
+export const learnedLemmas = (known: readonly KnownWord[]): Set<string> =>
+	new Set(known.filter((word) => word.mature).flatMap((word) => word.lemmas));
+
+/** Отмечено в Words EX, но в Words уже выучено (все леммы): не подсвечивается (М8). */
+export const isLearned = (
+	word: Pick<SavedWord, "lemmas">,
+	learned: ReadonlySet<string>,
+): boolean =>
+	word.lemmas.length > 0 && word.lemmas.every((lemma) => learned.has(lemma));
+
+/**
+ * Подсвечиваемые слова реплики (F2, М8): коллекция и известные из Words, кроме выученных в Words.
+ * Слово, отмеченное в Words EX и уже выученное в Words, тоже гаснет.
+ */
+export function litWords(
+	saved: readonly Pick<SavedWord, "lemmas">[],
+	known: readonly KnownWord[],
+): Pick<SavedWord, "lemmas">[] {
+	const learned = learnedLemmas(known);
+	return [
+		...(learned.size ? saved.filter((w) => !isLearned(w, learned)) : saved),
+		...known.filter((word) => !word.mature),
+	];
 }
 
 /** Известные слова вкладки: сигнал для подсветки. */
 export function createKnown(deps: { store: KnownStore }) {
-	const words = signal<readonly Pick<SavedWord, "lemmas">[]>([]);
+	const words = signal<readonly KnownWord[]>([]);
 	const refresh = () =>
 		deps.store.knownLemmas().then(
-			(lemmas) => {
-				words.value = lemmas.map((lemma) => ({ lemmas: [lemma] }));
+			(rows) => {
+				words.value = rows.map(({ lemma, mature }) => ({
+					lemmas: [lemma],
+					...(mature && { mature }),
+				}));
 			},
 			(error: unknown) =>
 				console.warn("[Words EX] известные слова не прочитались", error),
 		);
 	void refresh();
 	return {
-		words: words as ReadonlySignal<readonly Pick<SavedWord, "lemmas">[]>,
+		words: words as ReadonlySignal<readonly KnownWord[]>,
 		refresh,
 	};
 }

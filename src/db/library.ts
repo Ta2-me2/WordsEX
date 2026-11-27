@@ -8,7 +8,13 @@ import {
 	pickExport,
 	toPhrase,
 } from "../core/export";
-import { type KnownTerms, knownRows, knownTerm } from "../core/known";
+import {
+	isLearned,
+	type KnownLemma,
+	type KnownTerms,
+	knownRows,
+	knownTerm,
+} from "../core/known";
 import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import {
@@ -540,9 +546,12 @@ export async function importKnown(
 	return rows.length;
 }
 
-/** Леммы известных слов для подсветки на вкладках. */
-export const knownLemmas = (db: WordsDb) =>
-	db.known.toCollection().primaryKeys() as Promise<string[]>;
+/** Леммы известных слов для подсветки на вкладках; выученные — с `mature` (М8). */
+export const knownLemmas = async (db: WordsDb): Promise<KnownLemma[]> =>
+	(await db.known.toArray()).map(({ lemma, mature }) => ({
+		lemma,
+		...(mature && { mature }),
+	}));
 
 /**
  * Субтитры серии для файлов (F11). Видео нет — `null`; дорожки нет — пустой список реплик.
@@ -574,16 +583,21 @@ export async function collectSubtitles(
 	const found = Object.fromEntries(
 		tokens.map((t, i) => [t, articles[i] ?? []]),
 	);
-	// Известные: строка на лемму, у термина их может быть несколько.
+	// Известные: строка на лемму, у термина их может быть несколько. Выученные в Words не зелёные,
+	// как в оверлее (М8): ни сами, ни отмеченные в Words EX.
 	const known = new Map<string, string[]>();
+	const learned = new Set<string>();
 	for (const row of await db.known.toArray())
-		known.set(row.term, [...(known.get(row.term) ?? []), row.lemma]);
+		if (row.mature) learned.add(row.lemma);
+		else known.set(row.term, [...(known.get(row.term) ?? []), row.lemma]);
 	const terms: TermToFind[] = [
-		...(await db.words.toArray()).map(({ term, meaning, lemmas }) => ({
-			term,
-			meaning,
-			lemmas,
-		})),
+		...(await db.words.toArray())
+			.filter((word) => !isLearned(word, learned))
+			.map(({ term, meaning, lemmas }) => ({
+				term,
+				meaning,
+				lemmas,
+			})),
 		...[...known].map(([term, lemmas]) => ({ term, meaning: "", lemmas })),
 	];
 	return {

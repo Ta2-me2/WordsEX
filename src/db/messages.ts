@@ -12,6 +12,7 @@ import type { DictEntry } from "../core/dictionary";
 import type { ExportClip, ExportDraft, ExportStore } from "../core/export";
 import type {
 	KnownImport,
+	KnownLemma,
 	KnownStore,
 	KnownSummary,
 	KnownTerms,
@@ -207,7 +208,7 @@ export function createDbClient(): VideoStore &
 				videoKey,
 			})) as SubtitlesDraft | null,
 		knownLemmas: async () =>
-			(await call({ channel: CHANNEL, op: "knownLemmas" })) as string[],
+			(await call({ channel: CHANNEL, op: "knownLemmas" })) as KnownLemma[],
 		importKnown: async (terms, file) =>
 			(await call({
 				channel: CHANNEL,

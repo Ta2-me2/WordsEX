@@ -1036,7 +1036,13 @@ export async function withBridge(
 		id: string,
 		bridge: BridgePaths,
 	) => Promise<void>,
-	options: { snapshot?: object; install?: boolean; args?: string[] } = {},
+	options: {
+		snapshot?: object;
+		install?: boolean;
+		args?: string[];
+		/** Записей на страницу `snapshot` (М8); нет — одной страницей, как Words 1.x. */
+		pageSize?: number;
+	} = {},
 ) {
 	const { installFakeBridge } = await import("../../tools/fake-bridge/install");
 	const profile = mkdtempSync(join(tmpdir(), "bridge-profile-"));
@@ -1047,6 +1053,8 @@ export async function withBridge(
 			join(dataDir, "snapshot.json"),
 			JSON.stringify(options.snapshot),
 		);
+	if (options.pageSize)
+		writeFileSync(join(dataDir, "page-size.json"), String(options.pageSize));
 	const install = () =>
 		void installFakeBridge({
 			manifestDir: join(profile, "NativeMessagingHosts"),

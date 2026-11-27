@@ -181,6 +181,24 @@ describe("createNativeBridge", () => {
 		);
 		expect(await bridge.snapshot()).toEqual({ ok: true, value: SNAPSHOT });
 	});
+	it("snapshot: cursor уходит в запрос, next и stage разобраны (М8)", async () => {
+		const seen: BridgeRequest[] = [];
+		const page = {
+			...SNAPSHOT,
+			entries: SNAPSHOT.entries.map((e) => ({ ...e, stage: "learning" })),
+			next: "120",
+		};
+		const bridge = createNativeBridge(
+			transportOf((req) => {
+				seen.push(req);
+				return { ok: true, value: page };
+			}),
+		);
+		expect(await bridge.snapshot("40")).toEqual({ ok: true, value: page });
+		await bridge.snapshot();
+		expect(seen[0]).toMatchObject({ op: "snapshot", cursor: "40" });
+		expect("cursor" in (seen[1] ?? {})).toBe(false);
+	});
 	it("snapshot без entries — bad-reply", async () => {
 		const { entries: _, ...bad } = SNAPSHOT;
 		const bridge = createNativeBridge(

@@ -274,3 +274,36 @@ it("keys.put: http не на этом Mac, пустой ключ, пробелы
 		).toMatchObject({ ok: false, code: "bad-request" });
 	expect(existsSync(join(dir, "keys.json"))).toBe(false);
 });
+
+it("snapshot страницами (page-size.json): next, конец без next, плохой cursor — bad-request", async () => {
+	const dir = tmp();
+	writeFileSync(
+		join(dir, "snapshot.json"),
+		JSON.stringify(syntheticSnapshot(5)),
+	);
+	writeFileSync(join(dir, "page-size.json"), "2");
+	const host = start(dir);
+	const terms = async (cursor?: string) => {
+		const r = await host.ask({
+			v: 1,
+			id: "s",
+			op: "snapshot",
+			...(cursor && { cursor }),
+		});
+		const value = r.value as { entries: { term: string }[]; next?: string };
+		return { terms: value.entries.map((e) => e.term), next: value.next };
+	};
+	expect(await terms()).toEqual({
+		terms: ["word0 phrase0", "word1"],
+		next: "2",
+	});
+	expect(await terms("2")).toEqual({ terms: ["word2", "word3"], next: "4" });
+	expect(await terms("4")).toEqual({ terms: ["word4"], next: undefined });
+	for (const cursor of ["5", "x", "-1"])
+		expect(
+			await host.ask({ v: 1, id: "b", op: "snapshot", cursor }),
+		).toMatchObject({
+			ok: false,
+			code: "bad-request",
+		});
+});

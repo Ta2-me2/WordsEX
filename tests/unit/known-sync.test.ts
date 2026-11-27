@@ -9,9 +9,15 @@ import {
 	type BridgeLink,
 	createKnownSync,
 	linkOf,
+	MAX_RESTARTS,
 	presentTerms,
+	readSnapshot,
 } from "../../src/core/known-sync";
-import type { BridgeResult, WordsBridge } from "../../src/core/ports";
+import type {
+	BridgeResult,
+	SnapshotPage,
+	WordsBridge,
+} from "../../src/core/ports";
 
 const AT1 = "2026-11-04T10:00:00Z";
 const AT2 = "2026-11-04T11:00:00Z";
@@ -237,5 +243,126 @@ describe("linkOf", () => {
 				code,
 				error: "текст",
 			});
+	});
+});
+
+describe("readSnapshot: страницы (М8)", () => {
+	const entry = (term: string) => ({ profileID: "p", term });
+	/** Мост, у которого `snapshot` отвечает страницами из `pages` по `cursor`. */
+	const paged = (pages: Record<string, SnapshotPage | BridgeResult<never>>) => {
+		const cursors: (string | undefined)[] = [];
+		const bridge: WordsBridge = {
+			hello: async () => fail("unused"),
+			snapshot: async (cursor) => {
+				cursors.push(cursor);
+				const page = pages[cursor ?? "first"];
+				if (!page) return fail("bad-request");
+				return "ok" in page ? page : { ok: true, value: page };
+			},
+		};
+		return { bridge, cursors };
+	};
+	const page = (
+		terms: string[],
+		next?: string,
+		changedAt = AT1,
+	): SnapshotPage => ({
+		...PACK,
+		entries: terms.map(entry),
+		changedAt,
+		...(next && { next }),
+	});
+
+	it("Words без страниц — один запрос, пакет как есть", async () => {
+		const { bridge, cursors } = paged({ first: page(["run", "go"]) });
+		const r = await readSnapshot(bridge);
+		expect(r).toEqual({ ok: true, value: page(["run", "go"]) });
+		expect(cursors).toEqual([undefined]);
+	});
+
+	it("три страницы склеены по next, профили с первой", async () => {
+		const { bridge, cursors } = paged({
+			first: page(["a"], "1"),
+			"1": page(["b"], "2"),
+			"2": page(["c"]),
+		});
+		const r = await readSnapshot(bridge);
+		expect(r.ok && r.value.entries.map((e) => e.term)).toEqual(["a", "b", "c"]);
+		expect(r.ok && "next" in r.value).toBe(false);
+		expect(cursors).toEqual([undefined, "1", "2"]);
+	});
+
+	it("changedAt сменился посреди обхода — начинаем сначала", async () => {
+		let round = 0;
+		const bridge: WordsBridge = {
+			hello: async () => fail("unused"),
+			snapshot: async (cursor) => {
+				if (cursor === undefined) round++;
+				const at = round === 1 ? AT1 : AT2;
+				// В первом проходе вторая страница уже новой библиотеки.
+				const pageAt = round === 1 && cursor === "1" ? AT2 : at;
+				return {
+					ok: true,
+					value: cursor ? page(["b"], undefined, pageAt) : page(["a"], "1", at),
+				};
+			},
+		};
+		const r = await readSnapshot(bridge);
+		expect(round).toBe(2);
+		expect(r).toMatchObject({ ok: true, value: { changedAt: AT2 } });
+		expect(r.ok && r.value.entries.map((e) => e.term)).toEqual(["a", "b"]);
+	});
+
+	it("библиотека меняется всё время — busy после повторов", async () => {
+		let n = 0;
+		const bridge: WordsBridge = {
+			hello: async () => fail("unused"),
+			snapshot: async (cursor) => ({
+				ok: true,
+				value: cursor
+					? page(["b"], undefined, `x${n}`)
+					: page(["a"], "1", `y${++n}`),
+			}),
+		};
+		expect(await readSnapshot(bridge)).toMatchObject({
+			ok: false,
+			code: "busy",
+		});
+		expect(n).toBe(MAX_RESTARTS + 1);
+	});
+
+	it("ошибка на странице и повтор cursor — ошибка, а не зацикливание", async () => {
+		expect(
+			await readSnapshot(
+				paged({ first: page(["a"], "1"), "1": fail("bad-request") }).bridge,
+			),
+		).toMatchObject({ ok: false, code: "bad-request" });
+		expect(
+			await readSnapshot(
+				paged({ first: page(["a"], "1"), "1": page(["b"], "1") }).bridge,
+			),
+		).toMatchObject({ ok: false, code: "bad-reply" });
+	});
+
+	it("сверка берёт все страницы: слово со второй страницы известно", async () => {
+		const { bridge } = paged({
+			first: page(["run"], "1", AT2),
+			"1": page(["curmudgeon"], undefined, AT2),
+		});
+		const applied: KnownTerms[] = [];
+		const sync = createKnownSync({
+			bridge: {
+				...bridge,
+				hello: async () => ({
+					ok: true,
+					value: { bridge: "2", words: "2", libraryID: "l", changedAt: AT2 },
+				}),
+			},
+			summary: async () => undefined,
+			apply: async (terms) => void applied.push(terms),
+			setLink: async () => undefined,
+		});
+		expect(await sync.sync()).toEqual({ link: "linked" });
+		expect(applied[0]?.words).toEqual(["run", "curmudgeon"]);
 	});
 });

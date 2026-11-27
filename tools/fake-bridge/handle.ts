@@ -12,6 +12,7 @@ import { unzipSync } from "fflate";
 
 // Поддельный посредник по контракту docs/BRIDGE.md: `hello`, `snapshot`, `push`, `remove`,
 // `keys.put` (27i-c). `features` в `hello` — из `features.json` папки данных, если он есть.
+// `page-size.json` (число записей) — `snapshot` страницами (М8); без него — одной, как Words 1.x.
 
 const MAX_PACK = 60 * 1024 * 1024;
 
@@ -61,8 +62,10 @@ export function handle(
 			return fail(id, "no-library", "Words ещё не запускали");
 		const snapshot = JSON.parse(readFileSync(file, "utf8")) as {
 			changedAt: string;
+			entries: unknown[];
 		};
-		if (op === "snapshot") return done(id, snapshot);
+		if (op === "snapshot")
+			return snapshotPage(id, req.cursor, snapshot, dataDir);
 		const featuresFile = join(dataDir, "features.json");
 		const features = existsSync(featuresFile)
 			? (JSON.parse(readFileSync(featuresFile, "utf8")) as string[])
@@ -134,6 +137,35 @@ export function handle(
 	}
 
 	return fail(id, "bad-request", `Неизвестная операция: ${op}`);
+}
+
+/** Страница по `cursor` (номер первой записи строкой); плохой `cursor` — `bad-request`. */
+function snapshotPage(
+	id: string,
+	cursor: unknown,
+	snapshot: { entries: unknown[] },
+	dataDir: string,
+): Reply {
+	const sizeFile = join(dataDir, "page-size.json");
+	const size = existsSync(sizeFile)
+		? Number(JSON.parse(readFileSync(sizeFile, "utf8")))
+		: Number.POSITIVE_INFINITY;
+	const total = snapshot.entries.length;
+	let from = 0;
+	if (cursor !== undefined) {
+		if (typeof cursor !== "string" || !/^\d+$/.test(cursor))
+			return fail(id, "bad-request", "cursor — номер записи строкой");
+		from = Number(cursor);
+		if (from >= Math.max(total, 1))
+			return fail(id, "bad-request", "cursor за концом списка");
+	}
+	if (!Number.isFinite(size) && cursor === undefined) return done(id, snapshot);
+	const to = Math.min(total, from + size);
+	return done(id, {
+		...snapshot,
+		entries: snapshot.entries.slice(from, to),
+		...(to < total && { next: String(to) }),
+	});
 }
 
 const PROVIDERS = new Set(["anthropic", "gemini", "openai"]);

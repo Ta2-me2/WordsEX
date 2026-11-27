@@ -14,6 +14,7 @@ import {
 	knownRows,
 	knownTerm,
 	knownTerms,
+	litWords,
 } from "../../src/core/known";
 
 // Здесь проверяются русские надписи; английские — в i18n.test.ts.
@@ -184,8 +185,11 @@ describe("createKnown", () => {
 	it("читает леммы и перечитывает", async () => {
 		const knownLemmas = vi
 			.fn()
-			.mockResolvedValueOnce(["run"])
-			.mockResolvedValueOnce(["run", "see"]);
+			.mockResolvedValueOnce([{ lemma: "run" }])
+			.mockResolvedValueOnce([
+				{ lemma: "run" },
+				{ lemma: "see", mature: true },
+			]);
 		const known = createKnown({ store: { knownLemmas } });
 		await vi.waitFor(() =>
 			expect(known.words.value).toEqual([{ lemmas: ["run"] }]),
@@ -193,7 +197,7 @@ describe("createKnown", () => {
 		await known.refresh();
 		expect(known.words.value).toEqual([
 			{ lemmas: ["run"] },
-			{ lemmas: ["see"] },
+			{ lemmas: ["see"], mature: true },
 		]);
 	});
 });
@@ -236,5 +240,90 @@ describe("мост: пустой список и сводка", () => {
 		expect(isKnownSummary(null)).toBe(false);
 		expect(isKnownSummary("x")).toBe(false);
 		expect(isKnownSummary({ file: "a" })).toBe(false);
+	});
+});
+
+describe("стадии из Words (М8)", () => {
+	const staged = (
+		items: [string, string | undefined][],
+		deck = "d1",
+	): KnownPack => ({
+		profiles: [{ id: "en", learningCode: "en", nativeCode: "ru" }],
+		decks: [],
+		entries: items.map(([term, stage]) => ({
+			profileID: "en",
+			deckID: deck,
+			term,
+			...(stage && { stage }),
+		})),
+	});
+
+	it("knownTerms: выученные — в mature, остальные стадии и без стадии — нет", () => {
+		expect(
+			knownTerms(
+				staged([
+					["run", "known"],
+					["see", "learning"],
+					["go", "new"],
+					["give up", "known"],
+					["walk", undefined],
+				]),
+			),
+		).toEqual({
+			words: ["run", "see", "go", "walk"],
+			expressions: ["give up"],
+			mature: ["run", "give up"],
+		});
+	});
+
+	it("knownTerms: слово в двух колодах выучено только если выучено в обеих", () => {
+		expect(
+			knownTerms(
+				staged([
+					["run", "known"],
+					["Run", "learning"],
+					["see", "known"],
+					["see", "known"],
+				]),
+			).mature,
+		).toEqual(["see"]);
+	});
+
+	it("knownTerms: без стадий (Words 1.x, файл) — mature нет", () => {
+		expect("mature" in knownTerms(staged([["run", undefined]]))).toBe(false);
+	});
+
+	it("knownRows: mature на строке; лемма, которую ещё учат, побеждает выученную", () => {
+		const rows = knownRows(
+			{ words: ["ran", "run", "see"], expressions: [], mature: ["ran", "see"] },
+			{ ran: [entry("run")], run: [entry("run")], see: [entry("see")] },
+			5,
+		);
+		expect(rows).toEqual([
+			{ lemma: "run", term: "run", source: "words", importedAt: 5 },
+			{
+				lemma: "see",
+				term: "see",
+				source: "words",
+				importedAt: 5,
+				mature: true,
+			},
+		]);
+	});
+
+	it("litWords: выученные гаснут, отмеченное в EX и выученное в Words — тоже", () => {
+		const lit = litWords(
+			[{ lemmas: ["see"] }, { lemmas: ["go"] }, { lemmas: ["give", "up"] }],
+			[
+				{ lemmas: ["run"] },
+				{ lemmas: ["see"], mature: true },
+				{ lemmas: ["give"], mature: true },
+			],
+		);
+		expect(lit).toEqual([
+			{ lemmas: ["go"] },
+			{ lemmas: ["give", "up"] },
+			{ lemmas: ["run"] },
+		]);
 	});
 });

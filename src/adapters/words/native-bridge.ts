@@ -174,6 +174,7 @@ const helloSchema = v.object({
 const snapshotSchema = v.object({
 	...knownPackSchema.entries,
 	changedAt: v.string(),
+	next: v.optional(v.string()),
 });
 
 function checked<T>(
@@ -204,9 +205,13 @@ export function createNativeBridge(transport: BridgeTransport): WordsBridge {
 				},
 				"hello",
 			),
-		snapshot: async () =>
+		snapshot: async (cursor) =>
 			checked(
-				await callBridge(transport, "snapshot"),
+				await callBridge(
+					transport,
+					"snapshot",
+					cursor === undefined ? {} : { cursor },
+				),
 				(value) => {
 					const r = v.safeParse(snapshotSchema, value);
 					return r.success ? r.output : undefined;

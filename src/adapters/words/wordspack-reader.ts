@@ -23,6 +23,7 @@ export const knownPackSchema = v.object({
 			deckID: v.optional(v.string()),
 			term: v.string(),
 			kind: v.optional(v.string()),
+			stage: v.optional(v.string()),
 		}),
 	),
 });

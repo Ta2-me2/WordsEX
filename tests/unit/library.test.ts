@@ -967,14 +967,29 @@ describe("известные слова (F10)", () => {
 	it("леммы по словарю, повторный импорт заменяет всё", async () => {
 		await seed();
 		await importKnown(db, { words: ["ran"], expressions: ["give up"] }, 5);
-		expect((await knownLemmas(db)).sort()).toEqual(["give up", "run"]);
+		expect((await knownLemmas(db)).map((k) => k.lemma).sort()).toEqual([
+			"give up",
+			"run",
+		]);
 		expect(await db.known.get("run")).toMatchObject({
 			term: "ran",
 			source: "words",
 			importedAt: 5,
 		});
 		await importKnown(db, { words: ["see"], expressions: [] }, 6);
-		expect(await knownLemmas(db)).toEqual(["see"]);
+		expect(await knownLemmas(db)).toEqual([{ lemma: "see" }]);
+	});
+
+	it("выученные в Words (М8) — с mature", async () => {
+		await seed();
+		await importKnown(
+			db,
+			{ words: ["ran", "see"], expressions: [], mature: ["see"] },
+			5,
+		);
+		expect(
+			(await knownLemmas(db)).sort((a, b) => a.lemma.localeCompare(b.lemma)),
+		).toEqual([{ lemma: "run" }, { lemma: "see", mature: true }]);
 	});
 });
 
@@ -1095,6 +1110,20 @@ describe("collectSubtitles: зелёные и новые слова", () => {
 			{ term: "run", meaning: "бежать", startMs: 1000 },
 		]);
 		expect(draft?.fresh).toEqual([
+			{ term: "run", meaning: "бежать", startMs: 1000 },
+		]);
+		// Выученные в Words (М8) не зелёные: ни сами, ни отмеченные в Words EX.
+		await db.known.bulkPut([
+			{ lemma: "hi", term: "Hi", source: "words", importedAt: 2, mature: true },
+			{
+				lemma: "away",
+				term: "away",
+				source: "words",
+				importedAt: 2,
+				mature: true,
+			},
+		]);
+		expect((await collectSubtitles(db, "youtube:abc"))?.marked).toEqual([
 			{ term: "run", meaning: "бежать", startMs: 1000 },
 		]);
 	});

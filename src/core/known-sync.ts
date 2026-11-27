@@ -5,7 +5,7 @@ import {
 	knownTerms,
 	SYNC_VERSION,
 } from "./known";
-import type { WordsBridge } from "./ports";
+import type { BridgeResult, WordsBridge } from "./ports";
 
 // Известные слова из Words через мост (этап М3, docs/BRIDGE.md): `hello` → при новом
 // `changedAt` `snapshot` → тот же `knownTerms`, что у файла. Ядро не знает о браузере.
@@ -22,6 +22,49 @@ export function linkOf(code: string, error: string): BridgeLink {
 	if (code === "no-host" || code === "forbidden") return { link: "absent" };
 	if (code === "no-library") return { link: "no-library" };
 	return { link: "error", code, error };
+}
+
+/** Больше страниц не ждём: 200 × 880 КБ — библиотека на сотни тысяч слов. Дальше — сбой Words. */
+export const MAX_PAGES = 200;
+/** Сколько раз начинаем обход заново, если `changedAt` сменился между страницами. */
+export const MAX_RESTARTS = 3;
+
+/**
+ * Весь снимок по страницам (BRIDGE.md «`snapshot`: стадия и страницы», этап М8): обход по `next`;
+ * `changedAt` сменился посреди обхода — сначала. `profiles` и `decks` — с первой страницы.
+ * Words 1.x отдаёт всё одной страницей без `next`.
+ */
+export async function readSnapshot(
+	bridge: WordsBridge,
+): Promise<BridgeResult<KnownPack & { changedAt: string }>> {
+	for (let attempt = 0; attempt <= MAX_RESTARTS; attempt++) {
+		const first = await bridge.snapshot();
+		if (!first.ok) return first;
+		const { next: start, ...head } = first.value;
+		const entries = [...head.entries];
+		const seen = new Set<string>();
+		let next: string | undefined = start;
+		while (next !== undefined) {
+			if (seen.size + 1 >= MAX_PAGES || seen.has(next))
+				return {
+					ok: false,
+					code: "bad-reply",
+					error: `Words отдаёт страницы snapshot без конца (cursor ${next})`,
+				};
+			seen.add(next);
+			const page = await bridge.snapshot(next);
+			if (!page.ok) return page;
+			if (page.value.changedAt !== head.changedAt) break;
+			entries.push(...page.value.entries);
+			next = page.value.next;
+		}
+		if (next === undefined) return { ok: true, value: { ...head, entries } };
+	}
+	return {
+		ok: false,
+		code: "busy",
+		error: "Библиотека Words менялась, пока шло чтение",
+	};
 }
 
 /** Все написания профиля en→`native` в снимке, в нижнем регистре: слова, выражения, фразы. */
@@ -80,7 +123,7 @@ export function createKnownSync(deps: {
 				(known.native ?? "ru") === native
 			)
 				return finish(linked);
-			const snap = await deps.bridge.snapshot();
+			const snap = await readSnapshot(deps.bridge);
 			if (!snap.ok) return finish(linkOf(snap.code, snap.error));
 			let terms: KnownTerms;
 			try {
