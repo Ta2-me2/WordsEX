@@ -6,7 +6,7 @@ Words EX — расширение Chrome (MV3) для YouTube и Netflix: смо
 
 ## Документы
 
-- [docs/SPEC.md](docs/SPEC.md) — что строим: сценарии, функции F1–F14, схема данных, критерии v1.
+- [docs/SPEC.md](docs/SPEC.md) — что строим: сценарии, функции F1–F16, схема данных, критерии v1.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — этапы и «Статус»: какой этап текущий.
 - [docs/DECISIONS.md](docs/DECISIONS.md) — технические решения с причинами.
 - Формат `.wordspack` — по исходникам Words в `../Words` (`Exchange/WordsPackage.swift`, `Model/Entry.swift`).
