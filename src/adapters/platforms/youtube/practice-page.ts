@@ -151,7 +151,9 @@ export function createPracticePage(deps: {
 			host: mounted.host,
 			layer,
 			isAd: () => ad,
-			onEscape: exit,
+			onEscape: () => {
+				if (!mounted.escape()) exit();
+			},
 			focus: () => mounted.focus(),
 		});
 		opened = {

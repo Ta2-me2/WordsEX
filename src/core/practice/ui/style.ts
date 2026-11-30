@@ -75,6 +75,31 @@ button.chip {
 .tile { display: flex; flex-direction: column; align-items: center; }
 .tile b { font-size: 28px; font-weight: 500; }
 .tile span { font-size: 14px; opacity: 0.7; }
+.quiet button { background: none; }
+.quiet button:hover, .quiet button[aria-expanded="true"] { background: var(--chip); }
+.quiet button.main { background: #065fd4; }
+.quiet button[aria-pressed="true"] { background: var(--fg); }
+.help { position: relative; }
+.menu {
+	position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 1; box-sizing: border-box;
+	width: 220px; padding: 6px; transform: translateX(-50%);
+	border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+}
+.menu button {
+	display: flex; align-items: center; justify-content: space-between; width: 100%; height: 32px;
+	padding: 0 10px; border-radius: 8px; font-weight: 400;
+}
+.menu button.apart { margin-top: 9px; }
+.menu button.apart::before {
+	content: ""; position: absolute; left: 6px; right: 6px; margin-top: -41px; height: 1px;
+	background: var(--line);
+}
+.chevron {
+	display: inline-block; width: 6px; height: 6px; margin-left: 8px; translate: 0 1px;
+	border: solid currentColor; border-width: 1.5px 0 0 1.5px; rotate: 45deg;
+}
+[aria-expanded="true"] .chevron { translate: 0 -2px; rotate: 225deg; }
+kbd { font: inherit; opacity: 0.6; }
 footer {
 	position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center;
 	flex-wrap: wrap; gap: 8px; padding: 8px 0; background: var(--bg);

@@ -656,3 +656,92 @@ describe("убрать слово и строку", () => {
 		).toEqual(["ooh", "na-na"]);
 	});
 });
+
+describe("меню помощи", () => {
+	const names = (s: ReturnType<typeof setup>) =>
+		[...s.shadow.querySelectorAll(".menu button span")].map(
+			(el) => el.textContent,
+		);
+	const footer = (s: ReturnType<typeof setup>) =>
+		[...s.shadow.querySelectorAll("footer > button, footer > .help")].length;
+	const toggle = async (s: ReturnType<typeof setup>) => {
+		s.get("help")?.click();
+		await tick();
+	};
+
+	it("в ряду три кнопки, остальное в меню с клавишами", async () => {
+		const s = await play();
+		expect(footer(s)).toBe(3);
+		expect(s.get("letter")).toBeNull();
+		expect(s.text("again")).toBe("Again ↓");
+		expect(s.get("help")?.querySelector(".chevron")).not.toBeNull();
+		await toggle(s);
+		expect(names(s)).toEqual([
+			"A letter",
+			"A word",
+			"Show me",
+			"Slower",
+			"Skip line",
+		]);
+		expect(s.text("word")).toBe("A word⇧↑");
+		await toggle(s);
+		expect(s.get("menu")).toBeNull();
+	});
+
+	it("пункт делает своё, закрывает меню и возвращает фокус", async () => {
+		const s = await play();
+		await toggle(s);
+		s.get("word")?.focus();
+		s.get("word")?.click();
+		await tick();
+		expect(s.values()[0]).toBe("Red");
+		expect(s.get("menu")).toBeNull();
+		expect(s.active()).toBe(s.boxes()[0]);
+	});
+
+	it("Show me, Slower и Skip line из меню", async () => {
+		const a = await play();
+		await toggle(a);
+		a.get("show")?.click();
+		await tick();
+		expect(a.values()).toEqual(["Red", "cats", "sleep"]);
+		await toggle(a);
+		a.get("slower")?.click();
+		expect(a.runner.game.value.stage).toMatchObject({ slow: true });
+		const b = await play();
+		await toggle(b);
+		b.get("mute-line")?.click();
+		expect(b.runner.game.value.muted.lines).toEqual(["red cats sleep"]);
+	});
+
+	it("после проверки — Slower и Skip line", async () => {
+		const s = await play();
+		await s.insert("red");
+		await s.key("Enter");
+		expect(footer(s)).toBe(3);
+		expect(s.get("help")?.getAttribute("aria-label")).toBe("More");
+		await toggle(s);
+		expect(names(s)).toEqual(["Slower", "Skip line"]);
+	});
+
+	it("закрывают клавиша, нажатие мимо, новая фраза и Esc", async () => {
+		const s = await play();
+		await toggle(s);
+		await s.key("r");
+		expect(s.get("menu")).toBeNull();
+		await toggle(s);
+		s.shadow
+			.querySelector(".words")
+			?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+		await tick();
+		expect(s.get("menu")).toBeNull();
+		await toggle(s);
+		expect(s.panel.escape()).toBe(true);
+		expect(s.panel.escape()).toBe(false);
+		await s.insert("red");
+		await toggle(s);
+		s.runner.send("check");
+		await tick();
+		expect(s.get("menu")).toBeNull();
+	});
+});

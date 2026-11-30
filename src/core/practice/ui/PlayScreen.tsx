@@ -1,8 +1,10 @@
+import type { Signal } from "@preact/signals";
 import { t } from "../../i18n";
 import type { Hint } from "../marking";
 import type { Command, PracticeRunner } from "../runner";
 import { soundsOf } from "../sounds";
 import type { Boxes } from "./boxes";
+import { type HelpItem, HelpMenu } from "./HelpMenu";
 import { MarkedRow } from "./MarkedRow";
 import { WordBox } from "./WordBox";
 
@@ -13,10 +15,14 @@ export function PlayScreen({
 	runner,
 	hint,
 	boxes,
+	menu,
+	onHelp,
 }: {
 	runner: PracticeRunner;
 	hint: Hint;
 	boxes: Boxes;
+	menu: Signal<boolean>;
+	onHelp(command: Command): void;
 }) {
 	const { stage } = runner.game.value;
 	const deck = runner.deck.value;
@@ -36,17 +42,30 @@ export function PlayScreen({
 		</button>
 	);
 	const again = button("again", "again", t("Again ↓", "Ещё раз ↓"));
-	const slower = button("slower", "slower", t("Slower ⇧↓", "Медленнее ⇧↓"));
-	const skipLine = button(
-		"mute-line",
-		"muteLine",
-		t("Skip line ⇧↩", "Убрать строку ⇧↩"),
-		{
-			title: t(
-				"Don't ask this line in this video",
-				"Не спрашивать эту строку в этом видео",
-			),
-		},
+	const slower: HelpItem = {
+		id: "slower",
+		command: "slower",
+		label: t("Slower", "Медленнее"),
+		keys: "⇧↓",
+	};
+	const skipLine: HelpItem = {
+		id: "mute-line",
+		command: "muteLine",
+		label: t("Skip line", "Убрать строку"),
+		keys: "⇧↩",
+		title: t(
+			"Don't ask this line in this video",
+			"Не спрашивать эту строку в этом видео",
+		),
+	};
+	const help = (label: string, items: HelpItem[], title?: string) => (
+		<HelpMenu
+			open={menu}
+			label={label}
+			items={items}
+			{...(title && { title })}
+			onPick={onHelp}
+		/>
 	);
 	const main = { class: "main" };
 
@@ -72,7 +91,7 @@ export function PlayScreen({
 						<p>{t("Listen…", "Слушайте…")}</p>
 					)}
 				</div>
-				<footer>
+				<footer class="quiet">
 					{runner.skippable.value &&
 						button("skip", "skip", t("Skip ↩", "Пропустить ↩"))}
 				</footer>
@@ -101,15 +120,17 @@ export function PlayScreen({
 						forgiven={stage.forgiven}
 					/>
 				</div>
-				<footer>
+				<footer class="quiet">
 					{again}
-					{slower}
-					{skipLine}
+					{help("⋯", [slower, skipLine], t("More", "Ещё"))}
 					{runner.passable.value &&
 						button("right", "iWasRight", t("I was right", "Я прав"), {
 							"aria-pressed": stage.forgiven,
 						})}
-					{button("next", "next", t("Next ↩", "Дальше ↩"), main)}
+					{button("next", "next", t("Next", "Дальше"), {
+						...main,
+						title: "↩",
+					})}
 				</footer>
 			</>
 		);
@@ -142,14 +163,32 @@ export function PlayScreen({
 					)}
 				</div>
 			</div>
-			<footer>
+			<footer class="quiet">
 				{again}
-				{slower}
-				{button("letter", "letter", t("A Letter ↑", "Буква ↑"))}
-				{button("word", "word", t("A Word ⇧↑", "Слово ⇧↑"))}
-				{button("show", "showMe", `${t("Show Me", "Показать")} ${showKey()}`)}
-				{skipLine}
-				{button("check", "check", t("Check ↩", "Проверить ↩"), {
+				{help(t("Help", "Помощь"), [
+					{
+						id: "letter",
+						command: "letter",
+						label: t("A letter", "Буква"),
+						keys: "↑",
+					},
+					{
+						id: "word",
+						command: "word",
+						label: t("A word", "Слово"),
+						keys: "⇧↑",
+					},
+					{
+						id: "show",
+						command: "showMe",
+						label: t("Show me", "Показать"),
+						keys: showKey(),
+					},
+					{ ...slower, apart: true },
+					skipLine,
+				])}
+				{button("check", "check", t("Check", "Проверить"), {
+					title: "↩",
 					...main,
 					disabled: blank,
 				})}

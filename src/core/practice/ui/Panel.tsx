@@ -1,4 +1,9 @@
-import { computed, type ReadonlySignal, type Signal } from "@preact/signals";
+import {
+	computed,
+	type ReadonlySignal,
+	type Signal,
+	signal,
+} from "@preact/signals";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Subtitles } from "../../episode-status";
 import { t } from "../../i18n";
@@ -55,6 +60,8 @@ function progressText(game: Game, deck: Deck | null): string {
 export interface PanelControl {
 	deps: PracticePanelDeps;
 	boxes: Boxes;
+	/** Меню помощи открыто. */
+	menu: Signal<boolean>;
 	asked: ReadonlySignal<number>;
 	canBegin: ReadonlySignal<boolean>;
 	/** Место, с которого можно начать; незачем — `null`. */
@@ -74,6 +81,7 @@ export function createPanelControl(
 ): PanelControl {
 	const { runner, settings, subtitles, progress } = deps;
 	const boxes = createBoxes();
+	const menu = signal(false);
 	const muted = () => progress.row.value?.muted ?? NO_MUTED;
 	const asked = computed(() => {
 		const { repeats } = settings.value.value;
@@ -164,6 +172,7 @@ export function createPanelControl(
 	return {
 		deps,
 		boxes,
+		menu,
 		asked,
 		canBegin,
 		here,
@@ -172,6 +181,8 @@ export function createPanelControl(
 		focus,
 		onKey(event) {
 			const ctx = contextOf(event);
+			// Клавиши делают то же без меню.
+			if (ctx.target !== "button") menu.value = false;
 			const action = keyAction(event, ctx);
 			if (!action) {
 				// Фокус ушёл с клеток: переводим его сразу, и буква попадёт в клетку сама.
@@ -203,6 +214,7 @@ export function createPanelControl(
 		onMouseDown(event) {
 			const { target } = event;
 			if (!(target instanceof Element)) return;
+			if (!target.closest(".help")) menu.value = false;
 			const field = target.closest("textarea");
 			// Нажатие кнопки и пустого места клетку не бросает.
 			if (!target.closest("button") && (screen() !== "write" || field)) return;
@@ -215,7 +227,8 @@ export function createPanelControl(
 
 /** Панель игры под видео (F16). */
 export function Panel({ control }: { control: PanelControl }) {
-	const { deps, boxes, asked, canBegin, here, resume, begin, focus } = control;
+	const { deps, boxes, menu, asked, canBegin, here, resume, begin, focus } =
+		control;
 	const { title, runner, settings, progress, blur, onStop } = deps;
 	const game = runner.game.value;
 	const { stage } = game;
@@ -228,8 +241,9 @@ export function Panel({ control }: { control: PanelControl }) {
 		// На входе фокус ставит страница.
 		if (seen.current === place) return;
 		seen.current = place;
+		menu.value = false;
 		focus();
-	}, [place, focus]);
+	}, [place, focus, menu]);
 	const where = progressText(game, runner.deck.value);
 	return (
 		<>
@@ -275,6 +289,13 @@ export function Panel({ control }: { control: PanelControl }) {
 					runner={runner}
 					hint={settings.value.value.hint}
 					boxes={boxes}
+					menu={menu}
+					onHelp={(command) => {
+						menu.value = false;
+						runner.send(command);
+						// Пункта под фокусом больше нет.
+						focus();
+					}}
 				/>
 			)}
 		</>

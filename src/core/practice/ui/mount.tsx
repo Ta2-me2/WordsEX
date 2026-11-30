@@ -5,6 +5,8 @@ import { STYLE } from "./style";
 export interface PracticePanel {
 	host: HTMLElement;
 	focus(): void;
+	/** Esc: закрыть меню; нечего — `false`. */
+	escape(): boolean;
 	focusBox(box: number): void;
 	destroy(): void;
 }
@@ -37,6 +39,11 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 	return {
 		host,
 		focus: control.focus,
+		escape() {
+			const open = control.menu.peek();
+			control.menu.value = false;
+			return open;
+		},
 		focusBox: (box) => void control.boxes.focus(box, "end"),
 		destroy() {
 			themes.disconnect();

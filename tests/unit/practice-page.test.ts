@@ -52,6 +52,7 @@ function setup() {
 	let why: string | null = null;
 	const notice = vi.fn();
 	let title = "A clip";
+	const menuOpen: true[] = [];
 	const mountPanel = vi.fn((_ctx: Parameters<Mount>[0]) => {
 		const host = document.createElement("div");
 		host.id = "words-ex-practice-panel";
@@ -59,6 +60,7 @@ function setup() {
 		return {
 			host,
 			focus: vi.fn(),
+			escape: () => menuOpen.splice(0).length > 0,
 			focusBox: vi.fn(),
 			destroy: () => host.remove(),
 		};
@@ -83,6 +85,7 @@ function setup() {
 		videoId,
 		notice,
 		mountPanel,
+		openMenu: () => menuOpen.push(true),
 		rate: () => rate,
 		block: (text: string | null) => {
 			why = text;
@@ -260,6 +263,20 @@ describe("createPracticePage", () => {
 		s.player.pause.mockClear();
 		s.external();
 		expect(s.player.pause).toHaveBeenCalledTimes(1);
+	});
+
+	it("Esc сначала закрывает меню, потом игру", async () => {
+		const s = setup();
+		await s.page.enter();
+		const esc = () =>
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+			);
+		s.openMenu();
+		esc();
+		expect(s.active.value).toBe(true);
+		esc();
+		expect(s.active.value).toBe(false);
 	});
 
 	it("на входе панель знает место видео", async () => {

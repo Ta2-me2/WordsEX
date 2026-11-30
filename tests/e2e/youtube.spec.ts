@@ -6166,3 +6166,44 @@ test("Practice: напевки на виду, ✕ и «Skip line» помнят�
 		expect(await pageValue(page, "__siteKeys")).toEqual([]);
 	});
 });
+
+test("Practice: меню «Help» — мышью и с клавиатуры, Esc закрывает его, а не игру", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		const help = page.getByTestId("practice-help");
+		const menu = page.getByTestId("practice-menu");
+		await page.setViewportSize({ width: 1024, height: 600 });
+		await startPractice(page);
+		await help.click();
+		// Меню целиком на панели и ничем не закрыто.
+		const box = await menu.boundingBox();
+		const panel = await practicePanel(page).boundingBox();
+		if (!box || !panel) throw new Error("нет меню или панели");
+		expect(box.y).toBeGreaterThanOrEqual(panel.y);
+		await waitBox(page);
+		await page.getByTestId("practice-word").click();
+		await expect(gameBox(page, 0)).toHaveValue("Red");
+		await expect(menu).toHaveCount(0);
+		await waitBox(page);
+		await help.click();
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		expect(await practiceTraces(page)).toBe(4);
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		for (let i = 0; i < 10; i++) {
+			await page.keyboard.press("Tab");
+			if (await help.evaluate((el) => el.matches(":focus"))) break;
+		}
+		await page.keyboard.press("Enter");
+		await expect(menu).toBeVisible();
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Enter");
+		await expect(menu).toHaveCount(0);
+		expect(await rateOf(page)).toBe(0.7);
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toHaveCount(0);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
