@@ -126,6 +126,22 @@ fieldset.group {
 	color: var(--muted);
 }
 
+/* «Sites» (Л8): исключение — хост и ×. */
+form.row {
+	margin: 0;
+}
+.row .site-host {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+button.remove {
+	padding: 2px 8px;
+	background: none;
+	color: var(--muted);
+}
+
 /* Выбор из списка (провайдер): строка целиком нажимается, выбранная — с синей галочкой. */
 .pick {
 	position: relative;

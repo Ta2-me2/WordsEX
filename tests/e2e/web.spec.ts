@@ -195,6 +195,26 @@ setInterval(() => {
 }
 </script></body></html>`;
 
+// Двойник «одноразовых» субтитров (живая проверка myflixerz 28.11.2026, п. 247): плеер берёт файл по
+// адресу без расширения, только когда его попросят (`loadSubs()` — человек выбрал English в меню), и
+// второй раз сервер его не отдаёт. `fetch` — как у fetch-плееров, `xhr` — `arraybuffer`, как hls.js.
+const FRAME_ONCE = (
+	kind: "fetch" | "xhr",
+) => `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;overflow:hidden">
+<div id="wrap" style="position:relative;width:100vw;height:100vh">
+<video src="/video.webm" muted style="width:100%;height:100%;display:block"></video>
+</div>
+<script>
+window.loadSubs = () => {
+${
+	kind === "fetch"
+		? '\tfetch("/opaque/sub?id=1").then((r) => r.text());'
+		: '\tconst x = new XMLHttpRequest(); x.open("GET", "/opaque/sub?id=2"); x.responseType = "arraybuffer"; x.send();'
+}
+};
+</script></body></html>`;
+
 const MASTER = [
 	"#EXTM3U",
 	'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English Full",LANGUAGE="en",URI="subs/en.m3u8"',
@@ -204,7 +224,11 @@ const MASTER = [
 	"",
 ].join("\n");
 
+/** Сколько раз отдан одноразовый файл субтитров (`/opaque/sub`). */
+let onceServed = 0;
+
 async function routeDouble(context: BrowserContext) {
+	onceServed = 0;
 	await context.route("https://site.test/**", (route) => {
 		const path = new URL(route.request().url()).pathname;
 		const iframe = (src: string) =>
@@ -219,7 +243,7 @@ async function routeDouble(context: BrowserContext) {
 								iframe("https://player.test/s/l3"),
 								"Мачо и ботан (2012) смотреть онлайн — Kinogo",
 							)
-						: /^\/episode\/l[345]/.test(path)
+						: /^\/episode\/l[3457]/.test(path)
 							? SITE(iframe(`https://player.test/s/${path.split("/").pop()}`))
 							: SITE(iframe("https://player.test/s/1"));
 		return route.fulfill({ contentType: "text/html", body });
@@ -282,6 +306,22 @@ async function routeDouble(context: BrowserContext) {
 					path === "/s/l4c",
 				),
 			});
+		if (path === "/s/l7-fetch" || path === "/s/l7-xhr")
+			return route.fulfill({
+				contentType: "text/html",
+				body: FRAME_ONCE(path === "/s/l7-fetch" ? "fetch" : "xhr"),
+			});
+		// Одноразовый адрес: второй запрос — 404, как «404 Removed» у lightspeed.st.
+		if (path === "/opaque/sub") {
+			onceServed++;
+			return onceServed === 1
+				? route.fulfill({
+						contentType: "text/plain",
+						headers: { "access-control-allow-origin": "*" },
+						body: fixture("web-l3-en.vtt"),
+					})
+				: route.fulfill({ status: 404, body: "Removed" });
+		}
 		if (path === "/subtitles/l3_en.vtt") return vtt("web-l3-en.vtt");
 		if (path === "/subtitles/l3_ru.vtt") return vtt("web-l3-ru.vtt");
 		if (path === "/video.webm" || path === "/ad.webm") return serveVideo(route);
@@ -1906,4 +1946,660 @@ test("Л6c: значок записи — под боковой кнопкой, 
 		"",
 		AUTOPLAY,
 	);
+});
+
+// ───────────────────────── Правки 28.11.2026 (п. 247): myflixerz ─────────────────────────
+
+async function setLocal(context: BrowserContext, key: string, value: unknown) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	await worker.evaluate(
+		async ([name, data]) => {
+			const { chrome } = globalThis as unknown as {
+				chrome: {
+					storage: {
+						local: { set(v: Record<string, unknown>): Promise<void> };
+					};
+				};
+			};
+			await chrome.storage.local.set({ [name as string]: data });
+		},
+		[key, value] as const,
+	);
+}
+
+for (const [name, path, bar] of [
+	["video.js", "/episode/l4", ".vjs-control-bar"],
+	["незнакомый с подписанной кнопкой", "/episode/l4-track", ".bar"],
+] as const) {
+	test(`п. 247: свёрнутый на сайте язычок не прячет кнопку в панели плеера (${name})`, async () => {
+		await withExtension(BUILD_DIR, async (context, id) => {
+			await setLocal(context, "words-ex:side-hidden:site.test", true);
+			const { player } = await openL4(context, id, path);
+			const button = player.locator(`${bar} #words-ex-button`);
+			await expect(button).toBeVisible();
+			await expect(player.locator("#words-ex-float")).toHaveCount(0);
+		});
+	});
+}
+
+for (const kind of ["fetch", "xhr"] as const) {
+	test(`п. 247: одноразовые субтитры по адресу без расширения (${kind}) — текст из ответа плеера`, async () => {
+		await withExtension(BUILD_DIR, async (context, id) => {
+			const { player } = await openSite(context, `/episode/l7-${kind}`);
+			const tabId = await enableSite(context, id, "https://site.test/*");
+			// Человек выбирает English в меню плеера уже после включения Words EX.
+			await player.waitForTimeout(1500);
+			await player.evaluate(() =>
+				(window as unknown as { loadSubs(): void }).loadSubs(),
+			);
+			const status = await waitStatus(
+				context,
+				tabId,
+				(s) => s.subtitles.kind === "track",
+			);
+			expect(status.subtitles.kind).toBe("track");
+			// Файл отдан один раз — второй запрос получил бы 404.
+			expect(onceServed).toBe(1);
+		});
+	});
+}
+
+test("п. 247: в панели без полей (кнопки 23×16, как у dexterfan) значок во всю высоту соседей", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4");
+		const icon = player.locator(".vjs-control-bar #words-ex-button svg");
+		await expect(icon).toBeVisible();
+		// Обычная панель 30 px: значок не во всю высоту кнопки.
+		expect(Number(await icon.getAttribute("height"))).toBeLessThan(30);
+		await player.evaluate(() => {
+			const bar = document.querySelector<HTMLElement>(".vjs-control-bar");
+			if (bar) bar.style.height = "16px";
+			for (const b of document.querySelectorAll<HTMLElement>(
+				".vjs-control-bar .vjs-control:not(#words-ex-button)",
+			)) {
+				b.style.height = "16px";
+				b.style.width = "23px";
+				b.style.padding = "0";
+			}
+		});
+		// ResizeObserver подгоняет значок под новую кнопку полного экрана.
+		await expect
+			.poll(async () => Number(await icon.getAttribute("height")))
+			.toBeGreaterThanOrEqual(16);
+	});
+});
+
+// ───────────────────────── Этап Л8a: разведчик и кнопка-предложение (DECISIONS п. 248) ─────────────────────────
+
+/** Запись в `storage.local` до открытия страницы. */
+async function writeLocal(
+	context: BrowserContext,
+	values: Record<string, unknown>,
+) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	await worker.evaluate(async (items) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: { local: { set(v: Record<string, unknown>): Promise<void> } };
+				scripting: {
+					getRegisteredContentScripts(f: { ids: string[] }): Promise<unknown[]>;
+				};
+			};
+		};
+		await chrome.storage.local.set(items);
+		// Разведчик регистрируется при запуске фона: страница не должна его обогнать.
+		for (let i = 0; i < 50; i++) {
+			const list = await chrome.scripting.getRegisteredContentScripts({
+				ids: ["words-ex-scout"],
+			});
+			if (list.length) break;
+			await new Promise((r) => setTimeout(r, 100));
+		}
+	}, values);
+}
+
+/** Ролик двойника короткий (около 20 с): порог разведчика — ниже. */
+const SCOUT_SHORT = {
+	"words-ex:scout-limits": { longSec: 10, shortSec: 10 },
+};
+
+const OFFER_TITLE = "Turn on Words EX on this site";
+
+const buttonOf = (f: Frame) => f.locator("#words-ex-button");
+
+async function expectOffer(f: Frame) {
+	await expect(buttonOf(f)).toHaveCount(1, { timeout: 15_000 });
+	await expect(buttonOf(f)).toHaveAttribute("data-mode", "off");
+	await expect(buttonOf(f)).toHaveAttribute("title", OFFER_TITLE);
+}
+
+/** Сколько кнопок Words EX во всей вкладке. */
+const buttonsIn = async (page: Page) => {
+	let count = 0;
+	for (const f of page.frames())
+		count += await f
+			.locator("#words-ex-button")
+			.count()
+			.catch(() => 0);
+	return count;
+};
+
+test("Л8: длинное видео на незнакомом сайте — в плеере выключенная кнопка, включений нет", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const subtitles: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("/subtitles/")) subtitles.push(r.url());
+		});
+		const { page, player } = await openSite(context, "/episode/l4");
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await expectOffer(player);
+		// Кнопка — в панели плеера, перед полным экраном.
+		expect(
+			await player.evaluate(
+				() =>
+					document.querySelector(".vjs-fullscreen-control")
+						?.previousElementSibling?.id,
+			),
+		).toBe("words-ex-button");
+		await page.waitForTimeout(2500);
+		for (const f of [page.mainFrame(), player]) {
+			await expect(f.locator("#words-ex-overlay")).toHaveCount(0);
+			// Перехвата ответов плеера нет.
+			expect(
+				await f.evaluate(
+					() => (window as { __wordsExHook?: unknown }).__wordsExHook,
+				),
+			).toBeUndefined();
+			// От расширения на странице только кнопка и её плашка.
+			expect(
+				await f.evaluate(() =>
+					[...document.querySelectorAll("[id^=words-ex]")]
+						.map((el) => el.id)
+						.filter(
+							(id) =>
+								!["words-ex-button", "words-ex-controls"].includes(id) &&
+								!id.startsWith("words-ex-gray"),
+						),
+				),
+			).toEqual([]);
+			expect(
+				await f.evaluate(() =>
+					Object.keys(document.documentElement.dataset).filter((k) =>
+						k.startsWith("wordsEx"),
+					),
+				),
+			).toEqual([]);
+		}
+		await expect(page.locator("#words-ex-button")).toHaveCount(0);
+		// Файлы просил только сам плеер, по разу.
+		expect(subtitles.sort()).toEqual([
+			"https://player.test/subtitles/l3_en.vtt",
+			"https://player.test/subtitles/l3_ru.vtt",
+		]);
+		await expect(player.locator(".vjs-text-track-display")).toBeVisible();
+		expect(await readLocal(context, "words-ex:web-sites")).toBeUndefined();
+		expect(await tabStatus(context, tabId)).toBeUndefined();
+	});
+});
+
+test("Л8: в предложении клавиши остаются сайту", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, {
+			...SCOUT_SHORT,
+			"words-ex:power": { on: true, mode: "hear", at: 1 },
+		});
+		const { page, player } = await openSite(context, "/episode/l4");
+		await expectOffer(player);
+		await pauseAt(player, 6000);
+		await player
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		for (const key of ["ArrowLeft", "Space", "e"])
+			await page.keyboard.press(key);
+		await expect
+			.poll(() => playerKeysOf(player))
+			.toEqual(["ArrowLeft", "Space", "KeyE"]);
+		expect(Math.round((await videoState(player)).ms)).toBe(6000);
+		await expectOffer(player);
+		// Из верхней страницы клавиши в плеер тоже не уходят.
+		await page.locator("h1").click();
+		for (const key of ["ArrowLeft", "e"]) await page.keyboard.press(key);
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { pageKeys: number }).pageKeys,
+			),
+		).toBe(2);
+	});
+});
+
+test("Л8: нажатие включает без перезагрузки", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page, player } = await openSite(context, "/episode/l4");
+		await expectOffer(player);
+		// Скрипт страницы сам кнопку не нажмёт.
+		await player.evaluate(() =>
+			(document.querySelector("#words-ex-button") as HTMLElement).click(),
+		);
+		await page.waitForTimeout(500);
+		expect(await readLocal(context, "words-ex:web-sites")).toBeUndefined();
+
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await buttonOf(player).click();
+		await waitStatus(context, tabId, (s) => s.translated === 5);
+		expect(await readLocal(context, "words-ex:web-sites")).toEqual([
+			"site.test",
+		]);
+		expect(await readLocal(context, "words-ex:power")).toMatchObject({
+			on: true,
+		});
+		expect(await buttonsIn(page)).toBe(1);
+		await expect(buttonOf(player)).toHaveAttribute("data-mode", "hear");
+		await expect(player.locator("#words-ex-overlay")).toHaveCount(1);
+		await expect(player.locator("#words-ex-controls")).toHaveCount(1);
+		await expect(player.locator(".vjs-text-track-display")).toBeHidden();
+		expect(await frameLines(player)).toBe(5);
+	});
+});
+
+test("Л8: новый домен — кнопка сама, перевод из кэша", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await writeLocal(context, SCOUT_SHORT);
+		await openSite(context, "/episode/l3");
+		const first = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, first, (s) => s.translated === 5);
+
+		const { player: mirror } = await openSite(
+			context,
+			"/watch/1",
+			"https://mirror.test",
+		);
+		const second = await tabIdByUrl(context, "https://mirror.test/*");
+		await expectOffer(mirror);
+		await mirror.locator("video").first().hover();
+		await buttonOf(mirror).click();
+		const status = await waitStatus(
+			context,
+			second,
+			(s) => s.subtitles.kind === "track" && s.translated === 5,
+		);
+		expect(status.subtitles.videoKey).toBe(L3_KEY);
+		expect(await frameLines(mirror)).toBe(0);
+		expect(await readLocal(context, "words-ex:web-sites")).toEqual([
+			"site.test",
+			"mirror.test",
+		]);
+	});
+});
+
+test("Л8: после включения перезагрузка — сессия сразу", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page, player } = await openSite(context, "/episode/l4");
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await expectOffer(player);
+		await buttonOf(player).click();
+		await waitStatus(context, tabId, (s) => s.translated === 5);
+		await clearStatus(context, tabId);
+		// Разведчик выключен: сессию поднимает регистрация включённого сайта.
+		await writeLocal(context, { "words-ex:auto-find": false });
+		await page.reload();
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		const fresh = await playerOnPage(page);
+		await expect(buttonOf(fresh)).toHaveAttribute("data-mode", "hear");
+		expect(await buttonsIn(page)).toBe(1);
+	});
+});
+
+test("Л8: короткое видео — кнопки нет, ручной путь работает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		// Пороги боевые: ролик двойника короче 60 с.
+		await writeLocal(context, {});
+		const { page, player } = await openSite(context, "/episode/l4");
+		await page.waitForTimeout(3000);
+		expect(await buttonsIn(page)).toBe(0);
+		await expect(player.locator("#words-ex-controls")).toHaveCount(0);
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		await expect(buttonOf(player)).toHaveAttribute("data-mode", "hear");
+	});
+});
+
+test("Л8: предложение стоит, сайт включили панелью — сессия вместо предложения", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page, player } = await openSite(context, "/episode/l4");
+		await expectOffer(player);
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		await expect(buttonOf(player)).toHaveAttribute("data-mode", "hear");
+		expect(await buttonsIn(page)).toBe(1);
+	});
+});
+
+test("Л8: iframe, появившийся позже, — предложение в новом кадре", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page } = await openSite(context, "/episode/late");
+		await page.waitForTimeout(500);
+		await addPlayer(page, "https://player.test/s/l4");
+		const player = await playerOnPage(page);
+		await expectOffer(player);
+		expect(await buttonsIn(page)).toBe(1);
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await buttonOf(player).click();
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		expect(await buttonsIn(page)).toBe(1);
+	});
+});
+
+test("Л8: кадр перестал быть главным — предложение переезжает, кнопка всегда одна", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page, player: old } = await openSite(context, "/episode/l4");
+		await expectOffer(old);
+		await page.setViewportSize({ width: 1280, height: 1400 });
+		await addPlayer(page, "https://player.test/s/l4-plain", 1200, 675);
+		let next: Frame | null = null;
+		await expect
+			.poll(() => {
+				next = page.frame({ url: /player\.test\/s\/l4-plain/ });
+				return next !== null;
+			})
+			.toBe(true);
+		const fresh = next as unknown as Frame;
+		await expectOffer(fresh);
+		await expect(buttonOf(old)).toHaveCount(0);
+		await expect(old.locator("#words-ex-controls")).toHaveCount(0);
+		expect(await buttonsIn(page)).toBe(1);
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await fresh.locator("video").hover();
+		await buttonOf(fresh).click();
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		expect(await buttonsIn(page)).toBe(1);
+		await expect(fresh.locator("#words-ex-overlay")).toHaveCount(1);
+		await expect(old.locator("#words-ex-overlay")).toHaveCount(0);
+	});
+});
+
+// ───────────────────────── Этап Л8b: настройка, исключения, «Turn off here» (DECISIONS п. 248) ─────────────────────────
+
+interface ScoutScript {
+	excludeMatches?: string[];
+}
+
+/** Регистрация разведчика; нет — `null`. */
+async function scoutScript(
+	context: BrowserContext,
+): Promise<ScoutScript | null> {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async () => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				scripting: {
+					getRegisteredContentScripts(f: {
+						ids: string[];
+					}): Promise<ScoutScript[]>;
+				};
+			};
+		};
+		const list = await chrome.scripting.getRegisteredContentScripts({
+			ids: ["words-ex-scout"],
+		});
+		return list[0] ?? null;
+	});
+}
+
+/** Панель вкладки; `tabId` нет — панель сама активная вкладка. */
+async function openPanel(
+	context: BrowserContext,
+	id: string,
+	tabId: number | "" = "",
+) {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html?tab=${tabId}`);
+	return panel;
+}
+
+async function openSettings(context: BrowserContext, id: string) {
+	const panel = await openPanel(context, id);
+	await panel.getByRole("tab", { name: "Settings" }).click();
+	await expect(panel.getByTestId("auto-find")).toBeEnabled();
+	return panel;
+}
+
+/**
+ * Панель без права на все сайты: в сборке E2E оно выдано, поэтому `chrome.permissions` страницы
+ * подменён. `asked` — в каком событии просили право: после `await` жеста уже нет (`none`).
+ */
+async function withoutRight(context: BrowserContext, answer: boolean) {
+	await context.addInitScript((reply) => {
+		if (location.protocol !== "chrome-extension:") return;
+		const w = window as unknown as {
+			asked: string[];
+			answer: boolean;
+			chrome: {
+				permissions: {
+					contains(): Promise<boolean>;
+					request(): Promise<boolean>;
+					onAdded: { addListener(cb: () => void): void };
+				};
+			};
+		};
+		w.asked = [];
+		w.answer = reply;
+		let granted = false;
+		const added = new Set<() => void>();
+		const api = w.chrome.permissions;
+		api.onAdded.addListener = (cb) => void added.add(cb);
+		api.contains = async () => granted;
+		api.request = async () => {
+			w.asked.push(window.event?.type ?? "none");
+			granted = w.answer;
+			if (granted) for (const cb of added) cb();
+			return granted;
+		};
+	}, answer);
+}
+
+const askedOn = (page: Page) =>
+	page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+
+test("Л8: исключённый сайт — кнопки нет и в чужом iframe", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await writeLocal(context, {
+			...SCOUT_SHORT,
+			"words-ex:web-excluded": ["site.test"],
+		});
+		// Кадр плеера не исключён: разведчик в нём стоит, молчание обеспечивает фон.
+		await expect
+			.poll(async () => (await scoutScript(context))?.excludeMatches)
+			.toContain("*://*.site.test/*");
+		const { page, player } = await openSite(context, "/episode/l4");
+		await page.waitForTimeout(3000);
+		expect(await buttonsIn(page)).toBe(0);
+		await expect(player.locator("[id^=words-ex]")).toHaveCount(0);
+
+		// Панель говорит, почему; ручное включение важнее исключения.
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		const panel = await openPanel(context, id, tabId);
+		await expect(panel.getByTestId("web-site-excluded")).toHaveText("Excluded");
+		await panel.getByTestId("web-site-enable").click();
+		await expect(panel.getByTestId("web-site-on")).toBeVisible();
+		await expect(panel.getByTestId("web-site-excluded")).toHaveCount(0);
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		expect(await readLocal(context, "words-ex:web-excluded")).toEqual([]);
+	});
+});
+
+test("Л8: настройка выключена — регистрации разведчика нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const panel = await openSettings(context, id);
+		await expect(panel.getByTestId("auto-find")).toBeChecked();
+		await panel.getByTestId("auto-find").uncheck();
+		await expect.poll(() => scoutScript(context)).toBeNull();
+		expect(await readLocal(context, "words-ex:auto-find")).toBe(false);
+
+		const { page } = await openSite(context, "/episode/l4");
+		await page.waitForTimeout(3000);
+		expect(await buttonsIn(page)).toBe(0);
+
+		await panel.getByTestId("auto-find").check();
+		await expect.poll(() => scoutScript(context)).not.toBeNull();
+		await page.reload();
+		await expectOffer(await playerOnPage(page));
+	});
+});
+
+test("Л8: Turn off here — после перезагрузки кнопки нет; ручное включение возвращает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page, player } = await openSite(context, "/episode/l4");
+		await expectOffer(player);
+		await buttonOf(player).click();
+		const tabId = await tabIdByUrl(context, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+
+		const panel = await openPanel(context, id, tabId);
+		await panel.getByTestId("web-site-off").click();
+		await expect(panel.getByTestId("web-site-excluded")).toHaveText(
+			"Excluded · takes effect after the page is reloaded",
+		);
+		await expect(panel.getByTestId("web-site-enable")).toBeVisible();
+		expect(await readLocal(context, "words-ex:web-sites")).toEqual([]);
+		expect(await readLocal(context, "words-ex:web-excluded")).toEqual(
+			expect.arrayContaining(["zoom.us", "site.test"]),
+		);
+
+		await page.reload();
+		await playerFrame(page);
+		await page.waitForTimeout(3000);
+		expect(await buttonsIn(page)).toBe(0);
+
+		await clearStatus(context, tabId);
+		await panel.getByTestId("web-site-enable").click();
+		await expect(panel.getByTestId("web-site-on")).toBeVisible();
+		await waitStatus(context, tabId, (s) => s.subtitles.kind === "track");
+		await expect(buttonOf(await playerOnPage(page))).toHaveAttribute(
+			"data-mode",
+			"hear",
+		);
+		expect(await readLocal(context, "words-ex:web-excluded")).not.toContain(
+			"site.test",
+		);
+	});
+});
+
+test("Л8: список исключений в настройках — добавить, отклонить, убрать", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await openSettings(context, id);
+		const items = panel.getByTestId("excluded-item");
+		const input = panel.getByTestId("excluded-input");
+		const add = panel.getByTestId("excluded-add");
+		await expect(items).toHaveCount(6);
+
+		await input.fill("https://site.test/episode/1?x=2");
+		await add.click();
+		await expect(items).toHaveCount(7);
+		await expect(items.last()).toContainText("site.test");
+		await expect(input).toHaveValue("");
+		await expect
+			.poll(async () => (await scoutScript(context))?.excludeMatches)
+			.toContain("*://*.site.test/*");
+
+		// Повтор не добавляется, YouTube и пустое отклоняются с объяснением.
+		await input.fill("SITE.test");
+		await input.press("Enter");
+		await expect(input).toHaveValue("");
+		await expect(items).toHaveCount(7);
+		for (const bad of ["https://www.youtube.com/watch", "  "]) {
+			await input.fill(bad);
+			await expect(panel.getByTestId("excluded-error")).toHaveCount(0);
+			await add.click();
+			await expect(panel.getByTestId("excluded-error")).toBeVisible();
+			await expect(items).toHaveCount(7);
+		}
+
+		await panel.getByRole("button", { name: "Remove zoom.us" }).click();
+		await expect(items).toHaveCount(6);
+		expect(await readLocal(context, "words-ex:web-excluded")).toEqual([
+			"meet.google.com",
+			"teams.microsoft.com",
+			"mail.google.com",
+			"drive.google.com",
+			"photos.google.com",
+			"site.test",
+		]);
+		await expect
+			.poll(async () => (await scoutScript(context))?.excludeMatches)
+			.not.toContain("*://zoom.us/*");
+	});
+});
+
+test("Л8: права нет — переключатель просит его по жесту; отказ возвращает переключатель", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		// Настройка в хранилище не выключена: тумблер выключен только из-за права.
+		await withoutRight(context, false);
+		const panel = await openSettings(context, id);
+		const toggle = panel.getByTestId("auto-find");
+		await expect(toggle).not.toBeChecked();
+		await toggle.click();
+		await expect(panel.getByTestId("auto-error")).toHaveText(
+			"Permission not granted",
+		);
+		await expect(toggle).not.toBeChecked();
+		expect(await askedOn(panel)).toEqual(["change"]);
+		expect(await readLocal(context, "words-ex:auto-find")).toBeUndefined();
+
+		await panel.evaluate(() => {
+			(window as unknown as { answer: boolean }).answer = true;
+		});
+		await toggle.click();
+		await expect(toggle).toBeChecked();
+		await expect(panel.getByTestId("auto-error")).toHaveCount(0);
+		await expect
+			.poll(() => readLocal(context, "words-ex:auto-find"))
+			.toBe(true);
+		// Выключение права не просит.
+		await toggle.click();
+		await expect(toggle).not.toBeChecked();
+		expect(await askedOn(panel)).toEqual(["change", "change"]);
+	});
+});
+
+test("Л8: пустая панель без права предлагает искать плееры; с правом строки нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await openPanel(context, id);
+		await expect(panel.getByTestId("episode-empty")).toBeVisible();
+		await panel.waitForTimeout(500);
+		await expect(panel.getByTestId("auto-find-ask")).toHaveCount(0);
+		await panel.close();
+
+		await withoutRight(context, false);
+		const bare = await openPanel(context, id);
+		await bare.getByTestId("auto-find-ask").click();
+		await expect(bare.getByTestId("auto-find-ask-error")).toBeVisible();
+		await bare.evaluate(() => {
+			(window as unknown as { answer: boolean }).answer = true;
+		});
+		await bare.getByTestId("auto-find-ask").click();
+		await expect(bare.getByTestId("auto-find-ask")).toHaveCount(0);
+		expect(await askedOn(bare)).toEqual(["click", "click"]);
+		await bare.close();
+
+		// Настройку выключили сами — не напоминаем.
+		await writeLocal(context, { "words-ex:auto-find": false });
+		const off = await openPanel(context, id);
+		await expect(off.getByTestId("episode-empty")).toBeVisible();
+		await off.waitForTimeout(500);
+		await expect(off.getByTestId("auto-find-ask")).toHaveCount(0);
+	});
 });

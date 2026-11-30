@@ -144,6 +144,18 @@ afterEach(() => {
 });
 
 describe("createWebSource", () => {
+	it("выключен: «нет субтитров», потом дорожка загрузилась — включение отдаёт её (п. 247)", async () => {
+		const t = setup({ "https://p.test/en.vtt": EN }, []);
+		await settle(9000);
+		t.state.list = [caught("en.vtt")];
+		t.change();
+		await settle();
+		expect(t.tracks).toEqual([]);
+		t.source.setActive(true);
+		await settle();
+		expect(t.tracks.at(-1)?.videoKey).toBe(keyOf(EN));
+	});
+
 	it("английская и русская: одна дорожка, ключ по тексту, чистка OCR, запись видео", async () => {
 		const t = setup(
 			{ "https://p.test/en.vtt": EN, "https://p.test/ru.vtt": RU },

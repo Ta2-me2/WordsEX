@@ -15,6 +15,8 @@ export interface WebChrome extends PlayerChrome {
 	moveTo(found: FoundPlayer): void;
 	/** Кадр перестал быть главным (Л4b): кнопки не видно. */
 	setHidden(hidden: boolean): void;
+	/** Снять кнопку, наблюдателей, таймеры и слушатели (Л8). */
+	destroy(): void;
 }
 
 const FLOAT_HIDE_MS = 2500;
@@ -94,6 +96,9 @@ function genericAnchor(root: HTMLElement): HTMLElement | null {
  * Размер — значок соседней кнопки, не меньше половины её высоты и не больше 0,8; залитый квадрат
  * логотипа рядом с контурными значками кажется мельче — на 10 % крупнее. Поле — без полей логотипа.
  */
+/** Кнопка не выше этого — без полей, значок в ней во всю высоту. */
+const TIGHT_BUTTON_PX = 28;
+
 function fitIcon(
 	button: HTMLElement,
 	anchor: HTMLElement | null,
@@ -107,9 +112,14 @@ function fitIcon(
 		const icon = anchor
 			.querySelector("svg, img, [class*=icon]")
 			?.getBoundingClientRect();
-		const own = icon && icon.height < box.height ? icon.height : 0;
+		const own = icon && icon.height <= box.height ? icon.height : 0;
+		// Кнопка размером с сам значок, без полей (dexterfan, video.js со своей обложкой: 23×16) —
+		// значок во всю её высоту; иначе вышел бы вдвое мельче соседей (п. 247).
+		const tight = box.height <= TIGHT_BUTTON_PX || own >= box.height * 0.9;
 		px = Math.round(
-			Math.min(box.height * 0.8, Math.max(own, box.height * 0.5)) * 1.1,
+			(tight
+				? box.height
+				: Math.min(box.height * 0.8, Math.max(own, box.height * 0.5))) * 1.1,
 		);
 		button.style.height = `${Math.round(box.height)}px`;
 		button.style.minWidth = `${Math.round(Math.max(box.width, px))}px`;
@@ -129,6 +139,7 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 	let hide = (_hidden: boolean) => {};
 	let chipShift = (_px: number) => {};
 	let reportChip = () => {};
+	const disposers: (() => void)[] = [];
 
 	/** Замер панели: сразу и при каждой смене классов, разметки и размера корня. */
 	function watchBar(
@@ -141,6 +152,10 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 		});
 		const mutations = new MutationObserver(changed);
 		const resize = new ResizeObserver(changed);
+		disposers.push(() => {
+			mutations.disconnect();
+			resize.disconnect();
+		});
 		return () => {
 			mutations.disconnect();
 			resize.disconnect();
@@ -157,6 +172,9 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 
 	return {
 		setHidden: (hidden) => hide(hidden),
+		destroy() {
+			for (const dispose of disposers.splice(0)) dispose();
+		},
 		moveTo(next) {
 			found = next;
 			replace();
@@ -179,6 +197,12 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			let collapsed = false;
 			const key = sideHiddenKey(siteHost());
 			const side = () => float.isConnected && !hiddenFrame;
+			// Свёрнутый язычок прячет только кнопку сбоку (п. 247): в панели плеера кнопка видна всегда.
+			const showButton = () => {
+				const inFloat = button.parentElement === float;
+				button.style.display =
+					hiddenFrame || (collapsed && inFloat) ? "none" : "inline-flex";
+			};
 			reportChip = () => chipShift(side() && !collapsed ? CHIP_BELOW_PX : 0);
 			const applyCollapsed = () => {
 				const opacity = float.style.opacity;
@@ -186,8 +210,7 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 				float.style.opacity = opacity || "0";
 				if (hiddenFrame) float.style.display = "none";
 				float.dataset.collapsed = String(collapsed);
-				button.style.display =
-					collapsed || hiddenFrame ? "none" : "inline-flex";
+				showButton();
 				hideButton.style.display = "none";
 				reportChip();
 			};
@@ -214,12 +237,12 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			});
 			hide = (hidden) => {
 				hiddenFrame = hidden;
-				button.style.display = hidden || collapsed ? "none" : "inline-flex";
+				showButton();
 				float.style.display = hidden ? "none" : "flex";
 				reportChip();
 			};
 			isolate(float);
-			followFullscreen(float, () => found.root);
+			disposers.push(followFullscreen(float, () => found.root));
 
 			let hideTimer: ReturnType<typeof setTimeout> | undefined;
 			let over = false;
@@ -274,6 +297,7 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 							if (c) button.classList.add(c);
 						anchor.before(button);
 					}
+					showButton();
 					fitTo(anchor);
 					float.remove();
 					reportChip();
@@ -293,6 +317,14 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 				listenMouse();
 				place();
 			};
+			disposers.push(() => {
+				observer.disconnect();
+				resize.disconnect();
+				clearTimeout(hideTimer);
+				shownRoot?.removeEventListener("mousemove", show);
+				button.remove();
+				float.remove();
+			});
 			replace = () => {
 				button.remove();
 				float.remove();

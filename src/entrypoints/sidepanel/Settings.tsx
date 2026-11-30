@@ -57,6 +57,7 @@ import { t } from "../../core/i18n";
 import { Companion } from "../../core/overlay/Companion";
 import type { Display } from "../../core/translation";
 import { LanguageRow } from "./LanguageSheet";
+import { Sites } from "./Sites";
 
 const PROVIDERS = (): {
 	id: Provider;
@@ -306,7 +307,7 @@ function KeyField(props: {
 }
 
 /** Переключатель macOS: настоящий чекбокс, нарисованный тумблером. */
-function Toggle(props: {
+export function Toggle(props: {
 	label: string;
 	testId: string;
 	checked: boolean;
@@ -701,6 +702,8 @@ export function Settings() {
 					</span>
 				</button>
 			</div>
+
+			<Sites />
 
 			<h2 class="section">{t("Subtitles", "Субтитры")}</h2>
 			<fieldset class="group" disabled={!loaded}>

@@ -1,31 +1,23 @@
 import { useEffect, useState } from "preact/hooks";
 import { browser } from "#imports";
-import { isWebHost } from "../../adapters/platforms/web/detect";
-import {
-	type EnableAnswer,
-	SITES_KEY,
-	WEB,
-} from "../../adapters/platforms/web/messages";
+import { isExcluded, isWebHost } from "../../adapters/platforms/web/detect";
+import { type EnableAnswer, WEB } from "../../adapters/platforms/web/messages";
+import { hostOf } from "../../adapters/platforms/web/sites";
 import { t } from "../../core/i18n";
 import { activeTabId } from "./Episode";
-
-const hostOf = (url: string | undefined) => {
-	try {
-		return url ? new URL(url).hostname : "";
-	} catch {
-		return "";
-	}
-};
+import { ALL_SITES, useSites } from "./sites-state";
 
 /**
  * «Words EX on this site» (F15, этап Л3): первое включение любого сайта. Право `<all_urls>` просится
  * один раз, по клику; сайт запоминается, дальше скрипт идёт в него сам. YouTube и Netflix работают
- * без этого.
+ * без этого. У включённого сайта — «Turn off here» (Л8): из включённых в исключения.
  */
 export function WebSite() {
 	const [tabId, setTabId] = useState<number | null>(null);
 	const [url, setUrl] = useState<string | undefined>();
-	const [sites, setSites] = useState<string[]>([]);
+	const lists = useSites();
+	// Хост, который только что выключили: страница ещё живёт с прежним скриптом.
+	const [turnedOff, setTurnedOff] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 
@@ -45,33 +37,59 @@ export function WebSite() {
 		};
 	}, []);
 
-	useEffect(() => {
-		const read = () =>
-			void browser.storage.local.get(SITES_KEY).then((stored) => {
-				const list = stored[SITES_KEY];
-				setSites(Array.isArray(list) ? (list as string[]) : []);
-			});
-		read();
-		const onChanged = (changes: Record<string, unknown>) => {
-			if (SITES_KEY in changes) read();
-		};
-		browser.storage.local.onChanged.addListener(onChanged);
-		return () => browser.storage.local.onChanged.removeListener(onChanged);
-	}, []);
-
 	const host = hostOf(url);
 	// Адрес неизвестен (нет права) — кнопку показываем: ответ фона скажет, что не так.
 	if (url && (!/^https?:/.test(url) || !isWebHost(host))) return null;
-	if (host && sites.includes(host))
+	const disable = async () => {
+		setBusy(true);
+		setError("");
+		try {
+			const answer = (await browser.runtime.sendMessage({
+				channel: WEB,
+				op: "disable",
+				host,
+			})) as { ok: boolean } | undefined;
+			if (answer?.ok) setTurnedOff(host);
+			else
+				setError(
+					t("Couldn't turn off Words EX here", "Не удалось выключить Words EX"),
+				);
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	if (host && lists?.sites.includes(host))
 		return (
-			<p class="empty" data-testid="web-site-on">
-				{t(`Words EX is on for ${host}`, `Words EX включён на ${host}`)}
-			</p>
+			<div class="web-site">
+				<p class="empty" data-testid="web-site-on">
+					{t(`Words EX is on for ${host}`, `Words EX включён на ${host}`)}
+				</p>
+				<button
+					type="button"
+					data-testid="web-site-off"
+					disabled={busy}
+					title={t(
+						"Takes effect after the page is reloaded",
+						"Подействует после перезагрузки страницы",
+					)}
+					onClick={() => void disable()}
+				>
+					{t("Turn off here", "Выключить здесь")}
+				</button>
+				{error && (
+					<p class="error" data-testid="web-site-error">
+						{error}
+					</p>
+				)}
+			</div>
 		);
 
 	const enable = async () => {
 		// Право просим первой строкой, до любого `await`: иначе пропадёт жест пользователя.
-		const asked = browser.permissions.request({ origins: ["<all_urls>"] });
+		const asked = browser.permissions.request(ALL_SITES);
 		setBusy(true);
 		setError("");
 		try {
@@ -88,7 +106,10 @@ export function WebSite() {
 				op: "enable",
 				tabId,
 			})) as EnableAnswer | undefined;
-			if (answer?.ok) return;
+			if (answer?.ok) {
+				setTurnedOff("");
+				return;
+			}
 			setError(
 				answer?.error === "youtube-netflix"
 					? t(
@@ -122,6 +143,16 @@ export function WebSite() {
 			>
 				{t("Words EX on this site", "Words EX на этом сайте")}
 			</button>
+			{host && lists && isExcluded(host, lists.excluded) && (
+				<p class="empty" data-testid="web-site-excluded">
+					{t("Excluded", "Исключён")}
+					{turnedOff === host &&
+						t(
+							" · takes effect after the page is reloaded",
+							" · подействует после перезагрузки страницы",
+						)}
+				</p>
+			)}
 			{error && (
 				<p class="error" data-testid="web-site-error">
 					{error}

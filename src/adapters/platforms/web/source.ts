@@ -182,6 +182,13 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 
 	/** Файл или, если не вышло, реплики из `textTracks`; ничего не вышло — `null`. */
 	async function fetchParsed(caught: Caught): Promise<ParsedSubtitles | null> {
+		if (caught.text !== undefined) {
+			try {
+				return parseFile(caught.text);
+			} catch {
+				return null;
+			}
+		}
 		if (caught.url) {
 			try {
 				// Кто успел первым: у Alloha фон получает 403, кадр — 200; у хостов без CORS наоборот.
@@ -495,7 +502,8 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			if (lastEmit)
 				for (const cb of trackCbs)
 					cb(lastEmit.track, lastEmit.videoId, lastEmit.missing);
-			else void decide();
+			// «Субтитров нет» могло устареть: дорожка загрузилась, пока источник был выключен (п. 247).
+			if (!lastEmit?.track) void decide();
 		},
 		videoChanged() {
 			gen++;

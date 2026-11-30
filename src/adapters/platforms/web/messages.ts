@@ -1,6 +1,6 @@
 import type { Key } from "../../../core/keys";
 import type { PackAvailability } from "../../../core/ports";
-import type { VideoInfo } from "./detect";
+import type { SiteState, VideoInfo } from "./detect";
 import type { TrackRow } from "./tracks";
 
 // Сообщения «любых сайтов» (этап Л3): панель, кадры и фон. Без `#imports`, чтобы типы и ключи
@@ -9,8 +9,17 @@ import type { TrackRow } from "./tracks";
 export const WEB = "words-ex:web";
 /** Файл контент-скрипта `web` (`registration: "runtime"`, без `matches`). */
 export const WEB_SCRIPT = "/content-scripts/web.js";
+/** MAIN-мир кадров: ответы с субтитрами, которые получает плеер (`web/hook.ts`, п. 247). */
+export const WEB_HOOK_SCRIPT = "/content-scripts/web-main.js";
 /** `id` динамической регистрации скрипта для включённых сайтов. */
 export const WEB_SCRIPT_ID = "words-ex-web";
+/** Разведчик (Л8): ставится на все сайты и только ищет видео. */
+export const SCOUT_SCRIPT = "/content-scripts/scout.js";
+export const SCOUT_SCRIPT_ID = "words-ex-scout";
+/** «Искать плееры на всех сайтах» (Л8): нет значения — включено. */
+export const AUTO_FIND_KEY = "words-ex:auto-find";
+/** Сайты-исключения (Л8): массив хостов; нет значения — заводской список. */
+export const EXCLUDED_KEY = "words-ex:web-excluded";
 /** Включённые сайты: массив хостов верхних страниц в `storage.local`. */
 export const SITES_KEY = "words-ex:web-sites";
 /** Состояние вкладки в `storage.session`: главное видео по кадрам. */
@@ -18,7 +27,7 @@ export const webTabKey = (tabId: number) => `words-ex:web:${tabId}`;
 /** Дорожки, выбор и сдвиг главного кадра для панели «Серия» (Л5), в `storage.session`. */
 export const webPanelKey = (tabId: number) => `words-ex:web-panel:${tabId}`;
 
-/** Ответ фона кадру: кто он, на какой странице и включён ли сайт. */
+/** Ответ фона кадру: кто он, на какой странице и что с сайтом. */
 export interface Hello {
 	frameId: number;
 	/** Хост верхней страницы вкладки. */
@@ -27,7 +36,7 @@ export interface Hello {
 	pageUrl: string;
 	/** Заголовок вкладки: кадр плеера на чужом домене своего заголовка не видит. */
 	title: string;
-	enabled: boolean;
+	state: SiteState;
 }
 
 /** Скачанный файл: текст уже декодирован (BOM, UTF-16, windows-1251). */
@@ -46,6 +55,14 @@ export type WebMessage = {
 	channel: typeof WEB;
 } & ( // панель → фон
 	| { op: "enable"; tabId: number }
+	// разведчик → фон (Л8): в кадре есть видео, похожее на плеер
+	| { op: "found" }
+	// главный кадр → фон (Л8): нажали кнопку-предложение; ответ EnableAnswer
+	| { op: "adopt" }
+	// панель → фон (Л8): выключить сайт и внести его в исключения
+	| { op: "disable"; host: string }
+	// фон → все кадры вкладки (Л8): сайт включён, предложение сменяется сессией
+	| { op: "site-on" }
 	// кадр → фон; ответ Hello
 	| { op: "hello" }
 	// кадр → фон: вставить скрипт во все кадры вкладки

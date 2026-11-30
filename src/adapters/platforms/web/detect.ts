@@ -61,6 +61,60 @@ export function isWebHost(host: string): boolean {
 /** Шаблон адресов сайта для регистрации скрипта. */
 export const siteMatch = (host: string) => `*://${host}/*`;
 
+// ───────────────────────── разведчик (Л8) ─────────────────────────
+
+/**
+ * Пороги разведчика (DECISIONS п. 248). `maxSec` — спайк 29.11.2026: Twitch на миг отдаёт прямому
+ * эфиру длину 9,2·10¹² с, CNN до ролика — 360 000 с.
+ */
+export const SCOUT = {
+	minWidth: 320,
+	minHeight: 180,
+	longSec: 600,
+	shortSec: 60,
+	maxSec: 12 * 3600,
+};
+
+/** Видео похоже на плеер с фильмом: видимое, крупное, длинное — или короче, но с субтитрами. */
+export function isPlayerCandidate(
+	v: VideoInfo,
+	hasSubtitles: boolean,
+	limits = SCOUT,
+): boolean {
+	if (!v.visible || v.live || v.durationSec === null) return false;
+	if (v.width < limits.minWidth || v.height < limits.minHeight) return false;
+	if (v.durationSec > limits.maxSec) return false;
+	return v.durationSec >= (hasSubtitles ? limits.shortSec : limits.longSec);
+}
+
+const plainHost = (host: string) =>
+	host.trim().toLowerCase().replace(/\.$/, "");
+
+/** Хост из списка исключений или его поддомен. */
+export function isExcluded(host: string, excluded: readonly string[]): boolean {
+	const h = plainHost(host);
+	return excluded.some((entry) => {
+		const own = plainHost(entry);
+		return !!own && (h === own || h.endsWith(`.${own}`));
+	});
+}
+
+/** `on` — сайт включён; `offer` — разведчик нашёл плеер, ставим выключенную кнопку; `off` — молчим. */
+export type SiteState = "on" | "offer" | "off";
+
+export function siteState(o: {
+	host: string;
+	sites: string[];
+	excluded: string[];
+	auto: boolean;
+	found: boolean;
+}): SiteState {
+	if (!isWebHost(o.host)) return "off";
+	if (o.sites.includes(o.host)) return "on";
+	if (!o.auto || isExcluded(o.host, o.excluded)) return "off";
+	return o.found ? "offer" : "off";
+}
+
 // ───────────────────────── видео и кадры ─────────────────────────
 
 const area = (v: { width: number; height: number }) => v.width * v.height;

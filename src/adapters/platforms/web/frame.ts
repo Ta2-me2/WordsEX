@@ -3,7 +3,7 @@ import { listenKeys } from "../../../core/keys";
 import { servePageRing } from "../../audio/page-ring";
 import { powerStore } from "../../settings";
 import { createTranslatorPack } from "../../translators/pack";
-import { createCatcher } from "./catcher";
+import { type Catcher, createCatcher } from "./catcher";
 import {
 	isNewVideo,
 	pickMainStable,
@@ -12,13 +12,20 @@ import {
 	type VideoInfo,
 } from "./detect";
 import { videoInfo } from "./dom";
-import { type Hello, WEB, type WebMessage } from "./messages";
+import {
+	type EnableAnswer,
+	type Hello,
+	WEB,
+	type WebMessage,
+} from "./messages";
+import { type Offer, startOffer } from "./offer";
 import { createPackHost } from "./pack";
 import { startWebSession, type WebSession } from "./session";
 
 // Кадр «любого сайта» (этап Л3, DECISIONS п. 204, 215). Скрипт стоит в каждом кадре вкладки
 // включённого сайта: верхняя страница получает его от регистрации, остальные кадры — от фона
-// (`executeScript` с `allFrames`). Каждый кадр следит за своими `<video>` и сообщает фону главное;
+// (`executeScript` с `allFrames`). Сайт не включён, но разведчик нашёл плеер (Л8) — только кнопка-
+// предложение в главном кадре; всё остальное ставит `turnOn()`. Каждый кадр следит за своими `<video>` и сообщает фону главное;
 // сессию (оверлей, клавиши, источник) запускает только кадр с самым большим видео.
 
 interface WebState {
@@ -60,29 +67,22 @@ export function startWebFrame() {
 async function boot() {
 	const hello = await send<Hello>({ op: "hello" });
 	// Сайт не включён: следов в нём не оставляем, включение позже вставит скрипт заново.
-	if (!hello?.enabled) {
+	if (!hello || hello.state === "off") {
 		delete window.__wordsExWeb;
 		return;
 	}
 
-	// Кольцо звука «поделиться вкладкой» для кадра плеера живёт здесь (Л6): в чужом iframe его не открыть.
-	if (window === window.top) servePageRing();
-
-	// Верхняя страница переводит за кадры чужих доменов: у неё переводчик Chrome разрешён (Л4c).
-	const host =
-		window === window.top
-			? createPackHost(createTranslatorPack(), (to, loaded) => {
-					void send({ op: "pack-progress", to, loaded });
-				})
-			: null;
-
-	const catcher = createCatcher();
+	// `null`, пока сайт не включён (`turnOn`).
+	let catcher: Catcher | null = null;
+	let host: ReturnType<typeof createPackHost> | null = null;
+	let offer: Offer | null = null;
 	let videos: HTMLVideoElement[] = [];
 	let main: HTMLVideoElement | null = null;
 	let mainFrameId: number | null = null;
 	let session: WebSession | null = null;
 	let identity: VideoIdentity | null = null;
 	let lastReport = "";
+	let lastWire: VideoInfo | null = null;
 	let reportTimer: ReturnType<typeof setTimeout> | undefined;
 	let rescanTimer: ReturnType<typeof setTimeout> | undefined;
 	const ids = new WeakMap<HTMLVideoElement, number>();
@@ -96,9 +96,18 @@ async function boot() {
 		return id;
 	};
 
-	/** Кадр главный и главное видео есть: запускаем сессию один раз. */
+	/** Главный кадр с видео: включён — запускаем сессию один раз, предложение (Л8) — ставим кнопку. */
 	function maybeStart() {
-		if (session || !main || hello?.frameId !== mainFrameId) return;
+		if (!main || hello?.frameId !== mainFrameId) {
+			offer?.destroy();
+			offer = null;
+			return;
+		}
+		if (!catcher) {
+			offer ??= startOffer(main, accept);
+			return;
+		}
+		if (session) return;
 		session = startWebSession({
 			hello,
 			catcher,
@@ -106,6 +115,21 @@ async function boot() {
 			others: () => videos.filter((video) => video !== main),
 			first: main,
 		});
+	}
+
+	/** Нажали кнопку-предложение: включить сайт. */
+	async function accept(): Promise<boolean> {
+		const adopt = () => send<EnableAnswer>({ op: "adopt" });
+		let answer = await adopt();
+		if (!answer?.ok) {
+			// Переход внутри сайта без перезагрузки стирает у фона кадры вкладки: сообщаем о себе снова.
+			await send({ op: "video", video: lastWire });
+			await send({ op: "found" });
+			answer = await adopt();
+		}
+		if (!answer?.ok) return false;
+		turnOn();
+		return true;
 	}
 
 	function setMainFrame(id: number | null) {
@@ -118,6 +142,7 @@ async function boot() {
 	function report(info: VideoInfo | null) {
 		// Фону нужны только размер и длина: пауза и адрес меняются часто и для выбора кадра не важны.
 		const wire = info && { ...info, paused: true, src: "" };
+		lastWire = wire;
 		const json = JSON.stringify(wire);
 		if (json === lastReport) return;
 		lastReport = json;
@@ -147,7 +172,10 @@ async function boot() {
 				src: info.src,
 				durationSec: info.durationSec,
 			};
-			if (isNewVideo(identity, next) && session) session.videoChanged(main);
+			if (isNewVideo(identity, next)) {
+				session?.videoChanged(main);
+				offer?.moveTo(main);
+			}
 			identity = next;
 		}
 		report(info ?? null);
@@ -159,26 +187,69 @@ async function boot() {
 		rescanTimer = setTimeout(scan, RESCAN_MS);
 	};
 
-	// «Навсегда» (общее для всех плееров): без него стрелки и Пробел из других кадров остаются сайту.
-	let powerOn = false;
-	const power = powerStore();
-	const readOn = (value: unknown) =>
-		(value as { on?: unknown } | undefined)?.on === true;
-	void power.load().then((value) => {
-		powerOn = readOn(value);
-	});
-	power.onChange((value) => {
-		powerOn = readOn(value);
-	});
-	// Фокус не в главном кадре (верхняя страница, другой iframe) — клавиша уходит главному через фон.
-	listenKeys((key) => {
-		if (!shouldRelay({ here: hello.frameId, main: mainFrameId, powerOn, key }))
-			return false;
-		void send({ op: "key", key });
-		return true;
-	});
+	/** Сайт включён: всё, что трогает страницу. Ровно один раз — сразу или по нажатию (Л8). */
+	function turnOn() {
+		if (catcher || !hello) return;
+		offer?.destroy();
+		offer = null;
+		const here = hello.frameId;
 
-	window.__wordsExWeb = { rescan: scan };
+		// Кольцо звука «поделиться вкладкой» для кадра плеера живёт здесь (Л6): в чужом iframe его не
+		// открыть.
+		if (window === window.top) servePageRing();
+
+		// Верхняя страница переводит за кадры чужих доменов: у неё переводчик Chrome разрешён (Л4c).
+		host =
+			window === window.top
+				? createPackHost(createTranslatorPack(), (to, loaded) => {
+						void send({ op: "pack-progress", to, loaded });
+					})
+				: null;
+
+		catcher = createCatcher();
+
+		// «Навсегда» (общее для всех плееров): без него стрелки и Пробел из других кадров остаются сайту.
+		let powerOn = false;
+		const power = powerStore();
+		const readOn = (value: unknown) =>
+			(value as { on?: unknown } | undefined)?.on === true;
+		void power.load().then((value) => {
+			powerOn = readOn(value);
+		});
+		power.onChange((value) => {
+			powerOn = readOn(value);
+		});
+		// Фокус не в главном кадре (верхняя страница, другой iframe) — клавиша уходит главному через фон.
+		listenKeys((key) => {
+			if (!shouldRelay({ here, main: mainFrameId, powerOn, key })) return false;
+			void send({ op: "key", key });
+			return true;
+		});
+
+		// Верхняя страница зовёт скрипт во все кадры; новый `<iframe>` — повод сделать это снова.
+		if (window === window.top) void send({ op: "inject" });
+		// `load` у `<iframe>` не всплывает, но ловится в capture.
+		document.addEventListener(
+			"load",
+			(event) => {
+				if (event.target instanceof HTMLIFrameElement)
+					void send({ op: "inject" });
+			},
+			true,
+		);
+		maybeStart();
+	}
+
+	window.__wordsExWeb = {
+		rescan() {
+			scan();
+			if (catcher) return;
+			// Сайт могли включить панелью или в другой вкладке, пока стоит предложение.
+			void send<Hello>({ op: "hello" }).then((now) => {
+				if (now?.state === "on") turnOn();
+			});
+		},
+	};
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const m = msg as WebMessage | undefined;
 		if (m?.channel !== WEB) return;
@@ -201,7 +272,8 @@ async function boot() {
 			void session.panel(m.body).then(sendResponse);
 			return true;
 		}
-		if (m.op === "main-frame") setMainFrame(m.frameId);
+		if (m.op === "site-on") turnOn();
+		else if (m.op === "main-frame") setMainFrame(m.frameId);
 		else if (m.op === "key") session?.press(m.key);
 		else if (m.op === "pack-progress") session?.packProgress(m.loaded);
 	});
@@ -211,17 +283,6 @@ async function boot() {
 		void send({ op: "video", video: null });
 	});
 
-	// Верхняя страница зовёт скрипт во все кадры; новый `<iframe>` — повод сделать это снова.
-	if (window === window.top) void send({ op: "inject" });
-	// `load` у `<iframe>` не всплывает, но ловится в capture.
-	document.addEventListener(
-		"load",
-		(event) => {
-			if (event.target instanceof HTMLIFrameElement)
-				void send({ op: "inject" });
-		},
-		true,
-	);
 	for (const type of ["loadedmetadata", "durationchange", "emptied"])
 		document.addEventListener(type, rescanSoon, true);
 	new MutationObserver((mutations) => {
@@ -235,5 +296,6 @@ async function boot() {
 		if (added) rescanSoon();
 	}).observe(document.documentElement, { childList: true, subtree: true });
 	setInterval(scan, POLL_MS);
+	if (hello.state === "on") turnOn();
 	scan();
 }

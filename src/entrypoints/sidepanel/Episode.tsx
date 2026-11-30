@@ -15,6 +15,7 @@ import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
 import { ExportSubtitles } from "./ExportSubtitles";
 import { Peeks } from "./Peeks";
+import { AutoFindAsk } from "./Sites";
 import { WebNames } from "./WebNames";
 import { WebSite } from "./WebSite";
 import { useWebPanel, WebTracks } from "./WebTracks";
@@ -183,11 +184,14 @@ export function Episode() {
 
 function Hint() {
 	return (
-		<p class="empty" data-testid="episode-empty">
-			{t(
-				"Open a video on YouTube or Netflix and turn on Words EX with the button in the player, or turn it on for this site.",
-				"Откройте видео на YouTube или Netflix и включите Words EX кнопкой в плеере или включите его на этом сайте.",
-			)}
-		</p>
+		<>
+			<p class="empty" data-testid="episode-empty">
+				{t(
+					"Open a video on YouTube or Netflix and turn on Words EX with the button in the player, or turn it on for this site.",
+					"Откройте видео на YouTube или Netflix и включите Words EX кнопкой в плеере или включите его на этом сайте.",
+				)}
+			</p>
+			<AutoFindAsk />
+		</>
 	);
 }

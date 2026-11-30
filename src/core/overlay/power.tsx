@@ -476,6 +476,8 @@ export function mountPowerButton(
 	siteTooltip = false,
 	/** Предложение записать аудио в конце серии (27j). */
 	audioPrompt?: AudioPrompt,
+	/** Своя подпись кнопки-предложения (Л8); клавиши E у такой кнопки нет. */
+	ownLabel?: () => string,
 ): {
 	button: HTMLButtonElement;
 	moveTo(container: HTMLElement): void;
@@ -490,6 +492,8 @@ export function mountPowerButton(
 	setChipShift(px: number): void;
 	/** Плашки и вспышка не видны (Л4: кадр перестал быть главным). */
 	setHidden(hidden: boolean): void;
+	/** Снять кнопку, плашки, таймеры и слушатели (Л8). */
+	destroy(): void;
 } {
 	let container = initial;
 	const button = document.createElement("button");
@@ -498,13 +502,14 @@ export function mountPowerButton(
 	button.tabIndex = -1;
 	button.innerHTML = ICON;
 	// E — включить только это видео (этап 3c): клавиша в подсказке, как у кнопок YouTube.
-	button.setAttribute("aria-keyshortcuts", "e");
+	if (!ownLabel) button.setAttribute("aria-keyshortcuts", "e");
 	const ring = button.querySelector("rect");
 	const logo = button.querySelector("image");
-	effect(() => {
+	const disposers: (() => void)[] = [];
+	const unButton = effect(() => {
 		const on = power.enabled.value;
 		const temporary = power.temporary.value;
-		const label = powerText(power);
+		const label = ownLabel?.() ?? powerText(power);
 		const status = translation ? packText(translation.status.value) : "";
 		// Подсказку сайта (YouTube) рисует платформа по `aria-label`; системная — только без неё.
 		if (siteTooltip) button.removeAttribute("title");
@@ -524,6 +529,8 @@ export function mountPowerButton(
 		}
 	});
 
+	disposers.push(unButton);
+
 	const host = document.createElement("div");
 	host.id = "words-ex-controls";
 	if (askBottom) host.style.setProperty("--words-ex-ask-bottom", askBottom);
@@ -533,7 +540,7 @@ export function mountPowerButton(
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
-	followFullscreen(host, () => container);
+	disposers.push(followFullscreen(host, () => container));
 	isolate(host);
 	isolate(button);
 
@@ -551,7 +558,7 @@ export function mountPowerButton(
 		}, NOTICE_MS);
 	};
 	let seen = power.touched.peek();
-	effect(() => {
+	const unTouched = effect(() => {
 		const touched = power.touched.value;
 		const label = powerText(power);
 		if (touched === seen) return;
@@ -567,7 +574,7 @@ export function mountPowerButton(
 		}, FLASH_MS);
 	});
 
-	effect(() => {
+	const unFlash = effect(() => {
 		const shown = flash.value;
 		render(
 			<>
@@ -582,11 +589,15 @@ export function mountPowerButton(
 			mountPoint,
 		);
 	});
-	button.addEventListener("click", () => {
+	disposers.push(unTouched, unFlash);
+	const onClick = (event: MouseEvent) => {
+		// Кнопка-предложение включает сайт: скрипт страницы не должен нажать её сам (Л8).
+		if (ownLabel && !event.isTrusted) return;
 		// Клик — жест пользователя: языковой пакет можно качать только сейчас (F14).
 		translation?.gesture();
 		power.cycle();
-	});
+	};
+	button.addEventListener("click", onClick);
 	return {
 		button,
 		notice(text) {
@@ -609,6 +620,14 @@ export function mountPowerButton(
 		moveTo(next) {
 			container = next;
 			if (!document.fullscreenElement?.contains(host)) next.append(host);
+		},
+		destroy() {
+			for (const dispose of disposers) dispose();
+			clearTimeout(timer);
+			button.removeEventListener("click", onClick);
+			button.remove();
+			render(null, mountPoint);
+			host.remove();
 		},
 	};
 }

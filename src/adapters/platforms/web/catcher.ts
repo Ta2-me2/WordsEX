@@ -1,6 +1,7 @@
 import type { Cue } from "../../../core/cues";
 import { isSubtitleUrl } from "./detect";
 import { readTextTrack } from "./dom";
+import { REPLAY_EVENT, SUBTITLE_EVENT } from "./hook";
 
 // Ловец дорожек кадра (этап Л3, DECISIONS п. 204, 206): файлы субтитров из списка загрузок кадра
 // (буфер Resource Timing и `PerformanceObserver`), `<track>` и `textTracks` главного видео. Следить
@@ -19,6 +20,11 @@ export interface Caught {
 	seenAt: number;
 	/** Прочитать реплики через `textTracks` (`hidden`); нет — читать нечем. */
 	read?: () => Promise<Cue[]>;
+	/**
+	 * Текст файла, пойманный в ответе плеера (`web/hook.ts`, п. 247): качать не нужно, а часто и
+	 * нельзя — одноразовый адрес, прокси.
+	 */
+	text?: string;
 }
 
 export interface Catcher {
@@ -50,6 +56,19 @@ export function createCatcher(now: () => number = Date.now): Catcher {
 		urls.set(url, now());
 		notify();
 	};
+	// Ответы плеера с субтитрами — из MAIN-мира кадра. Пойманное до запуска скрипта сайта
+	// перехватчик повторяет по просьбе.
+	const texts = new Map<string, { text: string; seenAt: number }>();
+	document.addEventListener(SUBTITLE_EVENT, (event) => {
+		try {
+			const { url, text } = JSON.parse(String((event as CustomEvent).detail));
+			if (typeof url !== "string" || typeof text !== "string") return;
+			if (texts.get(url)?.text === text) return;
+			texts.set(url, { text, seenAt: now() });
+			notify();
+		} catch {}
+	});
+	document.dispatchEvent(new CustomEvent(REPLAY_EVENT));
 	for (const entry of performance.getEntriesByType("resource"))
 		note(entry as PerformanceResourceTiming);
 	new PerformanceObserver((list) => {
@@ -75,6 +94,15 @@ export function createCatcher(now: () => number = Date.now): Catcher {
 					url,
 					seenAt,
 					...trackInfo(byUrl.get(url)),
+				});
+			// Отдельный id: адрес из списка загрузок мог не скачаться, а текст есть.
+			for (const [url, { text, seenAt }] of texts)
+				items.push({
+					id: `text:${url}`,
+					url,
+					seenAt,
+					...trackInfo(byUrl.get(url)),
+					text,
 				});
 			// `<track>` отключённой дорожки браузер не качает: файл возьмём сами.
 			for (const el of els) {

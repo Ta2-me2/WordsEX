@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
 	adOverMain,
+	isExcluded,
 	isNewVideo,
+	isPlayerCandidate,
 	isWebHost,
 	pickMainStable,
 	shouldRelay,
 	siteMatch,
+	siteState,
 	type VideoBox,
 	type VideoInfo,
 } from "../../src/adapters/platforms/web/detect";
@@ -206,5 +209,80 @@ describe("shouldRelay", () => {
 			"ShiftRight",
 		] as const)
 			expect(shouldRelay({ ...base, key })).toBe(true);
+	});
+});
+
+describe("isPlayerCandidate (Л8)", () => {
+	it.each([
+		["600 с без субтитров", { durationSec: 600 }, false, true],
+		["599 с без субтитров", { durationSec: 599 }, false, false],
+		["60 с с субтитрами", { durationSec: 60 }, true, true],
+		["59 с с субтитрами", { durationSec: 59 }, true, false],
+		["прямой эфир", { live: true }, true, false],
+		["невидимое", { visible: false }, true, false],
+		["319×180", { width: 319, height: 180 }, true, false],
+		["320×179", { width: 320, height: 179 }, true, false],
+		["320×180", { width: 320, height: 180 }, true, true],
+		["длина неизвестна", { durationSec: null }, true, false],
+		["ровно 12 часов", { durationSec: 43_200 }, false, true],
+		["больше 12 часов", { durationSec: 43_201 }, true, false],
+		["заглушка CNN", { durationSec: 360_000 }, true, false],
+		["заглушка Twitch", { durationSec: 9_223_372_036_855 }, true, false],
+	])("%s", (_, over, subtitles, expected) => {
+		expect(isPlayerCandidate(video(over), subtitles)).toBe(expected);
+	});
+});
+
+describe("isExcluded (Л8)", () => {
+	it.each([
+		["zoom.us", ["zoom.us"], true],
+		["us02web.zoom.us", ["zoom.us"], true],
+		["evil-zoom.us", ["zoom.us"], false],
+		["zoom.us.evil.test", ["zoom.us"], false],
+		["US02.Zoom.US", ["zoom.us"], true],
+		["zoom.us", ["ZOOM.us"], true],
+		["zoom.us.", ["zoom.us"], true],
+		["zoom.us", ["zoom.us."], true],
+		["zoom.us", [], false],
+		["zoom.us", [""], false],
+	])("%s в %j — %s", (host, excluded, expected) => {
+		expect(isExcluded(host, excluded)).toBe(expected);
+	});
+});
+
+describe("siteState (Л8)", () => {
+	const base = {
+		host: "site.test",
+		sites: [] as string[],
+		excluded: [] as string[],
+		auto: true,
+		found: true,
+	};
+	it.each([
+		[
+			"YouTube — всегда off",
+			{ host: "m.youtube.com", sites: ["m.youtube.com"] },
+			"off",
+		],
+		["Netflix — всегда off", { host: "www.netflix.com" }, "off"],
+		["хост неизвестен", { host: "" }, "off"],
+		["включён", { sites: ["site.test"] }, "on"],
+		[
+			"включён при выключенной настройке",
+			{ sites: ["site.test"], auto: false },
+			"on",
+		],
+		[
+			"включён и в исключениях",
+			{ sites: ["site.test"], excluded: ["site.test"] },
+			"on",
+		],
+		["включён без находки", { sites: ["site.test"], found: false }, "on"],
+		["настройка выключена", { auto: false }, "off"],
+		["исключение", { excluded: ["site.test"] }, "off"],
+		["плеер найден", {}, "offer"],
+		["плеера нет", { found: false }, "off"],
+	])("%s", (_, over, expected) => {
+		expect(siteState({ ...base, ...over })).toBe(expected);
 	});
 });
