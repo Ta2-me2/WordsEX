@@ -2,15 +2,22 @@ import { segmentWords } from "../../../core/asr";
 import type { SubtitleSource, VideoStore } from "../../../core/ports";
 import { parseTrackId } from "../../../core/video";
 import {
+	type BRIDGE,
 	type CommonMessage,
 	onBridge,
 	postBridge,
 	type TrackMessage,
 } from "../bridge";
 import { createCachedSource } from "../cache";
+import type { Captions } from "./captions";
 import { parseAsrJson3, parseJson3 } from "./json3";
 
-export type BridgeMessage = CommonMessage | TrackMessage<{ json: unknown }>;
+export type BridgeMessage =
+	| CommonMessage
+	| TrackMessage<{ json: unknown }>
+	/** Субтитры видео для кнопки Practice (F16); ничего не грузит. */
+	| ({ source: typeof BRIDGE; type: "captions" } & Captions)
+	| { source: typeof BRIDGE; type: "captions-ask" };
 
 // MAIN-скрипт ловит `pot` и качает json3, сюда он приходит через postMessage.
 // Автосубтитры — поток слов и его эвристическая нарезка (F1).

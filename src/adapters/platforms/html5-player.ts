@@ -76,6 +76,11 @@ export function createHtml5Player(
 			});
 		},
 		pause: () => video.pause(),
+		rate: () => video.playbackRate,
+		setRate(rate) {
+			video.preservesPitch = true;
+			video.playbackRate = rate;
+		},
 		onFrame: (cb) => void frameCbs.push(cb),
 		onExternal: (cb) => void externalCbs.push(cb),
 		setVideo(next) {

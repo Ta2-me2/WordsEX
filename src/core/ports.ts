@@ -55,6 +55,10 @@ export interface PlayerControl {
 	onExternal(cb: () => void): void;
 	/** Реклама на сайте (F1): `true` — идёт, `false` — кончилась. Сразу при подписке — текущее. */
 	onAd?(cb: (ad: boolean) => void): void;
+	/** Скорость сейчас. */
+	rate?(): number;
+	/** 0,7× у Practice (F16): высота тона сохраняется. */
+	setRate?(rate: number): void;
 }
 
 export interface PlayerChrome {

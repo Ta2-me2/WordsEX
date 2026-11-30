@@ -2,11 +2,7 @@ import { type ReadonlySignal, signal } from "@preact/signals";
 
 const POLL_MS = 500;
 
-/** Видео YouTube по адресу: `/watch?v=…`. */
-export function youtubeVideoId(href: string): string | null {
-	const url = new URL(href);
-	return url.pathname === "/watch" ? url.searchParams.get("v") : null;
-}
+export { youtubeVideoId } from "./youtube/watch-id";
 
 /** Видео Netflix по адресу: `/watch/81946364`. Автопереход на серию меняет адрес. */
 export function netflixVideoId(href: string): string | null {

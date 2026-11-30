@@ -53,7 +53,12 @@ export function attachAudioCollect(deps: {
 	 * ведёт только главный кадр. Нет — отвечает всегда.
 	 */
 	accept?: () => boolean;
-}): void {
+	/** Почему сбор сейчас нельзя (игра Practice); можно — `null`. */
+	blocked?: () => string | null;
+}): {
+	/** Сбор идёт на этой странице. */
+	running(): boolean;
+} {
 	const timeline = createTimeline();
 
 	deps.player.onFrame((ms) =>
@@ -65,6 +70,7 @@ export function attachAudioCollect(deps: {
 	);
 
 	let stopped = false;
+	let running = false;
 
 	/** Кусок после нашей перемотки дошёл до конца шага и всё ещё идёт. */
 	const arrived = (step: CollectStep, startedAt: number) => {
@@ -103,6 +109,19 @@ export function attachAudioCollect(deps: {
 				...(error && { error }),
 			});
 		};
+		const why = deps.blocked?.();
+		if (why) {
+			// Без `onProgress`: плашка «запись» на странице осталась бы висеть.
+			void send({
+				channel: AUDIO_CHANNEL,
+				op: "progress",
+				done: 0,
+				failed: total,
+				total,
+				error: why,
+			});
+			return { done: 0, failed: total };
+		}
 		if (deps.context().videoKey !== videoKey) {
 			progress(0, total, t("the episode changed", "серия сменилась"));
 			return { done: 0, failed: total };
@@ -204,7 +223,13 @@ export function attachAudioCollect(deps: {
 			return;
 		}
 		if (req.op !== "collect-run") return;
-		void collect(req).then(sendResponse);
+		running = true;
+		void collect(req)
+			.finally(() => {
+				running = false;
+			})
+			.then(sendResponse);
 		return true;
 	});
+	return { running: () => running };
 }

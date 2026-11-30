@@ -1,11 +1,12 @@
 import { defineContentScript } from "#imports";
 import { askCache, BRIDGE } from "../adapters/platforms/bridge";
 import { isAdShowing, whenNoAd } from "../adapters/platforms/youtube/ads";
-import { hasJson3Text } from "../adapters/platforms/youtube/json3";
 import {
-	type VideoDetails,
-	youtubeMeta,
-} from "../adapters/platforms/youtube/meta";
+	captionsOf,
+	type PlayerResponse,
+} from "../adapters/platforms/youtube/captions";
+import { hasJson3Text } from "../adapters/platforms/youtube/json3";
+import { youtubeMeta } from "../adapters/platforms/youtube/meta";
 import type { BridgeMessage } from "../adapters/platforms/youtube/source";
 import {
 	type CaptionTrack,
@@ -20,18 +21,17 @@ import {
 	transcriptRequest,
 	transcriptToJson3,
 } from "../adapters/platforms/youtube/transcript";
+import { youtubeVideoId } from "../adapters/platforms/youtube/watch-id";
 
 interface YtPlayer extends HTMLElement {
-	getPlayerResponse?: () => {
-		videoDetails?: VideoDetails;
-		captions?: {
-			playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] };
-		};
-	};
+	getPlayerResponse?: () => PlayerResponse;
 	toggleSubtitles?: () => void;
 }
 
 const POT_WAIT_MS = 5000;
+// После SPA-перехода плеер отдаёт ответ прежнего видео ещё до 0,4 с (живая проверка 30.11.2026).
+const CAPTIONS_POLL_MS = 250;
+const CAPTIONS_WAIT_MS = 15_000;
 
 // MAIN world на document_start: ловим `pot` из запроса самого плеера к timedtext (F1).
 export default defineContentScript({
@@ -185,18 +185,35 @@ export default defineContentScript({
 				post({ source: BRIDGE, type: "no-track", videoId, reason: "broken" });
 		};
 
+		// Кнопка Practice (F16): есть ли английская дорожка. Только чтение — и на выключенном EX.
+		let captionsRun = 0;
+		const sendCaptions = () => {
+			const mine = ++captionsRun;
+			const until = Date.now() + CAPTIONS_WAIT_MS;
+			const check = () => {
+				if (mine !== captionsRun) return;
+				const id = youtubeVideoId(location.href);
+				if (id === null) return;
+				const player = document.getElementById(
+					"movie_player",
+				) as YtPlayer | null;
+				const captions = captionsOf(player?.getPlayerResponse?.(), id);
+				if (captions) post({ source: BRIDGE, type: "captions", ...captions });
+				else if (Date.now() < until) setTimeout(check, CAPTIONS_POLL_MS);
+			};
+			check();
+		};
+
 		document.addEventListener("yt-navigate-finish", (event) => {
 			lastNav = (event as CustomEvent).detail ?? null;
+			sendCaptions();
 			if (on) void load();
 		});
 		window.addEventListener("message", (event) => {
 			const msg = event.data as BridgeMessage | undefined;
-			if (
-				event.source !== window ||
-				msg?.source !== BRIDGE ||
-				msg.type !== "power"
-			)
-				return;
+			if (event.source !== window || msg?.source !== BRIDGE) return;
+			if (msg.type === "captions-ask") return sendCaptions();
+			if (msg.type !== "power") return;
 			on = msg.on;
 			// Включили — загружаем; выключили — отменяем загрузку, если она идёт.
 			if (on) void load();

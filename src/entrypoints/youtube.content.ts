@@ -1,10 +1,13 @@
-import { effect } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { defineContentScript } from "#imports";
 import { attachAudioPrompt } from "../adapters/audio/audio-prompt-page";
 import { attachAudioCollect } from "../adapters/audio/collect-page";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
+import { watchCaptions } from "../adapters/platforms/youtube/captions-client";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
+import { mountPracticeButton } from "../adapters/platforms/youtube/practice-button";
+import { createPracticePage } from "../adapters/platforms/youtube/practice-page";
 import { createYoutubeSource } from "../adapters/platforms/youtube/source";
 import { listenReplay } from "../adapters/replay";
 import {
@@ -39,12 +42,14 @@ import {
 	loadUiLang,
 	MEANINGS_KEY,
 	meaningsLang,
+	t,
 	UI_LANG_KEY,
 } from "../core/i18n";
 import { createKnown } from "../core/known";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
+import { mountPracticePanel } from "../core/practice/ui/mount";
 import { createScene } from "../core/scene";
 import { startSession } from "../core/session";
 import { loadSubtitleStyle, SUBTITLE_STYLE_KEY } from "../core/subtitle-style";
@@ -78,10 +83,13 @@ export default defineContentScript({
 		const { video, container } = await whenPlayer();
 		const player = createYoutubePlayer(video, container);
 		// Вкл/выкл навсегда — общее для вкладок, E — только это видео (этап 3c).
+		const videoId = watchVideoId(youtubeVideoId);
+		// Страница занята игрой Practice (F16).
+		const practice = signal(false);
 		const tab = createPowerState({
 			store: powerStore(),
 			session: pageSessionStorage(),
-			videoId: watchVideoId(youtubeVideoId),
+			videoId,
 		});
 		const db = createDbClient();
 		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
@@ -159,7 +167,7 @@ export default defineContentScript({
 		const audioPrompt = attachAudioPrompt({
 			player,
 			video: () => video,
-			enabled: () => tab.enabled.peek(),
+			enabled: () => tab.enabled.peek() && !practice.peek(),
 			context: () => context(),
 			store: db,
 		});
@@ -174,12 +182,14 @@ export default defineContentScript({
 		chrome.placeButton(button);
 		chrome.onControls(overlay.setControls);
 		chrome.onAskSpace?.(setAskSpace);
-		attachAudioCollect({
+		const collect = attachAudioCollect({
 			player,
 			video: () => video,
 			release: () => release(),
 			context: () => context(),
 			onProgress: (p) => audioPrompt.progress(p),
+			blocked: () =>
+				practice.peek() ? t("Practice is open", "открыта Practice") : null,
 		});
 		const session = startSession({
 			player,
@@ -190,6 +200,8 @@ export default defineContentScript({
 			translation,
 			hoverPause,
 			diary: db,
+			practice,
+			acceptKey: () => !practice.peek(),
 		});
 		release = session.release;
 		context = session.context;
@@ -197,8 +209,35 @@ export default defineContentScript({
 		listenReplay(replay);
 		// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели.
 		effect(() => {
-			const text = tab.enabled.value ? missingText(subtitles.value) : null;
+			const text =
+				tab.enabled.value && !practice.value
+					? missingText(subtitles.value)
+					: null;
 			if (text) notice(`Words EX: ${text}`);
+		});
+		// Practice (F16): кнопка не зависит от кнопки Words EX, нужна только английская дорожка.
+		const captions = watchCaptions(videoId);
+		const page = createPracticePage({
+			container,
+			player,
+			videoId,
+			active: practice,
+			blocked: () =>
+				collect.running()
+					? t("Stop collecting audio first", "Сначала остановите сбор аудио")
+					: null,
+			notice,
+			mountPanel: (onStop) =>
+				mountPracticePanel({
+					title: captions.peek()?.title ?? "",
+					subtitles,
+					onStop,
+				}),
+		});
+		mountPracticeButton({
+			visible: computed(() => !!captions.value?.kind),
+			active: practice,
+			onClick: () => void page.enter(),
 		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },

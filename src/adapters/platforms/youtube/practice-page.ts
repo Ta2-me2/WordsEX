@@ -1,0 +1,152 @@
+import { effect, type ReadonlySignal, type Signal } from "@preact/signals";
+import type { PlayerControl } from "../../../core/ports";
+import type { PracticePanel } from "../../../core/practice/ui/mount";
+import { createPracticeGuard } from "./practice-guard";
+
+/** «Slower» (F16). */
+export const SLOW_RATE = 0.7;
+
+const ATTR = "data-words-ex-practice";
+const ON = `html[${ATTR}]`;
+
+// Режим страницы одним CSS (Д0, вариант A): плеер в DOM не переносится. Без чёрного фона у плеера
+// сквозь поля по бокам видео видна страница.
+const CSS = `
+${ON} { overflow: hidden !important; }
+${ON} :is(#masthead-container, #secondary, #below, ytd-mini-guide-renderer, tp-yt-app-drawer,
+	#cinematics-container, ytd-miniplayer, #words-ex-overlay, #words-ex-controls,
+	.ytp-fullscreen-button, .ytp-size-button, .ytp-miniplayer-button,
+	.ytp-caption-window-container) { display: none !important; }
+${ON} #movie_player {
+	position: fixed !important; inset: 0 0 auto 0 !important; width: 100vw !important;
+	height: 55vh !important; z-index: 3000 !important; border-radius: 0 !important;
+	background: #000 !important;
+}
+${ON} #words-ex-practice-panel {
+	position: fixed !important; inset: 55vh 0 0 0 !important; z-index: 3001 !important;
+}
+${ON} #words-ex-practice-layer {
+	position: absolute !important; inset: 0 !important; z-index: 60 !important;
+}
+${ON} #movie_player.ad-showing > #words-ex-practice-layer { pointer-events: none !important; }`;
+
+/** Игра на странице YouTube (F16): видео сверху, панель под ним; вход и выход без следов. */
+export function createPracticePage(deps: {
+	container: HTMLElement;
+	player: PlayerControl;
+	videoId: ReadonlySignal<string | null>;
+	/** Игра открыта; тот же сигнал, что у сессии. */
+	active: Signal<boolean>;
+	/** Почему войти нельзя; можно — `null`. */
+	blocked(): string | null;
+	notice(text: string): void;
+	mountPanel(onStop: () => void): PracticePanel;
+}): { enter(): Promise<void>; exit(): void; slow(on: boolean): void } {
+	const { container, player, videoId, active } = deps;
+	let entering = false;
+	let ad = false;
+	// Скорость до замедления, а не на входе: в рекламе она чужая.
+	let savedRate: number | null = null;
+	let opened: {
+		id: string;
+		scrollY: number;
+		destroy(): void;
+	} | null = null;
+
+	const resize = () => window.dispatchEvent(new Event("resize"));
+
+	const slow = (on: boolean) => {
+		if (on && savedRate === null) {
+			savedRate = player.rate?.() ?? 1;
+			player.setRate?.(SLOW_RATE);
+		} else if (!on && savedRate !== null) {
+			player.setRate?.(savedRate);
+			savedRate = null;
+		}
+	};
+
+	const leave = (samePage: boolean) => {
+		if (!opened) return;
+		const { scrollY, destroy } = opened;
+		opened = null;
+		slow(false);
+		destroy();
+		active.value = false;
+		// YouTube сам размер видео не пересчитывает (Д0) — и на входе, и на выходе.
+		resize();
+		if (!samePage) return;
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				if (!active.peek()) window.scrollTo(0, scrollY);
+			}),
+		);
+	};
+	const exit = () => leave(true);
+
+	const open = (id: string) => {
+		const scrollY = window.scrollY;
+		const style = document.createElement("style");
+		style.id = "words-ex-practice-style";
+		style.textContent = CSS;
+		document.head.append(style);
+		document.documentElement.setAttribute(ATTR, "");
+		const layer = document.createElement("div");
+		layer.id = "words-ex-practice-layer";
+		container.append(layer);
+		const panel = deps.mountPanel(exit);
+		const guard = createPracticeGuard({
+			host: panel.host,
+			layer,
+			isAd: () => ad,
+			onEscape: exit,
+			focus: () => panel.focus(),
+		});
+		opened = {
+			id,
+			scrollY,
+			destroy() {
+				guard.destroy();
+				panel.destroy();
+				layer.remove();
+				style.remove();
+				document.documentElement.removeAttribute(ATTR);
+			},
+		};
+		active.value = true;
+		if (!ad) player.pause();
+		resize();
+		panel.focus();
+	};
+
+	const enter = async () => {
+		if (active.peek() || entering) return;
+		const why = deps.blocked();
+		if (why) return deps.notice(why);
+		entering = true;
+		try {
+			const id = videoId.peek();
+			if (document.fullscreenElement)
+				await document.exitFullscreen().catch(() => undefined);
+			if (id === null || videoId.peek() !== id || deps.blocked()) return;
+			open(id);
+		} finally {
+			entering = false;
+		}
+	};
+
+	player.onAd?.((on) => {
+		ad = on;
+	});
+	// Пока игры нет (Д3 заменит её ходом), видео стоит: и после рекламы, и если его запустил чат
+	// попапа, закрываясь.
+	player.onFrame(() => {
+		if (active.peek() && !ad && !player.paused()) player.pause();
+	});
+	// Другое видео: страница уже не та, прокрутку не возвращаем.
+	document.addEventListener("yt-navigate-start", () => leave(false));
+	effect(() => {
+		const id = videoId.value;
+		if (opened && opened.id !== id) leave(false);
+	});
+	return { enter, exit, slow };
+}

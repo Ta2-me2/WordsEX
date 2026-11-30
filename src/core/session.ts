@@ -1,4 +1,4 @@
-import { effect, type ReadonlySignal, signal } from "@preact/signals";
+import { computed, effect, type ReadonlySignal, signal } from "@preact/signals";
 import { type AsrWord, llmPhrases, phrasesOf } from "./asr";
 import { cleanCues } from "./clean";
 import type { Cue } from "./cues";
@@ -91,17 +91,33 @@ export function startSession(deps: {
 	diary?: DiaryStore;
 	/** Брать ли клавиши этого документа; нет — берём всегда (Л4b: кадр перестал быть главным). */
 	acceptKey?: () => boolean;
+	/**
+	 * Страница занята игрой Practice (F16): дорожка нужна и на выключенном расширении, а навигация
+	 * и оверлей молчат, как в рекламе. Перевод она не запускает (DECISIONS п. 252).
+	 */
+	practice?: ReadonlySignal<boolean>;
 }): {
 	subtitles: ReadonlySignal<Subtitles>;
 	replay(videoKey: string, startMs: number): void;
 	/** Чужое управление плеером (сбор аудио, этап 22): подсмотр и его пауза отменяются. */
 	release(): void;
 	/** Серия и фразы вкладки сейчас: сбор аудио режет клипы по соседним фразам. */
-	context(): { videoKey?: string; cues: readonly Cue[] };
+	context(): {
+		videoKey?: string;
+		trackKey?: string;
+		cues: readonly Cue[];
+		/** Поток слов автосубтитров. */
+		words?: readonly AsrWord[];
+	};
 	/** Клавиша из другого кадра (Л4b): true — наша, сайту не уходит. */
 	press(key: Key): boolean;
 } {
 	const { player, source, overlay, tab, label, translation } = deps;
+	const practice = deps.practice ?? signal(false);
+	// Кому нужна дорожка. `computed`: вход в игру при включённом расширении сайт заново не грузит.
+	const holding = computed(() => tab.enabled.value || practice.value);
+	// Дорожка для перевода: расширение могли включить, когда она уже пришла для игры.
+	let lastTrack: Parameters<TranslationControl["setTrack"]>[0] = null;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
 	let hover = HOVER_IDLE;
 	let cues: Cue[] = [];
@@ -180,6 +196,7 @@ export function startSession(deps: {
 		raws = new Map();
 		setCues([]);
 		asr = null;
+		lastTrack = null;
 		subtitles.value = { kind: "waiting" };
 		translation?.setTrack(null);
 		run(onReset(state));
@@ -208,16 +225,16 @@ export function startSession(deps: {
 		// фразу текущего места показываем сразу.
 		if (state.kind === "follow" && cues.length)
 			run(onFrame(state, player.currentMs(), cues));
-		translation?.setTrack(
-			track && cues.length && tab.enabled.peek()
+		lastTrack =
+			track && cues.length
 				? {
 						trackKey: track.trackKey,
 						videoKey: track.videoKey,
 						cues,
 						...(track.words && { words: track.words }),
 					}
-				: null,
-		);
+				: null;
+		translation?.setTrack(tab.enabled.peek() ? lastTrack : null);
 	});
 
 	// Пришла нарезка LLM (из кэша или пачкой) — фразы меняются, навигация переносится на них.
@@ -263,6 +280,7 @@ export function startSession(deps: {
 	);
 
 	const press = (key: Key): boolean => {
+		if (practice.peek()) return false;
 		// Правый Shift трогает видео сам: пауза больше не от наведения.
 		if (key === "ShiftRight") hover = hoverExternal();
 		// E — цикл режимов только для этого видео (этап 27). Нажатие — жест: пакет Chrome можно качать.
@@ -323,17 +341,19 @@ export function startSession(deps: {
 		const on = tab.enabled.value;
 		// Включение перевод не запускает: источник сейчас пришлёт дорожку заново.
 		if (!on) translation?.setTrack(null);
+		// Включили в другой вкладке во время игры: дорожка уже здесь, источник её не пришлёт.
+		else if (practice.peek()) translation?.setTrack(lastTrack);
 		run(
 			onPower(
 				state,
-				on && !ad.peek(),
+				on && !ad.peek() && !practice.peek(),
 				tab.mode.peek(),
 				player.currentMs(),
 				cues,
 			),
 		);
-		source.setActive(on);
 	});
+	effect(() => source.setActive(holding.value));
 	// Реклама (F1): как у выключенного расширения; перевод и источник идут дальше.
 	let wasAd = false;
 	effect(() => {
@@ -349,7 +369,24 @@ export function startSession(deps: {
 		run(
 			onPower(
 				state,
-				tab.enabled.peek() && !showing,
+				tab.enabled.peek() && !showing && !practice.peek(),
+				tab.mode.peek(),
+				player.currentMs(),
+				cues,
+			),
+		);
+	});
+	// Practice (F16): навигация выключена тем же путём, что и в рекламе.
+	let wasPractice = false;
+	effect(() => {
+		const playing = practice.value;
+		if (playing === wasPractice) return;
+		wasPractice = playing;
+		hover = hoverExternal();
+		run(
+			onPower(
+				state,
+				tab.enabled.peek() && !ad.peek() && !playing,
 				tab.mode.peek(),
 				player.currentMs(),
 				cues,
@@ -365,7 +402,7 @@ export function startSession(deps: {
 		subtitles,
 		// Фраза из дневника (F7). Чужая серия — панель не успела узнать об автопереходе.
 		replay(key, startMs) {
-			if (key !== videoKey) return;
+			if (practice.peek() || key !== videoKey) return;
 			hover = hoverExternal();
 			run(onReplay(state, startMs, cues));
 		},
@@ -373,7 +410,15 @@ export function startSession(deps: {
 			hover = hoverExternal();
 			run(onExternal(state));
 		},
-		context: () => ({ ...(videoKey && { videoKey }), cues }),
+		context: () => {
+			const current = subtitles.peek();
+			return {
+				...(videoKey && { videoKey }),
+				...(current.kind === "track" && { trackKey: current.trackKey }),
+				cues,
+				...(asr && { words: asr.words }),
+			};
+		},
 		press,
 	};
 }

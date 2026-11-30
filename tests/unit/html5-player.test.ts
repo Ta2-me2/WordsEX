@@ -94,6 +94,16 @@ describe("createHtml5Player", () => {
 		expect(player.paused()).toBe(true);
 	});
 
+	it("скорость: высота тона сохраняется", () => {
+		const v = fakeVideo();
+		v.video.playbackRate = 1.25;
+		const player = createHtml5Player(v.video);
+		expect(player.rate?.()).toBe(1.25);
+		player.setRate?.(0.7);
+		expect(v.video.playbackRate).toBe(0.7);
+		expect(v.video.preservesPitch).toBe(true);
+	});
+
 	it("setVideo: время и события — с нового видео, старого — игнорируются", () => {
 		const a = fakeVideo();
 		const b = fakeVideo();

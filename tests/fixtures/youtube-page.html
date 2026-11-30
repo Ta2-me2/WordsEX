@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>fake youtube</title>
-<style>.ytp-right-controls{display:flex}.ytp-button{width:48px;height:48px}#movie_player{position:relative;padding-bottom:48px}.ytp-chrome-bottom{position:absolute;left:0;right:0;bottom:0;height:48px}.ytp-chrome-controls{display:flex}.ytp-tooltip{position:absolute;white-space:nowrap;opacity:0}.ytp-tooltip:not([aria-hidden="true"]){opacity:1}.ytp-tooltip-title{display:none}.ytp-tooltip-bottom-text{display:flex}</style></head>
+<style>.ytp-right-controls{display:flex}.ytp-button{width:48px;height:48px}#movie_player{position:relative;box-sizing:border-box;padding-bottom:48px}.ytp-chrome-bottom{position:absolute;left:0;right:0;bottom:0;height:48px}.ytp-chrome-controls{display:flex}.ytp-tooltip{position:absolute;white-space:nowrap;opacity:0}.ytp-tooltip:not([aria-hidden="true"]){opacity:1}.ytp-tooltip-title{display:none}.ytp-tooltip-bottom-text{display:flex}</style></head>
 <body>
 <div id="movie_player">
 	<div id="fs-box"><video src="/e2e/video.webm" muted width="320" height="180"></video></div>
@@ -16,6 +16,10 @@
 <button type="button" id="fs-player" onclick="document.getElementById('movie_player').requestFullscreen()">fs player</button>
 <button type="button" id="fs-box-btn" onclick="document.getElementById('fs-box').requestFullscreen()">fs box</button>
 <input id="search" type="text">
+<!-- Practice (Д2): шапка, рекомендации и ряд кнопок под видео. Ряд рисуется позже плеера. -->
+<div id="masthead-container"></div>
+<div id="secondary"></div>
+<ytd-watch-metadata style="display:block"><div id="top-level-buttons-computed" style="display:flex"></div></ytd-watch-metadata>
 <script>
 	// Минимальный двойник плеера YouTube: ровно то, что читает расширение.
 	window.__siteKeys = [];
@@ -62,10 +66,14 @@
 	const pageData = (id) => ({ currentVideoEndpoint: { watchEndpoint: { videoId: id } }, engagementPanels: [{ engagementPanelSectionListRenderer: { content: { continuationItemRenderer: { continuationEndpoint: { getTranscriptEndpoint: { params: "e2e-params-" + id } } } } } }] });
 	window.ytInitialData = pageData(videoId);
 	window.ytcfg = { get: (k) => (k === "INNERTUBE_CLIENT_VERSION" ? "2.20261105.00.00" : undefined) };
+	// `slow=1`: первые 500 мс плеер отдаёт ответ прежнего видео, как после SPA-перехода (Д2).
+	const slowUntil = new URLSearchParams(location.search).get("slow") === "1" ? performance.now() + 500 : 0;
 	player.getPlayerResponse = () => ({
-		videoDetails: { videoId, title: `E2E video ${videoId}`, author: "E2E channel", lengthSeconds: "20" },
+		videoDetails: { ...(videoId === "e2live" && { isLive: true }), videoId: performance.now() < slowUntil ? "previous" : videoId, title: `E2E video ${videoId}`, author: "E2E channel", lengthSeconds: "20" },
 		// `e2asr` — только автосубтитры на английском, дорожка от людей — не английская (этап 11).
-		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2none" ? [] : videoId === "e2asr" ? [
+		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2none" ? [] : videoId === "e2de" ? [
+			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
+		] : videoId === "e2asr" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en&kind=asr", languageCode: "en", kind: "asr" },
 		] : [
@@ -73,15 +81,27 @@
 		] } },
 	});
 	// Как настоящий плеер: сам запрашивает timedtext с pot.
+	window.__ccToggles = 0;
 	player.toggleSubtitles = () => {
+		window.__ccToggles++;
 		fetch("/api/timedtext?v=" + videoId + "&lang=en&pot=e2e-pot").catch(() => {});
 	};
 	player.toggleSubtitles();
+
+	// Ряд лайка и «Share» (Д2): YouTube рисует его заново вместе с чужими узлами в нём.
+	window.__drawRow = () => {
+		document.querySelector("#top-level-buttons-computed").innerHTML =
+			'<button type="button" style="width:40px;height:40px" aria-label="Share"></button>';
+	};
+	setTimeout(window.__drawRow, 300);
 
 	// Как настоящий YouTube: SPA-переход меняет адрес (по нему Words EX узнаёт видео, этап 3c).
 	window.__navigate = (id) => {
 		videoId = id;
 		history.pushState({}, "", `/watch?v=${id}`);
+		document.dispatchEvent(new Event("yt-navigate-start"));
+		document.querySelector("#top-level-buttons-computed").innerHTML = "";
+		window.__drawRow();
 		document.dispatchEvent(new CustomEvent("yt-navigate-finish", { detail: { response: { response: pageData(id) } } }));
 	};
 	window.addEventListener("DOMContentLoaded", () =>

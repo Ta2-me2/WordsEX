@@ -4914,3 +4914,391 @@ test("редактор субтитров: ширина и высота полз
 		await expect.poll(async () => (await readStyle(context))?.box?.w).toBe(1);
 	});
 });
+
+// Этап Д2: кнопка Practice и режим страницы (F16).
+const practiceButton = (page: Page) => page.locator("#words-ex-practice");
+const practicePanel = (page: Page) => page.locator("#words-ex-practice-panel");
+const practiceLayer = (page: Page) => page.locator("#words-ex-practice-layer");
+const practiceStatus = (page: Page) => page.getByTestId("practice-status");
+const callPage = (page: Page, name: string, ...args: unknown[]) =>
+	page.evaluate(
+		([fn, rest]) =>
+			(window as unknown as Record<string, (...a: unknown[]) => void>)[fn]?.(
+				...rest,
+			),
+		[name, args] as const,
+	);
+const pageValue = <T>(page: Page, name: string) =>
+	page.evaluate(
+		(key) => (window as unknown as Record<string, unknown>)[key] as unknown,
+		name,
+	) as Promise<T>;
+
+async function enterPractice(page: Page, status = "5 lines") {
+	await practiceButton(page).click();
+	await expect(practiceStatus(page)).toHaveText(status);
+	await expect.poll(async () => (await state(page)).paused).toBe(true);
+}
+
+/** Следы игры на странице: атрибут, слой, панель, стили. */
+const practiceTraces = (page: Page) =>
+	page.evaluate(
+		() =>
+			document.querySelectorAll(
+				"html[data-words-ex-practice], #words-ex-practice-layer, #words-ex-practice-panel, #words-ex-practice-style",
+			).length,
+	);
+
+const pageLook = (page: Page) =>
+	page.evaluate(() => {
+		const box = document
+			.getElementById("movie_player")
+			?.getBoundingClientRect();
+		const video = document.querySelector("video");
+		return {
+			x: Math.round(box?.x ?? -1),
+			y: Math.round(box?.y ?? -1),
+			w: Math.round(box?.width ?? -1),
+			h: Math.round(box?.height ?? -1),
+			scrollY: Math.round(scrollY),
+			rate: video?.playbackRate,
+		};
+	});
+
+/** Длинная прокрученная страница и скорость 1,25 — их выход обязан вернуть. */
+async function prepareLook(page: Page) {
+	await page.evaluate(() => {
+		const tall = document.createElement("div");
+		tall.style.height = "3000px";
+		document.body.append(tall);
+		scrollTo(0, 60);
+		const video = document.querySelector("video");
+		if (video) video.playbackRate = 1.25;
+	});
+	await expect(practiceButton(page)).toBeVisible();
+	return pageLook(page);
+}
+
+test("Д2: кнопка Practice — только у видео с английской дорожкой", async () => {
+	for (const [id, shown] of [
+		["e2e", true],
+		["e2asr", true],
+		["e2none", false],
+		["e2de", false],
+		["e2live", false],
+		["e2e&slow=1", true],
+	] as const)
+		await withExtension(BUILD_DIR, async (context) => {
+			const { page } = await openFakeYoutube(context, false, { id, ready: "" });
+			if (shown) await expect(practiceButton(page)).toBeVisible();
+			else {
+				await page.waitForTimeout(2000);
+				await expect(practiceButton(page)).toHaveCount(0);
+			}
+		});
+});
+
+test("Д2: кнопка переживает перерисовку ряда и SPA-переход", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false);
+		await expect(practiceButton(page)).toContainText("Practice");
+		await callPage(page, "__drawRow");
+		await expect(practiceButton(page)).toBeVisible();
+		await callPage(page, "__navigate", "e2b");
+		await expect(practiceButton(page)).toBeVisible();
+		await expect(practiceButton(page)).toHaveCount(1);
+		await expect(practiceButton(page)).not.toHaveAttribute("data-compact");
+		await page.setViewportSize({ width: 700, height: 720 });
+		await expect(practiceButton(page)).toHaveAttribute("data-compact", "");
+		await callPage(page, "__navigate", "e2none");
+		await expect(practiceButton(page)).toHaveCount(0);
+	});
+});
+
+test("Д2: EX выключен — до нажатия сайт не тронут; Esc возвращает всё", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const json3: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("fmt=json3")) json3.push(r.url());
+		});
+		const { page } = await openFakeYoutube(context, false);
+		await expect(nativeCaptions(page)).toBeVisible();
+		const before = await prepareLook(page);
+		await page.waitForTimeout(1000);
+		expect(json3).toHaveLength(0);
+		expect(await pageValue(page, "__ccToggles")).toBe(1);
+
+		await enterPractice(page);
+		expect(json3).toHaveLength(1);
+		expect(await practiceTraces(page)).toBe(4);
+		await expect(nativeCaptions(page)).toBeHidden();
+		const view = page.viewportSize() ?? { width: 0, height: 0 };
+		const inside = await pageLook(page);
+		expect([inside.x, inside.y, inside.w]).toEqual([0, 0, view.width]);
+		const panel = await practicePanel(page).boundingBox();
+		expect(Math.round(panel?.y ?? 0)).toBe(inside.h);
+		expect(Math.round((panel?.y ?? 0) + (panel?.height ?? 0))).toBe(
+			view.height,
+		);
+
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await expect.poll(() => pageLook(page)).toEqual(before);
+		await expect(nativeCaptions(page)).toBeVisible();
+		expect(await powerMode(page)).toBe("off");
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+		expect(await pageValue(page, "__siteKeyups")).toEqual([]);
+		await page.waitForTimeout(500);
+		expect((await state(page)).paused).toBe(true);
+	});
+});
+
+test("Д2: EX «всегда», «Stop» — плашка и режим вернулись, субтитры заново не грузились", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const json3: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("fmt=json3")) json3.push(r.url());
+		});
+		const { page } = await openFakeYoutube(context);
+		await setPower(page, true, "always");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 4500);
+		await expect(cueText(page)).toHaveText("Second line.");
+		const before = await prepareLook(page);
+
+		await enterPractice(page);
+		await expect(cueText(page)).toHaveCount(0);
+		await page.getByTestId("practice-stop").click();
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await expect.poll(() => pageLook(page)).toEqual(before);
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expect(nativeCaptions(page)).toBeHidden();
+		expect(await powerMode(page)).toBe("always");
+		expect(json3).toHaveLength(1);
+		expect((await state(page)).paused).toBe(true);
+	});
+});
+
+test("Д2: EX «на слух» — в игре ← молчит, после выхода работает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		await setTime(page, 5500);
+		await enterPractice(page);
+		const { ms } = await state(page);
+		await page.keyboard.press("ArrowLeft");
+		await page.waitForTimeout(300);
+		expect((await state(page)).ms).toBe(ms);
+		await expect(cueText(page)).toHaveCount(0);
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+	});
+});
+
+test("Д2: клавиши и клики игры не доходят до сайта", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false);
+		await enterPractice(page);
+		const clear = () =>
+			page.evaluate(() => {
+				const w = window as unknown as Record<string, unknown[]>;
+				for (const name of ["__siteKeys", "__siteKeyups"]) {
+					const list = w[name];
+					if (list) list.length = 0;
+				}
+			});
+		await clear();
+		const before = await state(page);
+		const clicks = await pageValue<number>(page, "__videoClicks");
+		const keys = ["k", "m", "f", "j", "Space", "ArrowLeft", "5"];
+		for (const key of keys) await page.keyboard.press(key);
+		const layer = await practiceLayer(page).boundingBox();
+		if (!layer) throw new Error("нет слоя");
+		// Клик по видео, потом те же клавиши: фокус панели не теряется.
+		for (const key of keys) {
+			await page.mouse.click(layer.x + layer.width / 2, layer.y + 60);
+			await page.keyboard.press(key);
+		}
+		// Фокус на кнопке плеера под слоем.
+		for (const key of keys) {
+			await page.locator(".ytp-play-button").focus();
+			await page.keyboard.press(key);
+		}
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+		expect(await pageValue(page, "__siteKeyups")).toEqual([]);
+		expect(await pageValue(page, "__videoClicks")).toBe(clicks);
+		expect(await state(page)).toEqual(before);
+		expect(await practiceTraces(page)).toBe(4);
+
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await page.keyboard.press("k");
+		expect(await pageValue(page, "__siteKeys")).toEqual(["k"]);
+	});
+});
+
+test("Д2: другое видео закрывает игру, на нём можно войти снова", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false);
+		const before = await prepareLook(page);
+		await enterPractice(page);
+		await callPage(page, "__navigate", "e2b");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		expect((await pageLook(page)).rate).toBe(before.rate);
+		expect(await powerMode(page)).toBe("off");
+		await expect(nativeCaptions(page)).toBeVisible();
+		await enterPractice(page, "1 line");
+		expect(await practiceTraces(page)).toBe(4);
+	});
+});
+
+test("Д2: из полного экрана — закрывает его; в игре он не открывается", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false);
+		await expect(practiceButton(page)).toBeVisible();
+		await page.evaluate(() => {
+			document
+				.getElementById("movie_player")
+				?.addEventListener("dblclick", (e) =>
+					(e.currentTarget as HTMLElement).requestFullscreen(),
+				);
+		});
+		const full = () => page.evaluate(() => !!document.fullscreenElement);
+		await page.locator("#fs-player").click();
+		await expect.poll(full).toBe(true);
+		await practiceButton(page).evaluate((b: HTMLElement) => b.click());
+		await expect.poll(() => practiceTraces(page)).toBe(4);
+		expect(await full()).toBe(false);
+		const layer = await practiceLayer(page).boundingBox();
+		if (!layer) throw new Error("нет слоя");
+		await page.mouse.dblclick(layer.x + layer.width / 2, layer.y + 60);
+		await page.waitForTimeout(500);
+		expect(await full()).toBe(false);
+	});
+});
+
+test("Д2: реклама — слой пропускает мышь; после неё видео снова стоит", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false);
+		await enterPractice(page);
+		const top = () =>
+			page.evaluate(
+				() => document.elementFromPoint(innerWidth / 2, innerHeight / 4)?.id,
+			);
+		expect(await top()).toBe("words-ex-practice-layer");
+		await setAd(page, true);
+		expect(await top()).not.toBe("words-ex-practice-layer");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
+		await page.waitForTimeout(500);
+		expect((await state(page)).paused).toBe(false);
+		await setAd(page, false);
+		expect(await top()).toBe("words-ex-practice-layer");
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+	});
+});
+
+const collectState = async (context: BrowserContext) => {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async () => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					session: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		const key = "words-ex:audio-collect";
+		return (await chrome.storage.session.get(key))[key] as
+			| { error?: string; finishedAt?: number }
+			| undefined;
+	});
+};
+
+test("Д2: во время «Собрать аудио» войти нельзя, сбор доходит до конца", async () => {
+	test.setTimeout(90_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openFakeYoutube(context);
+			for (let i = 0; i < CUES.length; i++) await peekIdiomCue(page, i);
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2e");
+			await expect(collectButton(panel)).toBeEnabled({ timeout: 10_000 });
+			await collectButton(panel).click();
+			await page.bringToFront();
+			await expect
+				.poll(async () => (await readAudio(context)).length, {
+					timeout: 30_000,
+				})
+				.toBeGreaterThan(0);
+			await practiceButton(page).click();
+			await expect(page.getByTestId("flash")).toContainText(
+				"Stop collecting audio first",
+			);
+			expect(await practiceTraces(page)).toBe(0);
+			await expect
+				.poll(async () => (await readAudio(context)).length, {
+					timeout: 60_000,
+				})
+				.toBe(5);
+			// Сбор кончился — войти можно.
+			await expect
+				.poll(async () => (await collectState(context))?.finishedAt)
+				.toBeTruthy();
+			await enterPractice(page);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+test("Д2: из игры «Собрать аудио» не начинается", async () => {
+	test.setTimeout(60_000);
+	await withExtension(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openFakeYoutube(context);
+			await peekIdiomCue(page, 0);
+			await useTone(context);
+			await enterPractice(page);
+			const { ms } = await state(page);
+			const panel = await openEpisodePanel(context, id, "youtube:e2e");
+			await expect(collectButton(panel)).toBeEnabled({ timeout: 10_000 });
+			await collectButton(panel).click();
+			await expect
+				.poll(async () => (await collectState(context))?.finishedAt, {
+					timeout: 15_000,
+				})
+				.toBeTruthy();
+			expect((await collectState(context))?.error).toBe("Practice is open");
+			expect(await readAudio(context)).toHaveLength(0);
+			await page.bringToFront();
+			expect((await state(page)).ms).toBe(ms);
+			await page.getByTestId("practice-stop").click();
+			await expect.poll(() => practiceTraces(page)).toBe(0);
+			await expect(page.getByTestId("audio-prompt-progress")).toHaveCount(0);
+		},
+		"",
+		AUTOPLAY,
+	);
+});
+
+test("Д2: EX выключен — игра не переводит: запросов к Claude нет", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const requests: string[] = [];
+		context.on("request", (r) => {
+			if (r.url().includes("api.anthropic.com")) requests.push(r.url());
+		});
+		await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openFakeYoutube(context, false);
+		await enterPractice(page);
+		await page.waitForTimeout(2000);
+		expect(requests).toHaveLength(0);
+		expect(await translatedLines(page)).toBe(0);
+	});
+});
