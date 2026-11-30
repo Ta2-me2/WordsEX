@@ -8,7 +8,7 @@ import {
 	mistakes,
 	type Result,
 } from "./marking";
-import type { Phrase, Repeats, Round } from "./phrases";
+import { END_GUARD_MS, type Phrase, type Repeats, type Round } from "./phrases";
 import { addTo, askableOf, isSilent, type Muted, NO_MUTED } from "./sounds";
 import { type Answer, answerOf, type Summary, summarize } from "./stats";
 
@@ -32,6 +32,8 @@ export interface Deck {
 	asr: boolean;
 	/** Что убрано на этом видео к «Start»; дальше — в игре. */
 	muted?: Muted;
+	/** Нет — конца видео не знаем, и после итогов клип не доигрывается. */
+	durationMs?: number;
 }
 
 /**
@@ -97,7 +99,8 @@ export type ActiveStage =
 	| Sounding
 	| Typing
 	| Marked
-	| { kind: "finished"; summary: Summary };
+	/** `outro` — клип доигрывает под итогами. */
+	| { kind: "finished"; summary: Summary; outro: boolean };
 
 /** `suspended` — реклама: после неё игра возвращается в `back`. */
 export type Stage = ActiveStage | { kind: "suspended"; back: ActiveStage };
@@ -303,11 +306,26 @@ function goTo(
 	return to(game, { kind: "lead", target, after, seek: null }, [PLAY]);
 }
 
-function finish(game: Game): GameStep {
+/** Место, с которого YouTube вот-вот начнёт автопереход. */
+export const isEnding = (deck: Deck, ms: number): boolean =>
+	deck.durationMs !== undefined && ms >= deck.durationMs - END_GUARD_MS;
+
+/** `fromMs` — клип дошёл до итогов сам, отсюда и доиграет. */
+function finish(
+	game: Game,
+	deck: Deck,
+	fromMs: number | null = null,
+): GameStep {
 	const summary = summarize(game.answers);
 	const { mode, round } = game;
-	return to(game, { kind: "finished", summary }, [
-		PAUSE,
+	const outro =
+		fromMs !== null &&
+		mode === "clip" &&
+		deck.durationMs !== undefined &&
+		nextRoundOf(game, deck) === null;
+	const go = outro && !isEnding(deck, fromMs);
+	return to(game, { kind: "finished", summary, outro }, [
+		go ? PLAY : PAUSE,
 		{ type: "finished", mode, round, summary },
 	]);
 }
@@ -331,7 +349,7 @@ function start(
 	};
 	const from = deck.rounds[0]?.from ?? 0;
 	const target = nextAsked(fresh, deck, from);
-	if (target === null) return finish(fresh);
+	if (target === null) return finish(fresh, deck);
 	const { seekMs: ms, nowMs, at } = event;
 	if (ms === null) return goTo(fresh, deck, target, from - 1, nowMs, at);
 	if (phraseAt(deck, target).fromMs <= ms)
@@ -395,6 +413,9 @@ function frame(
 		return leadFrame(game, stage, deck, ms, at);
 	if (stage.kind === "phrase" || (stage.kind === "marked" && stage.playing))
 		return soundFrame(game, stage, deck, ms, at);
+	// После `ended` ставить паузу поздно: отсчёт уже идёт (Д0).
+	if (stage.kind === "finished" && stage.outro && isEnding(deck, ms))
+		return { game, effects: [PAUSE] };
 	return stay(game);
 }
 
@@ -486,7 +507,9 @@ function leave(
 	const { index } = stage.turn;
 	const target = nextAsked(game, deck, index + 1);
 	const onward =
-		target === null ? finish(game) : goTo(game, deck, target, index, nowMs, at);
+		target === null
+			? finish(game, deck, nowMs)
+			: goTo(game, deck, target, index, nowMs, at);
 	const before = [why];
 	if ("slow" in stage && stage.slow) before.push(NORMAL);
 	return { game: onward.game, effects: [...before, ...onward.effects] };
@@ -627,6 +650,8 @@ function resume(
 			return to(game, { ...back, playing: false, seek: null, slow: false }, [
 				PAUSE,
 			]);
+		case "finished":
+			return to(game, back, [back.outro ? PLAY : PAUSE]);
 		default:
 			return to(game, back, [PAUSE]);
 	}
@@ -635,7 +660,9 @@ function resume(
 /** Следующий круг по клипу или проход по ошибкам: первая фраза сразу, с её начала. */
 function again(game: Game, deck: Deck, at: number): GameStep {
 	const target = nextAsked(game, deck, deck.rounds[game.round]?.from ?? 0);
-	return target === null ? finish(game) : startPhrase(game, deck, target, at);
+	return target === null
+		? finish(game, deck)
+		: startPhrase(game, deck, target, at);
 }
 
 export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
@@ -660,14 +687,14 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 				return startPhrase(game, deck, event.target, event.at);
 			// Без `finished`: рекорд этого прохода уже посчитан.
 			const summary = summarize(game.answers);
-			return to(game, { kind: "finished", summary }, [PAUSE]);
+			return to(game, { kind: "finished", summary, outro: false }, [PAUSE]);
 		}
 		case "frame":
 			return frame(game, stage, deck, event.ms, event.at);
 		case "external":
 			// Видео запустили мимо игры, пока оно должно стоять.
 			return stage.kind === "typing" ||
-				stage.kind === "finished" ||
+				(stage.kind === "finished" && !stage.outro) ||
 				(stage.kind === "marked" && !stage.playing)
 				? { game, effects: [PAUSE] }
 				: stay(game);

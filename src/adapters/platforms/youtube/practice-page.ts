@@ -198,6 +198,11 @@ export function createPracticePage(deps: {
 	});
 	// Подписок не снять: одна на страницу, а игра у каждого входа своя.
 	player.onFrame((ms) => opened?.runner.frame(ms));
+	// На фоне кадров нет: без этого клип доиграл бы до автоперехода.
+	container.querySelector("video")?.addEventListener("timeupdate", () => {
+		if (document.hidden && !ad)
+			opened?.runner.background(player.currentMs(), player.rate?.() ?? 1);
+	});
 	player.onExternal(() => opened?.runner.external());
 	// Другое видео: страница уже не та, прокрутку не возвращаем.
 	document.addEventListener("yt-navigate-start", () => leave(false));

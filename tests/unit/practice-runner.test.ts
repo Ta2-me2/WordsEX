@@ -338,4 +338,35 @@ describe("createPracticeRunner", () => {
 			"finished: record pause finished | focus 1 pause",
 		]);
 	});
+
+	it("доигрывание: страховка молчит, Пробел, фон и конец", () => {
+		const s = setup();
+		const deck = buildDeck({
+			cues,
+			durationMs: 30_000,
+			repeats: "play",
+			level: "all",
+			asr: false,
+		});
+		s.runner.begin(deck);
+		s.hear(0);
+		s.say("red cats");
+		s.hear(1);
+		s.take();
+		s.say("blue dogs");
+		expect(s.take().at(-1)).toBe("play");
+		s.frame(20_000);
+		expect(s.take()).toEqual([]);
+		s.runner.send("toggle");
+		s.runner.send("toggle");
+		expect(s.take()).toEqual(["pause", "play"]);
+		s.runner.background(28_000, 1);
+		expect(s.take()).toEqual([]);
+		s.runner.background(29_400, 1);
+		expect(s.take()).toEqual(["pause"]);
+		s.frame(29_750);
+		s.take();
+		s.runner.send("toggle");
+		expect(s.take()).toEqual([]);
+	});
 });

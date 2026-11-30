@@ -47,6 +47,8 @@ export interface KeyContext {
 	canBegin: boolean;
 	missed: boolean;
 	nextRound: boolean;
+	/** Клип доигрывает под итогами. */
+	outro: boolean;
 }
 
 type Press = Pick<
@@ -126,6 +128,10 @@ export function keyAction(event: Press, ctx: KeyContext): KeyAction | null {
 		return event.repeat ? SWALLOW : command("showMe");
 	}
 	if (event.key === "Enter") return enter(event, ctx);
+	if (event.key === " " && ctx.screen === "finished" && ctx.outro) {
+		if (ctx.target === "button") return null;
+		return event.repeat ? SWALLOW : command("toggle");
+	}
 	if (event.key === "ArrowDown") {
 		if (!writing && ctx.screen !== "marked" && ctx.screen !== "listen")
 			return null;

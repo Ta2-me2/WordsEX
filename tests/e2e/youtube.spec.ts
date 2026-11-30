@@ -5846,7 +5846,6 @@ test("Д3: видео запустили мимо игры — снова пау
 		await push();
 		await page.keyboard.press("Enter");
 		await expect(page.getByTestId("practice-summary")).toBeVisible();
-		await push();
 	});
 });
 
@@ -6215,5 +6214,43 @@ test("Practice: меню «Help» — мышью и с клавиатуры, Esc
 		await page.keyboard.press("Enter");
 		await expect(gameMarked(page)).toHaveCount(0);
 		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
+
+test("Practice: клип доигрывает под итогами и встаёт до конца", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false, {
+			id: "e2b",
+			ready: "",
+		});
+		await enterPractice(page, "1 line");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await typed(page, "other");
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-summary")).toBeVisible();
+		const paused = async () => (await state(page)).paused;
+		await expect.poll(paused).toBe(false);
+		await page.keyboard.press("Space");
+		await expect.poll(paused).toBe(true);
+		await page.keyboard.press("Space");
+		await expect.poll(paused).toBe(false);
+		const total = await page
+			.locator("video")
+			.evaluate((v: HTMLVideoElement) => v.duration * 1000);
+		await setTime(page, total - 1500);
+		await expectPaused(page);
+		const { ms } = await state(page);
+		expect(ms).toBeGreaterThan(total - 400);
+		expect(
+			await page.locator("video").evaluate((v: HTMLVideoElement) => v.ended),
+		).toBe(false);
+		// Итоги на месте, с конца клип не запускается.
+		await page.keyboard.press("Space");
+		expect(await paused()).toBe(true);
+		await expect(page.getByTestId("practice-summary")).toBeVisible();
+		expect(await pageValue(page, "__siteKeyups")).toEqual([]);
 	});
 });

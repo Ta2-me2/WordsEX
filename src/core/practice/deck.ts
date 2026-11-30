@@ -59,5 +59,13 @@ export function buildDeck(input: {
 		...(input.muted && { muted: input.muted }),
 	});
 	const { muted = NO_MUTED } = input;
-	return { phrases, rounds, repeats, level, asr, muted };
+	return {
+		phrases,
+		rounds,
+		repeats,
+		level,
+		asr,
+		muted,
+		...(durationMs && { durationMs }),
+	};
 }

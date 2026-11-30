@@ -9,6 +9,7 @@ import {
 	type Game,
 	type GameEffect,
 	type GameEvent,
+	isEnding,
 	nextRoundOf,
 	roundLines,
 	step,
@@ -34,10 +35,13 @@ export type Command =
 	| "iWasRight"
 	| "practiceMissed"
 	| "nextRound"
-	| "muteLine";
+	| "muteLine"
+	| "toggle";
 
 /** Раньше этого места старт «отсюда» не отличается от старта с начала. */
 export const HERE_MIN_MS = 5000;
+
+const BACKGROUND_STEP_MS = 400;
 
 const HEARD: ReadonlySet<string> = new Set(["record", "mute", "finished"]);
 
@@ -51,6 +55,8 @@ export interface PracticeRunner {
 	passable: ReadonlySignal<boolean>;
 	/** Текст в кадре прятать: ответ ещё не проверен. */
 	hiding: ReadonlySignal<boolean>;
+	/** Клип доигрывает под итогами. */
+	outro: ReadonlySignal<boolean>;
 	/** Место видео на старте. */
 	place: ReadonlySignal<number>;
 	/** Строк в следующем круге; не в итогах или круга нет — 0. */
@@ -66,6 +72,8 @@ export interface PracticeRunner {
 	setBox(box: number, text: string): void;
 	fill(box: number, words: readonly string[]): void;
 	frame(ms: number): void;
+	/** Вкладка на фоне: кадров нет, только редкий `timeupdate`. */
+	background(ms: number, rate: number): void;
 	external(): void;
 	setAd(on: boolean): void;
 	stop(): void;
@@ -76,7 +84,7 @@ export { activeStage };
 const mustStand = ({ stage }: Game) =>
 	stage.kind === "start" ||
 	stage.kind === "typing" ||
-	stage.kind === "finished" ||
+	(stage.kind === "finished" && !stage.outro) ||
 	(stage.kind === "marked" && !stage.playing);
 
 export function createPracticeRunner(deps: {
@@ -99,6 +107,10 @@ export function createPracticeRunner(deps: {
 	const watch = createStopwatch();
 	let heard: (step: PracticeStep) => void = () => {};
 
+	const outro = computed(() => {
+		const { stage } = game.value;
+		return stage.kind === "finished" && stage.outro;
+	});
 	const apply = (effect: GameEffect) => {
 		if (effect.type === "seek") player.seek(effect.ms);
 		else if (effect.type === "play") player.play();
@@ -135,6 +147,7 @@ export function createPracticeRunner(deps: {
 			const { kind } = activeStage(game.value);
 			return kind !== "marked" && kind !== "finished";
 		}),
+		outro,
 		place,
 		nextLines: computed(() => {
 			const cards = deck.value;
@@ -170,6 +183,13 @@ export function createPracticeRunner(deps: {
 		},
 		send(command) {
 			switch (command) {
+				case "toggle": {
+					const cards = deck.peek();
+					if (stopped || ad.peek() || !cards || !outro.peek()) return;
+					if (!player.paused()) player.pause();
+					else if (!isEnding(cards, player.currentMs())) player.play();
+					return;
+				}
 				case "again":
 				case "slower":
 				case "skip":
@@ -204,6 +224,10 @@ export function createPracticeRunner(deps: {
 			// Страховка: видео мог запустить сайт после рекламы или чат попапа, закрываясь.
 			if (!ad.peek() && mustStand(game.peek()) && !player.paused())
 				player.pause();
+		},
+		background(ms, rate) {
+			// До следующего события клип уйдёт вперёд, а после `ended` паузу ставить поздно.
+			this.frame(outro.peek() ? ms + BACKGROUND_STEP_MS * rate : ms);
 		},
 		external: () => dispatch({ type: "external" }),
 		setAd(on) {

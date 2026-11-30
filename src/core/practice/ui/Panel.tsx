@@ -160,6 +160,7 @@ export function createPanelControl(
 			missed:
 				game.stage.kind === "finished" && game.stage.summary.missed.length > 0,
 			nextRound: runner.nextLines.peek() > 0,
+			outro: runner.outro.peek(),
 		};
 	};
 

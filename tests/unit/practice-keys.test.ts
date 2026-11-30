@@ -32,6 +32,7 @@ const press = (
 			canBegin: true,
 			missed: false,
 			nextRound: false,
+			outro: false,
 			...ctx,
 		},
 	);
@@ -87,6 +88,17 @@ describe("keyAction", () => {
 		expect(press("Repeat+Enter", { screen, ...extra, target: "button" })).toBe(
 			"swallow",
 		);
+	});
+
+	it("Пробел в итогах — пауза клипа, пока он доигрывает", () => {
+		expect(press("Space", on("finished", { outro: true }))).toBe("toggle");
+		expect(press("Repeat+Space", on("finished", { outro: true }))).toBe(
+			"swallow",
+		);
+		expect(press("Space", on("finished"))).toBeNull();
+		expect(
+			press("Space", on("finished", { outro: true, target: "button" })),
+		).toBeNull();
 	});
 
 	it("⇧Return — убрать строку, только на фразе", () => {

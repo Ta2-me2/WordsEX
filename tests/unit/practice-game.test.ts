@@ -1011,3 +1011,59 @@ describe("убрать слово и строку", () => {
 		expect(roundLines(game, deck, 0)).toBe(2);
 	});
 });
+
+describe("клип доигрывает под итогами", () => {
+	const ending = (durationMs?: number, count = 2) =>
+		buildDeck({
+			cues: Array.from({ length: count }, (_, k) =>
+				cue(k, (k + 1) * 10_000, (k + 1) * 10_000 + 2000, `line w${k}`),
+			),
+			...(durationMs && { durationMs }),
+			repeats: "play",
+			level: "all",
+			asr: false,
+		});
+	const all = (deck: Deck) =>
+		run(deck, [START, ...round(0, "line w0"), ...round(1, "line w1")]);
+	it("после последней строки — play; за 0,3 с до конца — пауза", () => {
+		const deck = ending(40_000);
+		const { game, effects } = all(deck);
+		expect(game.stage).toMatchObject({ kind: "finished", outro: true });
+		expect(kinds(effects).slice(-2)).toEqual(["play", "finished"]);
+		expect(run(deck, [frame(39_600)], game).effects).toEqual([]);
+		expect(run(deck, [frame(39_700)], game).effects).toEqual([
+			{ type: "pause" },
+		]);
+		expect(run(deck, [{ type: "external" }], game).effects).toEqual([]);
+	});
+	it("строка кончилась вместе с видео — пауза", () => {
+		const deck = ending(22_400);
+		expect(kinds(all(deck).effects).slice(-2)).toEqual(["pause", "finished"]);
+	});
+	it("длины не знаем, впереди круг или второй проход — пауза", () => {
+		expect(all(ending()).game.stage).toMatchObject({ outro: false });
+		const long = ending(900_000, 45);
+		const events = Array.from({ length: 20 }, (_, k) => round(k, `line w${k}`));
+		expect(run(long, [START, ...events.flat()]).game.stage).toMatchObject({
+			kind: "finished",
+			outro: false,
+		});
+		const deck = ending(40_000);
+		const missed = run(deck, [
+			START,
+			...round(0, "no"),
+			...round(1, "line w1"),
+			{ type: "practiceMissed", at: 0 },
+			frame(end(0)),
+			...say(0, "line w0"),
+		]);
+		expect(missed.game.stage).toMatchObject({ kind: "finished", outro: false });
+	});
+	it("реклама: после неё играет дальше", () => {
+		const deck = ending(40_000);
+		const { game } = all(deck);
+		expect(run(deck, [ad(true), ad(false)], game).effects).toEqual([
+			{ type: "play" },
+		]);
+	});
+});
