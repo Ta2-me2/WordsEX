@@ -56,6 +56,9 @@ function progressText(game: Game, deck: Deck | null): string {
 	return `${t(`Round ${k} of ${rounds}`, `Круг ${k} из ${rounds}`)} · ${phrase}`;
 }
 
+/** Место выбрали сами: раньше секунды — всё равно начало. */
+const MOVED_MIN_MS = 1000;
+
 /** Общее у панели и её слушателей: клавиши и фокус живут вне Preact. */
 export interface PanelControl {
 	deps: PracticePanelDeps;
@@ -92,12 +95,16 @@ export function createPanelControl(
 	const canBegin = computed(
 		() => asked.value > 0 && !runner.ad.value && progress.ready.value,
 	);
-	const here = computed(() => {
+	const hereMs = computed(() => {
 		const ms = runner.place.value;
 		// Колода читает их без подписки.
 		void settings.value.value;
 		void subtitles.value;
-		if (!canBegin.value || ms < HERE_MIN_MS) return null;
+		if (
+			!canBegin.value ||
+			ms < (runner.moved.value ? MOVED_MIN_MS : HERE_MIN_MS)
+		)
+			return null;
 		return deps.deck(muted(), ms).rounds.length ? ms : null;
 	});
 	const resume = computed(() => {
@@ -110,14 +117,16 @@ export function createPanelControl(
 	const begin: PanelControl["begin"] = (how) => {
 		if (!canBegin.peek()) return;
 		const saved = resume.peek();
-		if (how === "continue" || (!how && saved)) {
+		const here = runner.moved.peek() && hereMs.peek() !== null;
+		const pick = how ?? (here ? "here" : saved ? "continue" : "start");
+		if (pick === "continue") {
 			if (!saved) return;
 			progress.begin(saved.totals, false);
 			runner.resume(saved);
 			return;
 		}
-		progress.begin({ full: how !== "here", asked: 0, correct: 0 }, true);
-		if (how === "here")
+		progress.begin({ full: pick !== "here", asked: 0, correct: 0 }, true);
+		if (pick === "here")
 			runner.begin(deps.deck(muted(), runner.refreshPlace()), "here");
 		else runner.begin(deps.deck(muted()));
 	};
@@ -176,7 +185,7 @@ export function createPanelControl(
 		menu,
 		asked,
 		canBegin,
-		here,
+		here: hereMs,
 		resume,
 		begin,
 		focus,

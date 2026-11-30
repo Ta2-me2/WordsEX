@@ -57,11 +57,11 @@ describe("buildDeck", () => {
 	it("с места: круги оттуда, за концом их нет", () => {
 		// Фраза k звучит с 3k до 3k + 2 с.
 		expect(deck(many(60), undefined, 16_000).rounds).toEqual([
-			{ from: 5, to: 25 },
+			{ from: 0, to: 25 },
 			{ from: 25, to: 45 },
 			{ from: 45, to: 60 },
 		]);
-		expect(deck(many(60), undefined, 17_000).rounds[0]?.from).toBe(6);
+		expect(deck(many(60), undefined, 17_000).rounds[0]?.to).toBe(26);
 		expect(deck(many(60), undefined, 999_000).rounds).toEqual([]);
 	});
 	it("фраз нет — кругов нет; за концом видео фраз нет", () => {

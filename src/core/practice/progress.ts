@@ -4,7 +4,7 @@ import {
 	type Signal,
 	signal,
 } from "@preact/signals";
-import { nextRoundOf } from "./game";
+import { isComplete, nextRoundOf } from "./game";
 import {
 	type PracticePatch,
 	type PracticeRow,
@@ -88,6 +88,11 @@ export function createProgress(deps: {
 			patch(key, { muted });
 			return;
 		}
+		const told = effects.some(
+			({ type }) => type === "record" || type === "finished",
+		);
+		// Новый проход до первого ответа прежнее место не трогает.
+		if (restart && !told) return;
 		const change: PracticePatch = {
 			...(restart && { restart }),
 			...(muted && { muted }),
@@ -101,7 +106,10 @@ export function createProgress(deps: {
 				totals.asked += asked;
 				totals.correct += correct;
 			} else if (item.type === "finished") {
-				const whole = item.mode === "clip" && nextRoundOf(game, deck) === null;
+				const whole =
+					item.mode === "clip" &&
+					nextRoundOf(game, deck) === null &&
+					isComplete(game, deck);
 				if (!whole || !totals.full || !totals.asked) continue;
 				const value = totals.correct / totals.asked;
 				change.best = value;

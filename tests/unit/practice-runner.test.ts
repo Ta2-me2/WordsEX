@@ -369,4 +369,52 @@ describe("createPracticeRunner", () => {
 		s.runner.send("toggle");
 		expect(s.take()).toEqual([]);
 	});
+
+	it("ползунок: пока держат, игра видео не трогает; отпустили — место", () => {
+		const s = setup();
+		s.runner.begin(deckOf());
+		s.hear(0);
+		s.take();
+		s.runner.jump(16_000);
+		expect(s.take()).toEqual([]);
+		s.runner.scrub();
+		s.run();
+		s.frame(12_000);
+		s.runner.external();
+		expect(s.take()).toEqual([]);
+		s.runner.jump(13_000);
+		expect(s.take()).toEqual(["play"]);
+		expect(s.kind()).toBe("lead");
+	});
+
+	it("ползунок на старте выбирает место, в рекламе и втором проходе молчит", () => {
+		const s = setup();
+		s.runner.scrub();
+		s.runner.jump(6000);
+		expect(s.runner.place.value).toBe(6000);
+		expect(s.runner.moved.value).toBe(true);
+		expect(s.take()).toEqual(["pause"]);
+		s.runner.begin(deckOf());
+		s.runner.setAd(true);
+		expect(s.runner.scrubbable.value).toBe(false);
+		s.runner.setAd(false);
+		s.hear(0);
+		s.say("no");
+		s.hear(1);
+		s.say("blue dogs");
+		expect(s.runner.scrubbable.value).toBe(true);
+		s.runner.send("practiceMissed");
+		expect(s.runner.scrubbable.value).toBe(false);
+	});
+
+	it("реклама посреди перетаскивания его отменяет", () => {
+		const s = setup();
+		s.runner.begin(deckOf());
+		s.runner.scrub();
+		s.runner.setAd(true);
+		s.runner.setAd(false);
+		s.take();
+		s.runner.jump(16_000);
+		expect(s.take()).toEqual([]);
+	});
 });

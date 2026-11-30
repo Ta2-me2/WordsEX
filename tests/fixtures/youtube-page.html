@@ -8,7 +8,7 @@
 	<div class="ytp-caption-window-container">native caption</div>
 	<!-- Подсказка плеера, как на живой странице 27.10.2026: одна на все кнопки. -->
 	<div class="ytp-tooltip ytp-bottom" style="display: none;"><div class="ytp-tooltip-text-wrapper"><div class="ytp-tooltip-title"><span></span><div class="ytp-tooltip-keyboard-shortcut"></div></div><div class="ytp-tooltip-bottom-text"><span class="ytp-tooltip-text"></span><div class="ytp-tooltip-keyboard-shortcut"></div></div></div></div>
-	<div class="ytp-chrome-bottom"><div class="ytp-chrome-controls">
+	<div class="ytp-chrome-bottom"><div class="ytp-progress-bar-container" style="position:absolute;left:0;right:0;bottom:0;height:12px"><div class="ytp-progress-bar" style="height:100%"></div></div><div class="ytp-chrome-controls">
 		<div class="ytp-left-controls"><button type="button" class="ytp-play-button ytp-button" aria-label="Play"></button></div>
 		<div class="ytp-right-controls"></div>
 	</div></div>
@@ -46,6 +46,16 @@
 		window.__videoClicks++;
 		if (video.paused) video.play(); else video.pause();
 	});
+	// Ползунок: как у YouTube, видео перематывается, пока его тянут.
+	const bar = document.querySelector(".ytp-progress-bar");
+	let scrub = false;
+	const scrubTo = (e) => {
+		const box = bar.getBoundingClientRect();
+		video.currentTime = video.duration * Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+	};
+	bar.addEventListener("mousedown", (e) => { scrub = true; scrubTo(e); });
+	document.addEventListener("mousemove", (e) => { if (scrub) scrubTo(e); });
+	document.addEventListener("mouseup", () => { scrub = false; });
 	// Правая часть панели; YouTube иногда рисует её заново.
 	const right = document.querySelector(".ytp-right-controls");
 	window.__rerenderControls = () => {

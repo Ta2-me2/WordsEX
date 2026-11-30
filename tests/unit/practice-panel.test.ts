@@ -227,6 +227,21 @@ describe("стартовый экран", () => {
 		});
 	});
 
+	it("ползунок: место за интро — главная кнопка и Return", async () => {
+		const s = setup();
+		s.runner.scrub();
+		s.runner.jump(3000);
+		await s.at(3000);
+		expect(s.text("here")).toBe("Start from 0:03");
+		expect(s.text("start")).toBe("From the beginning");
+		expect(s.shadow.querySelectorAll(".main")).toHaveLength(1);
+		expect(s.shadow.querySelector(".main")).toBe(s.get("here"));
+		await s.at(8000);
+		await s.key("Enter");
+		expect(s.runner.game.value.stage).toMatchObject({ target: 1 });
+		expect(s.begun.mock.calls[0]?.[0]).toMatchObject({ full: false });
+	});
+
 	it("clockText", () => {
 		expect([5000, 83_999, 3_723_000].map(clockText)).toEqual([
 			"0:05",

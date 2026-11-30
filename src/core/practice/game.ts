@@ -8,7 +8,13 @@ import {
 	mistakes,
 	type Result,
 } from "./marking";
-import { END_GUARD_MS, type Phrase, type Repeats, type Round } from "./phrases";
+import {
+	END_GUARD_MS,
+	firstAt,
+	type Phrase,
+	type Repeats,
+	type Round,
+} from "./phrases";
 import { addTo, askableOf, isSilent, type Muted, NO_MUTED } from "./sounds";
 import { type Answer, answerOf, type Summary, summarize } from "./stats";
 
@@ -117,6 +123,10 @@ export interface Game {
 	answers: readonly Answer[];
 	/** Убранные слова и строки. */
 	muted: Muted;
+	/** Строки клипа, на которые в этом проходе уже ответили. */
+	done: ReadonlySet<number>;
+	/** После какой строки идёт клип; начало — −1. */
+	after: number;
 }
 
 export type GameEffect =
@@ -128,6 +138,8 @@ export type GameEffect =
 	| { type: "focus"; box: number }
 	| { type: "record"; answer: Answer }
 	| { type: "mute"; muted: Muted }
+	/** Ползунок увёл в другое место. */
+	| { type: "moved" }
 	| {
 			type: "finished";
 			mode: Game["mode"];
@@ -145,6 +157,8 @@ export type GameEvent =
 			target: number | null;
 			at: number;
 	  }
+	/** Ползунок отпустили здесь. */
+	| { type: "jump"; ms: number; at: number }
 	| { type: "frame"; ms: number; at: number }
 	| { type: "external" }
 	| { type: "ad"; on: boolean; at: number }
@@ -184,6 +198,8 @@ export function createGame(
 		known: new Set(known),
 		answers: [],
 		muted,
+		done: new Set(),
+		after: -1,
 	};
 }
 
@@ -224,7 +240,7 @@ export function nextAsked(game: Game, deck: Deck, from: number): number | null {
 	for (let i = from; i < end; i++) {
 		const phrase = phraseAt(deck, i);
 		const { key } = phrase;
-		if (isSilent(phrase, game.muted)) continue;
+		if (game.done.has(i) || isSilent(phrase, game.muted)) continue;
 		if (deck.repeats === "type" || !game.known.has(key)) return i;
 	}
 	return null;
@@ -233,13 +249,32 @@ export function nextAsked(game: Game, deck: Deck, from: number): number | null {
 /** Сколько строк спросит круг. */
 export function roundLines(game: Game, deck: Deck, round: number): number {
 	const { from, to } = deck.rounds[round] ?? { from: 0, to: 0 };
+	return linesIn(game, deck, from, to);
+}
+
+/** Сколько строк ещё спросят между этими местами. */
+export function linesIn(
+	game: Game,
+	deck: Deck,
+	from: number,
+	to: number,
+): number {
 	const asked = deck.phrases
 		.slice(from, to)
-		.filter((p) => !isSilent(p, game.muted));
+		.filter((p, k) => !game.done.has(from + k) && !isSilent(p, game.muted));
 	if (deck.repeats === "type") return asked.length;
 	const keys = new Set(asked.map((phrase) => phrase.key));
 	return [...keys].filter((key) => !game.known.has(key)).length;
 }
+
+/** Пройдено всё: ни одной строки ползунком не перепрыгнули. */
+export const isComplete = (game: Game, deck: Deck): boolean =>
+	deck.phrases.every(
+		(phrase, i) =>
+			game.done.has(i) ||
+			isSilent(phrase, game.muted) ||
+			(deck.repeats === "play" && game.known.has(phrase.key)),
+	);
 
 /** Следующий круг, где есть что спросить. */
 export function nextRoundOf(game: Game, deck: Deck): number | null {
@@ -334,6 +369,20 @@ const arrived = (seek: Seek, ms: number, at: number) =>
 	(Math.abs(ms - seek.ms) <= ARRIVE_MS && ms < seek.limit) ||
 	at - seek.at >= ARRIVE_WAIT_MS;
 
+/** Первая строка для ответа от этого места: в своём круге, потом в следующих. */
+function findFrom(
+	game: Game,
+	deck: Deck,
+	from: number,
+): { round: number; target: number } | null {
+	for (const [round, { from: first, to: end }] of deck.rounds.entries()) {
+		if (end <= from) continue;
+		const target = nextAsked({ ...game, round }, deck, Math.max(from, first));
+		if (target !== null) return { round, target };
+	}
+	return null;
+}
+
 function start(
 	game: Game,
 	deck: Deck,
@@ -346,10 +395,15 @@ function start(
 		queue: [],
 		answers: [],
 		muted: deck.muted ?? NO_MUTED,
+		done: new Set(),
+		after: -1,
 	};
-	const from = deck.rounds[0]?.from ?? 0;
-	const target = nextAsked(fresh, deck, from);
-	if (target === null) return finish(fresh, deck);
+	const from = event.seekMs === null ? firstAt(deck.phrases, event.nowMs) : 0;
+	const found = findFrom(fresh, deck, from);
+	if (!found) return finish(fresh, deck);
+	const { target } = found;
+	fresh.round = found.round;
+	fresh.after = target - 1;
 	const { seekMs: ms, nowMs, at } = event;
 	if (ms === null) return goTo(fresh, deck, target, from - 1, nowMs, at);
 	if (phraseAt(deck, target).fromMs <= ms)
@@ -468,13 +522,18 @@ function check(
 	});
 }
 
-function next(
+/** Клип прошёл строку: второй раз в этом проходе её не спросят. */
+const pass = (game: Game, index: number): Game =>
+	game.mode === "clip"
+		? { ...game, done: new Set(game.done).add(index), after: index }
+		: game;
+
+/** Ответ на проверенную строку. */
+function recorded(
 	game: Game,
 	stage: Marked,
 	deck: Deck,
-	nowMs: number,
-	at: number,
-): GameStep {
+): { done: Game; answer: Answer } {
 	const { turn, result, forgiven } = stage;
 	const { key } = phraseAt(deck, turn.index);
 	const answer = answerOf(turn.index, key, result, {
@@ -487,12 +546,69 @@ function next(
 	if (answer.right) known.add(key);
 	else known.delete(key);
 	const done: Game = {
-		...game,
+		...pass(game, turn.index),
 		known,
 		answers: [...game.answers, answer],
 		queue: game.queue.slice(1),
 	};
+	return { done, answer };
+}
+
+function next(
+	game: Game,
+	stage: Marked,
+	deck: Deck,
+	nowMs: number,
+	at: number,
+): GameStep {
+	const { done, answer } = recorded(game, stage, deck);
 	return leave(done, stage, deck, nowMs, at, { type: "record", answer });
+}
+
+/** Ползунок: строки, через которые перепрыгнули, в этом проходе не спрашиваются. */
+function jump(
+	game: Game,
+	stage: Lead | Passing | Sounding | Typing | Marked,
+	deck: Deck,
+	ms: number,
+	at: number,
+): GameStep {
+	if ("turn" in stage) {
+		const { fromMs, endMs } = phraseAt(deck, stage.turn.index);
+		// В пределах строки — «Again»: набранное цело.
+		if (fromMs <= ms && ms < endMs) return replay(game, stage, deck, false, at);
+	}
+	const effects: GameEffect[] = [];
+	let base = game;
+	if (stage.kind === "marked") {
+		const { done, answer } = recorded(game, stage, deck);
+		base = done;
+		effects.push({ type: "record", answer });
+	}
+	if ("slow" in stage && stage.slow) effects.push(NORMAL);
+	const from = firstAt(deck.phrases, ms);
+	const found = findFrom(base, deck, from);
+	// Дальше спрашивать нечего: пропущенное раньше — сознательный выбор.
+	const onward = found
+		? goTo(
+				{ ...base, round: found.round, after: found.target - 1 },
+				deck,
+				found.target,
+				from - 1,
+				ms,
+				at,
+			)
+		: finish(
+				{
+					...base,
+					round: deck.rounds.length - 1,
+					after: deck.phrases.length - 1,
+				},
+				deck,
+				ms,
+			);
+	effects.push(...onward.effects, { type: "moved" });
+	return { game: onward.game, effects };
 }
 
 /** От этой фразы к следующей. */
@@ -543,7 +659,8 @@ function mute(
 	const left = turn.asked.filter((i) => askable.includes(i));
 	if (!loud(turn.index) || (stage.kind === "marked" && !left.length)) {
 		const queue = now.queue.filter((i) => i !== turn.index);
-		return leave({ ...now, queue }, stage, deck, event.nowMs, event.at, why);
+		const gone = { ...pass(now, turn.index), queue };
+		return leave(gone, stage, deck, event.nowMs, event.at, why);
 	}
 	// На Half и Few могла уйти единственная клетка: выбираем другую.
 	const asked = left.length ? left : blanks(words, deck.level, key, askable);
@@ -689,6 +806,13 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 			const summary = summarize(game.answers);
 			return to(game, { kind: "finished", summary, outro: false }, [PAUSE]);
 		}
+		case "jump":
+			// Во втором проходе игра сама ходит по строкам.
+			return game.mode === "clip" &&
+				stage.kind !== "start" &&
+				stage.kind !== "finished"
+				? jump(game, stage, deck, event.ms, event.at)
+				: stay(game);
 		case "frame":
 			return frame(game, stage, deck, event.ms, event.at);
 		case "external":
@@ -746,7 +870,14 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 			const round = nextRoundOf(game, deck);
 			if (stage.kind !== "finished" || round === null) return stay(game);
 			return again(
-				{ ...game, mode: "clip", queue: [], answers: [], round },
+				{
+					...game,
+					mode: "clip",
+					queue: [],
+					answers: [],
+					round,
+					after: (deck.rounds[round]?.from ?? 0) - 1,
+				},
 				deck,
 				event.at,
 			);

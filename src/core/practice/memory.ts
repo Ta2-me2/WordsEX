@@ -41,7 +41,9 @@ export interface SavedRun {
 	mode: Game["mode"];
 	/** Закрыт на итогах. */
 	results: boolean;
-	/** Последний ответ круга в клипе. */
+	/** Строки, на которые уже ответили; нет у записей Д4. */
+	done?: Spot[];
+	/** После этой строки идёт клип. */
 	last: Spot | null;
 	/** Что осталось во втором круге. */
 	queue: Spot[];
@@ -151,7 +153,6 @@ export function saveRun(
 	const { mode, round, answers, queue } = game;
 	const results = game.stage.kind === "finished";
 	if (results && isOver(game, deck)) return null;
-	const last = answers.at(-1);
 	// После перенарезки последние круги бывают за концом фраз: там спрашивать нечего.
 	const rounds = deck.rounds.flatMap(({ from }) => spotsOf(deck, [from]));
 	const inClip = !results && mode === "clip";
@@ -161,7 +162,8 @@ export function saveRun(
 		round: Math.min(round, rounds.length - 1),
 		mode,
 		results,
-		last: (inClip && last && spotsOf(deck, [last.index])[0]) || null,
+		last: (inClip && spotsOf(deck, [game.after])[0]) || null,
+		done: spotsOf(deck, [...game.done]),
 		queue: results ? [] : spotsOf(deck, queue),
 		answers: answers.flatMap(({ index, ...answer }) =>
 			spotsOf(deck, [index]).map(({ startMs, endMs }) => ({
@@ -230,6 +232,26 @@ function restoreAnswers(
 	});
 }
 
+/** Отвеченные строки; у другой нарезки — только накрытые ответом целиком. */
+function doneOf(
+	spots: readonly Spot[],
+	phrases: readonly Phrase[],
+): Set<number> {
+	const done = new Set<number>();
+	for (const spot of spots) {
+		const exact = exactAt(phrases, spot);
+		if (exact >= 0) done.add(exact);
+		else
+			phrases.forEach((p, i) => {
+				const inside =
+					p.startMs >= spot.startMs - SAME_MS &&
+					p.endMs <= spot.endMs + TAIL_SLACK_MS;
+				if (inside) done.add(i);
+			});
+	}
+	return done;
+}
+
 /** Продолжение прохода на нынешней колоде; продолжать нечего — `null`. */
 export function resumeOf(row: PracticeRow | null, deck: Deck): Resume | null {
 	const run = row?.run;
@@ -252,8 +274,14 @@ export function resumeOf(row: PracticeRow | null, deck: Deck): Resume | null {
 	const queue = new Set(
 		run.queue.map((spot) => near(phrases, spot)).filter(loud),
 	);
+	const start = run.last ? afterSpot(phrases, run.last) : 0;
+	const place = Math.max(round.from, start);
 	const game: Game = {
 		...createGame(known, muted),
+		done: run.done
+			? doneOf(run.done, phrases)
+			: new Set(phrases.keys().take(run.results ? round.to : place)),
+		after: place - 1,
 		round: run.round,
 		mode: run.mode,
 		queue: [...queue],
@@ -268,10 +296,7 @@ export function resumeOf(row: PracticeRow | null, deck: Deck): Resume | null {
 		left: queue.size,
 		totals: { full, asked, correct },
 	};
-	const start = run.last ? afterSpot(phrases, run.last) : 0;
-	const target = run.results
-		? null
-		: nextAsked(game, cards, Math.max(round.from, start));
+	const target = run.results ? null : nextAsked(game, cards, place);
 	if (target !== null) return { ...base, to: run.mode, target };
 	return isOver(game, cards) ? null : { ...base, to: "results", target };
 }

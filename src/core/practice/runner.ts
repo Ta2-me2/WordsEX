@@ -43,7 +43,12 @@ export const HERE_MIN_MS = 5000;
 
 const BACKGROUND_STEP_MS = 400;
 
-const HEARD: ReadonlySet<string> = new Set(["record", "mute", "finished"]);
+const HEARD: ReadonlySet<string> = new Set([
+	"record",
+	"mute",
+	"moved",
+	"finished",
+]);
 
 /** Ход одной игры: единственное место, где ядро встречается с плеером. */
 export interface PracticeRunner {
@@ -59,6 +64,14 @@ export interface PracticeRunner {
 	outro: ReadonlySignal<boolean>;
 	/** Место видео на старте. */
 	place: ReadonlySignal<number>;
+	/** Место на старте выбрали ползунком. */
+	moved: ReadonlySignal<boolean>;
+	/** Ползунок видео сейчас можно двигать. */
+	scrubbable: ReadonlySignal<boolean>;
+	/** Ползунок взяли: до `jump` игра видео не трогает. */
+	scrub(): void;
+	/** Ползунок отпустили. */
+	jump(ms: number): void;
 	/** Строк в следующем круге; не в итогах или круга нет — 0. */
 	nextLines: ReadonlySignal<number>;
 	refreshPlace(): number;
@@ -103,6 +116,12 @@ export function createPracticeRunner(deps: {
 	const ad = signal(false);
 	const skippable = signal(false);
 	const place = signal(0);
+	const moved = signal(false);
+	let scrubbing = false;
+	const scrubbable = computed(() => {
+		const { mode, stage } = game.value;
+		return !ad.value && (mode === "clip" || stage.kind === "finished");
+	});
 	let stopped = false;
 	const watch = createStopwatch();
 	let heard: (step: PracticeStep) => void = () => {};
@@ -149,6 +168,23 @@ export function createPracticeRunner(deps: {
 		}),
 		outro,
 		place,
+		moved,
+		scrubbable,
+		scrub() {
+			scrubbing = !stopped && scrubbable.peek();
+		},
+		jump(ms) {
+			if (!scrubbing) return;
+			scrubbing = false;
+			const { stage } = game.peek();
+			if (stage.kind === "start") {
+				place.value = ms;
+				moved.value = true;
+				player.pause();
+			} else if (stage.kind === "finished") {
+				if (!stage.outro) player.pause();
+			} else dispatch({ type: "jump", ms, at: now() }, ms);
+		},
 		nextLines: computed(() => {
 			const cards = deck.value;
 			if (!cards || game.value.stage.kind !== "finished") return 0;
@@ -218,7 +254,7 @@ export function createPracticeRunner(deps: {
 		setBox: (box, text) => dispatch({ type: "setBox", box, text }),
 		fill: (box, words) => dispatch({ type: "fill", box, words }),
 		frame(ms) {
-			if (stopped) return;
+			if (stopped || scrubbing) return;
 			if (!ad.peek() && game.peek().stage.kind === "start") place.value = ms;
 			dispatch({ type: "frame", ms, at: now() }, ms);
 			// Страховка: видео мог запустить сайт после рекламы или чат попапа, закрываясь.
@@ -229,10 +265,13 @@ export function createPracticeRunner(deps: {
 			// До следующего события клип уйдёт вперёд, а после `ended` паузу ставить поздно.
 			this.frame(outro.peek() ? ms + BACKGROUND_STEP_MS * rate : ms);
 		},
-		external: () => dispatch({ type: "external" }),
+		external() {
+			if (!scrubbing) dispatch({ type: "external" });
+		},
 		setAd(on) {
 			if (stopped || on === ad.peek()) return;
 			ad.value = on;
+			scrubbing = false;
 			dispatch({ type: "ad", on, at: now() });
 		},
 		stop() {

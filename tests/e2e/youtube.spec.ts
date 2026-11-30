@@ -6254,3 +6254,100 @@ test("Practice: клип доигрывает под итогами и вста�
 		expect(await pageValue(page, "__siteKeyups")).toEqual([]);
 	});
 });
+
+/** Перетащить ползунок YouTube на это место. */
+async function dragTo(page: Page, ms: number) {
+	const bar = await page.locator(".ytp-progress-bar").boundingBox();
+	const total = await page
+		.locator("video")
+		.evaluate((v: HTMLVideoElement) => v.duration * 1000);
+	if (!bar) throw new Error("нет ползунка");
+	const y = bar.y + bar.height / 2;
+	await page.mouse.move(bar.x + bar.width / 2, y);
+	await page.mouse.down();
+	await page.mouse.move(bar.x + (bar.width * ms) / total, y, { steps: 5 });
+	await page.mouse.up();
+}
+
+test("Practice: ползунок на старте — начать с места", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await enterPractice(page, "4 lines");
+		await dragTo(page, 7000);
+		const here = page.getByTestId("practice-here");
+		await expect(here).toHaveText(/^Start from 0:0[67]$/);
+		expect((await state(page)).paused).toBe(true);
+		await clearSeeks(page);
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expect(page.getByTestId("practice-progress")).toHaveText(
+			"Phrase 4 of 6",
+		);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
+
+test("Practice: ползунок в игре — вперёд, назад и к итогам", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		const progress = page.getByTestId("practice-progress");
+		await startPractice(page);
+		await answer(page, "red cats sleep here");
+		await waitBox(page);
+		await typed(page, "blue");
+		// Вперёд, через «Blue…» и повтор.
+		await dragTo(page, 11_000);
+		await expect(progress).toHaveText("Phrase 5 of 6");
+		await answer(page, "green birds dont sing");
+		// Назад: пропущенная «Blue…» спрашивается, клетки пустые.
+		await dragTo(page, 4900);
+		await expect(progress).toHaveText("Phrase 3 of 6");
+		await waitBox(page);
+		expect(await boxValues(page)).toEqual(["", "", ""]);
+		await answer(page, "blue dogs run");
+		// Дальше — сразу последняя: «Green…» уже написана.
+		await expect(progress).toHaveText("Phrase 6 of 6");
+		await dragTo(page, 19_600);
+		await expect(gameTotal(page, "phrases")).toHaveText("3");
+		await expect(page.getByTestId("practice-missed")).toHaveCount(0);
+		await expectPaused(page);
+		expect(
+			await page.locator("video").evaluate((v: HTMLVideoElement) => v.ended),
+		).toBe(false);
+		// Одну строку перепрыгнули: рекорда нет.
+		await waitTries(context, 3);
+		expect(await practiceRow(context)).not.toHaveProperty("best");
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
+
+test("Practice: ползунок внутри строки — ещё раз; кнопки плеера не работают", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		await expectPaused(page);
+		await typed(page, "red");
+		await clearSeeks(page);
+		await dragTo(page, 1800);
+		await expectSought(page, RED_FROM);
+		await waitBox(page);
+		expect((await boxValues(page))[0]).toBe("red");
+		await expectPaused(page);
+		const button = await page.locator(".ytp-play-button").boundingBox();
+		if (!button) throw new Error("нет кнопки");
+		const under = await page.evaluate(
+			([x, y]) => document.elementFromPoint(x, y)?.className,
+			[button.x + 5, button.y + 5] as const,
+		);
+		expect(under).not.toContain("ytp-");
+		// Выход возвращает ползунок сайту.
+		await page.keyboard.press("Escape");
+		expect(
+			await page.evaluate(() =>
+				document.documentElement.hasAttribute("data-words-ex-practice-seek"),
+			),
+		).toBe(false);
+	});
+});

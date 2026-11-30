@@ -13,12 +13,14 @@ import { isLyricTitle } from "../../../core/practice/settings";
 import type { PracticePanel } from "../../../core/practice/ui/mount";
 import { createPracticeBlur } from "./practice-blur";
 import { createPracticeGuard } from "./practice-guard";
+import { BAR, createPracticeSeek } from "./practice-seek";
 
 /** «Slower» (F16). */
 export const SLOW_RATE = 0.7;
 
 const ATTR = "data-words-ex-practice";
 const ON = `html[${ATTR}]`;
+const SEEK_ATTR = "data-words-ex-practice-seek";
 
 // Режим страницы одним CSS (Д0, вариант A): плеер в DOM не переносится. Без чёрного фона у плеера
 // сквозь поля по бокам видео видна страница.
@@ -40,6 +42,10 @@ ${ON} #words-ex-practice-layer {
 	position: absolute !important; inset: 0 !important; z-index: 60 !important;
 }
 ${ON} #movie_player.ad-showing > #words-ex-practice-layer { pointer-events: none !important; }
+${ON} .ytp-chrome-bottom { z-index: 61 !important; pointer-events: none !important; }
+${ON} .ytp-chrome-bottom :not(${BAR} *) { pointer-events: none !important; }
+${ON}[${SEEK_ATTR}] .ytp-chrome-bottom ${BAR} { pointer-events: auto !important; }
+${ON} .ad-showing .ytp-chrome-bottom, ${ON} .ad-showing .ytp-chrome-bottom * { pointer-events: auto !important; }
 ${ON} #words-ex-practice-blur {
 	position: absolute !important; overflow: hidden !important;
 	backdrop-filter: blur(18px);
@@ -156,11 +162,27 @@ export function createPracticePage(deps: {
 			},
 			focus: () => mounted.focus(),
 		});
+		const seek = createPracticeSeek({
+			container,
+			player,
+			runner,
+			isAd: () => ad,
+			done: () => mounted.focus(),
+		});
+		const stopSeek = effect(() => {
+			document.documentElement.toggleAttribute(
+				SEEK_ATTR,
+				runner.scrubbable.value,
+			);
+		});
 		opened = {
 			id,
 			scrollY,
 			runner,
 			destroy() {
+				stopSeek();
+				seek.destroy();
+				document.documentElement.removeAttribute(SEEK_ATTR);
 				guard.destroy();
 				strip.destroy();
 				mounted.destroy();
@@ -198,8 +220,9 @@ export function createPracticePage(deps: {
 	});
 	// Подписок не снять: одна на страницу, а игра у каждого входа своя.
 	player.onFrame((ms) => opened?.runner.frame(ms));
+	const video = container.querySelector("video");
 	// На фоне кадров нет: без этого клип доиграл бы до автоперехода.
-	container.querySelector("video")?.addEventListener("timeupdate", () => {
+	video?.addEventListener("timeupdate", () => {
 		if (document.hidden && !ad)
 			opened?.runner.background(player.currentMs(), player.rate?.() ?? 1);
 	});

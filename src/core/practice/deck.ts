@@ -58,6 +58,8 @@ export function buildDeck(input: {
 		from,
 		...(input.muted && { muted: input.muted }),
 	});
+	// Начали с места, а ползунок увели назад: строки до него — тоже игра.
+	if (rounds[0]) rounds[0] = { ...rounds[0], from: 0 };
 	const { muted = NO_MUTED } = input;
 	return {
 		phrases,

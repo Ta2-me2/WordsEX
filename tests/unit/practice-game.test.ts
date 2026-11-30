@@ -10,6 +10,7 @@ import {
 	type Game,
 	type GameEffect,
 	type GameEvent,
+	isComplete,
 	nextRoundOf,
 	roundLines,
 	step,
@@ -1065,5 +1066,113 @@ describe("клип доигрывает под итогами", () => {
 		expect(run(deck, [ad(true), ad(false)], game).effects).toEqual([
 			{ type: "play" },
 		]);
+	});
+});
+
+describe("ползунок", () => {
+	const texts = Array.from({ length: 5 }, (_, k) => `line w${k}`);
+	const deck = song(texts);
+	const jump = (ms: number): GameEvent => ({ type: "jump", ms, at: 0 });
+	const begun = run(deck, [START, ...round(0, "line w0"), ...hear(1)]).game;
+
+	it("вперёд: пропущенного нет ни в ответах, ни в ошибках", () => {
+		const { game, effects } = run(deck, [jump(37_000)], begun);
+		expect(game.stage).toMatchObject({ kind: "lead", target: 3 });
+		expect(kinds(effects)).toEqual(["play", "moved"]);
+		const done = run(
+			deck,
+			[...round(3, "line w3"), ...round(4, "line w4")],
+			game,
+		).game;
+		expect(summaryOf(done)).toMatchObject({ phrases: 3, missed: [] });
+		expect(isComplete(done, deck)).toBe(false);
+	});
+	it("в середину строки — с её начала", () => {
+		const { game, effects } = run(deck, [jump(41_000)], begun);
+		expect(effects[0]).toEqual({ type: "seek", ms: from(3) });
+		expect(turnOf(game).index).toBe(3);
+	});
+	it("в пределах строки — ещё раз, набранное цело", () => {
+		const typed = run(deck, [fill("line")], begun).game;
+		const { game, effects } = run(deck, [jump(21_000)], typed);
+		expect(effects[0]).toEqual({ type: "seek", ms: from(1) });
+		expect(turnOf(game)).toMatchObject({ index: 1, boxes: ["line", ""] });
+	});
+	it("назад: отвеченное звучит с текстом, дальше — прежняя строка", () => {
+		const { game } = run(deck, [jump(9000)], begun);
+		expect(game.stage).toMatchObject({ kind: "lead", target: 1 });
+		expect(run(deck, [frame(10_500)], game).game.stage).toMatchObject({
+			kind: "passing",
+			index: 0,
+		});
+	});
+	it("назад после пропуска: пропущенное спросится, потом всё по порядку", () => {
+		const ahead = run(deck, [jump(37_000), ...round(3, "line w3")], begun).game;
+		const back = run(
+			deck,
+			[jump(15_000), ...round(1, "line w1"), ...round(2, "line w2")],
+			ahead,
+		).game;
+		expect(back.stage).toMatchObject({ kind: "lead", target: 4 });
+		const done = run(deck, round(4, "line w4"), back).game;
+		expect(isComplete(done, deck)).toBe(true);
+		expect(summaryOf(done).phrases).toBe(5);
+	});
+	it("проверенная без «Next» записывается", () => {
+		const marked = run(deck, [fill("line w1"), key("check", end(1))], begun);
+		const { game, effects } = run(deck, [jump(37_000)], marked.game);
+		expect(effects[0]).toMatchObject({ type: "record", answer: { index: 1 } });
+		expect(game.answers).toHaveLength(2);
+	});
+	it("медленно — скорость возвращается", () => {
+		const slow = run(deck, [key("slower")], begun).game;
+		expect(run(deck, [jump(37_000)], slow).effects[0]).toEqual({
+			type: "rate",
+			slow: false,
+		});
+	});
+	it("за последнюю — сразу итоги", () => {
+		const { game, effects } = run(deck, [jump(60_000)], begun);
+		expect(summaryOf(game).phrases).toBe(1);
+		expect(kinds(effects)).toEqual(["pause", "finished", "moved"]);
+	});
+	it("в проигрыше и на повторе — тоже", () => {
+		const lead = run(deck, [START]).game;
+		expect(run(deck, [jump(27_000)], lead).game.stage).toMatchObject({
+			kind: "lead",
+			target: 2,
+		});
+		const pass = run(deck, [jump(9000), frame(10_500)], begun).game;
+		expect(pass.stage.kind).toBe("passing");
+		expect(run(deck, [jump(37_000)], pass).game.stage).toMatchObject({
+			target: 3,
+		});
+	});
+	it("другой круг — игра идёт в нём, потом «Next» к следующему", () => {
+		const long = song(Array.from({ length: 45 }, (_, k) => `line w${k}`));
+		const { game } = run(long, [
+			START,
+			...round(0, "line w0"),
+			jump(from(39) - 5000),
+		]);
+		expect(game).toMatchObject({ round: 1, stage: { target: 39 } });
+		const done = run(long, round(39, "line w39"), game).game;
+		expect(summaryOf(done).phrases).toBe(2);
+		expect(nextRoundOf(done, long)).toBe(2);
+		const back = run(long, [jump(from(1) - 5000)], game).game;
+		expect(back).toMatchObject({ round: 0, stage: { target: 1 } });
+	});
+	it("во втором проходе, итогах, рекламе и до старта — ничего", () => {
+		const two = song(["red cats", "blue dogs"]);
+		const missed = run(two, [
+			START,
+			...round(0, "no"),
+			...round(1, "blue dogs"),
+			{ type: "practiceMissed", at: 0 },
+		]).game;
+		const ended = run(two, [START, ...round(0, "a"), ...round(1, "a")]).game;
+		const ads = run(deck, [ad(true)], begun).game;
+		for (const game of [missed, ended, ads, createGame()])
+			expect(run(two, [jump(20_000)], game).game).toBe(game);
 	});
 });

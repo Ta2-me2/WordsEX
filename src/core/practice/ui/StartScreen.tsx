@@ -91,6 +91,7 @@ export function StartScreen({
 		</fieldset>
 	);
 	const saved = resume.value;
+	const moved = runner.moved.value && here.value !== null;
 	const best = row.value?.best;
 	const muted = row.value?.muted ?? NO_MUTED;
 	const back = (list: "words" | "lines") =>
@@ -112,6 +113,17 @@ export function StartScreen({
 			</button>
 		));
 	const percent = Math.round((best ?? 0) * 100);
+	const from = here.value !== null && (
+		<button
+			type="button"
+			class={moved ? "main" : undefined}
+			data-testid="practice-here"
+			onClick={onHere}
+		>
+			{moved ? t("Start from", "Начать с") : t("From", "С")}{" "}
+			{clockText(here.value)}
+		</button>
+	);
 	return (
 		<>
 			<div class="body">
@@ -165,10 +177,11 @@ export function StartScreen({
 				{runner.ad.value && (
 					<span>{t("Waiting for the ad to end…", "Ждём конца рекламы…")}</span>
 				)}
+				{moved && from}
 				{saved && (
 					<button
 						type="button"
-						class="main"
+						class={moved ? undefined : "main"}
 						data-testid="practice-continue"
 						onClick={onContinue}
 					>
@@ -177,18 +190,18 @@ export function StartScreen({
 				)}
 				<button
 					type="button"
-					class={saved ? undefined : "main"}
+					class={saved || moved ? undefined : "main"}
 					data-testid="practice-start"
 					disabled={!canBegin.value}
 					onClick={onBegin}
 				>
-					{saved ? t("Start over", "Начать заново") : t("Start", "Начать")}
+					{saved
+						? t("Start over", "Начать заново")
+						: moved
+							? t("From the beginning", "С начала")
+							: t("Start", "Начать")}
 				</button>
-				{here.value !== null && (
-					<button type="button" data-testid="practice-here" onClick={onHere}>
-						{t("From", "С")} {clockText(here.value)}
-					</button>
-				)}
+				{!moved && from}
 			</footer>
 		</>
 	);

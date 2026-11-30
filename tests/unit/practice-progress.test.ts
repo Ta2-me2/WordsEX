@@ -96,6 +96,14 @@ function open(store: PracticeStore, lyric = false) {
 		trackKey,
 		turn,
 		write,
+		at: (to: number) => {
+			ms = to;
+		},
+		jump: (to: number) => {
+			runner.scrub();
+			ms = to;
+			runner.jump(to);
+		},
 		kind: () => runner.game.peek().stage.kind,
 		reply: (wrong = false) => {
 			write(wrong);
@@ -181,6 +189,7 @@ describe("проходы", () => {
 	it("«с места» рекорд не пишет", async () => {
 		const { store, row } = storage();
 		const s = await load(store);
+		s.at(4000);
 		s.start(deckOf(4, 4000), "here");
 		s.reply();
 		s.reply();
@@ -322,6 +331,70 @@ describe("убранное", () => {
 		s.progress.setMuted({ words: [], lines: [] });
 		expect(s.progress.row.value?.muted?.words).toEqual([]);
 		expect(patches).toEqual([{ muted: { words: [], lines: [] } }]);
+	});
+});
+
+describe("ползунок", () => {
+	it("перепрыгнули строку — рекорда нет; вернулись — есть", async () => {
+		const skip = storage();
+		const a = await load(skip.store);
+		a.start(deckOf(4));
+		a.reply();
+		a.jump(4000);
+		a.reply();
+		a.reply();
+		expect(a.kind()).toBe("finished");
+		expect(skip.row()).not.toHaveProperty("best");
+
+		const back = storage();
+		const b = await load(back.store);
+		b.start(deckOf(4));
+		b.reply();
+		b.jump(4000);
+		b.reply();
+		b.jump(1900);
+		expect(b.turn()?.id).toBe("1");
+		b.reply();
+		b.turn();
+		b.reply();
+		expect(b.kind()).toBe("finished");
+		expect(back.row()?.best).toBe(1);
+	});
+	it("после перезагрузки — с нового места, пропущенное не вернулось", async () => {
+		const { store } = storage();
+		const a = await load(store);
+		a.start(deckOf(6));
+		a.reply();
+		a.jump(6000);
+		const b = await load(store);
+		expect(b.resume(deckOf(6))?.target).toBe(3);
+		b.jump(1900);
+		expect(b.turn()?.id).toBe("1");
+	});
+	it("назад: отвеченное не спрашивается и после перезагрузки", async () => {
+		const { store } = storage();
+		const a = await load(store);
+		a.start(deckOf(6));
+		a.reply();
+		a.reply(true);
+		a.reply();
+		const b = await load(store);
+		b.resume(deckOf(6));
+		b.jump(0);
+		expect(b.turn()?.id).toBe("3");
+	});
+	it("до первого ответа нового прохода прежнее место цело", async () => {
+		const { store, row } = storage();
+		const a = await load(store);
+		a.start(deckOf(6));
+		a.reply();
+		const before = row();
+		const b = await load(store);
+		b.start(deckOf(6));
+		b.jump(6000);
+		expect(row()).toBe(before);
+		b.reply();
+		expect(row()?.run).toMatchObject({ last: { key: "line w3" } });
 	});
 });
 
