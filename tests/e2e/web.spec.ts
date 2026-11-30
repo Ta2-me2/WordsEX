@@ -2504,6 +2504,13 @@ test("Л8: список исключений в настройках — доб�
 		const items = panel.getByTestId("excluded-item");
 		const input = panel.getByTestId("excluded-input");
 		const add = panel.getByTestId("excluded-add");
+		// Список свёрнут, в заголовке — число; раскрытый остаётся раскрытым.
+		const fold = panel.getByTestId("excluded");
+		await expect(fold).toHaveText("Excluded sites 6");
+		await expect(items.first()).toBeHidden();
+		await expect(input).toBeHidden();
+		await fold.click();
+		await expect(input).toBeVisible();
 		await expect(items).toHaveCount(6);
 
 		await input.fill("https://site.test/episode/1?x=2");
@@ -2541,6 +2548,16 @@ test("Л8: список исключений в настройках — доб�
 		await expect
 			.poll(async () => (await scoutScript(context))?.excludeMatches)
 			.not.toContain("*://zoom.us/*");
+
+		await expect(fold).toHaveText("Excluded sites 6");
+		await panel.reload();
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await expect(input).toBeVisible();
+		await fold.click();
+		await panel.reload();
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await expect(fold).toBeVisible();
+		await expect(input).toBeHidden();
 	});
 });
 

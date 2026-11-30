@@ -10,6 +10,7 @@ import {
 	hostList,
 } from "../../adapters/platforms/web/sites";
 import { t } from "../../core/i18n";
+import { Fold } from "./Fold";
 import { Toggle } from "./Settings";
 import { ALL_SITES, useSites } from "./sites-state";
 
@@ -80,64 +81,70 @@ export function Sites() {
 					"Words EX ищет только видеоплеер. Пока вы его не включите, он больше ничего не читает и никуда ничего не отправляет.",
 				)}
 			</p>
-			<fieldset class="group" disabled={!state}>
-				<form
-					class="row"
-					onSubmit={(e) => {
-						e.preventDefault();
-						void add();
-					}}
-				>
-					<span>{t("Excluded sites", "Исключения")}</span>
-					<span class="key-field">
-						<input
-							type="text"
-							class="key"
-							autocomplete="off"
-							spellcheck={false}
-							data-testid="excluded-input"
-							aria-label={t("Site to exclude", "Сайт для исключения")}
-							aria-invalid={invalid}
-							placeholder="example.com"
-							value={input}
-							onInput={(e) => {
-								setInput(e.currentTarget.value);
-								setInvalid(false);
-							}}
-						/>
-						<button type="submit" data-testid="excluded-add">
-							{t("Add", "Добавить")}
-						</button>
-					</span>
-				</form>
-				{state?.excluded.map((host) => (
-					<div class="row" key={host} data-testid="excluded-item">
-						<span class="site-host">{host}</span>
-						<button
-							type="button"
-							class="remove"
-							aria-label={t(`Remove ${host}`, `Убрать ${host}`)}
-							onClick={() =>
-								void editExcluded((list) => list.filter((h) => h !== host))
-							}
-						>
-							×
-						</button>
-					</div>
-				))}
-			</fieldset>
-			{invalid && (
-				<p
-					class="footnote warning-text"
-					role="alert"
-					data-testid="excluded-error"
-				>
-					{t(
-						"Enter a site address. YouTube and Netflix are never searched anyway.",
-						"Введите адрес сайта. YouTube и Netflix и так не просматриваются.",
-					)}
-				</p>
-			)}
+			<Fold
+				id="excluded"
+				testId="excluded"
+				title={t("Excluded sites", "Исключения")}
+				count={state?.excluded.length ?? 0}
+			>
+				<fieldset class="group" disabled={!state}>
+					<form
+						class="row"
+						onSubmit={(e) => {
+							e.preventDefault();
+							void add();
+						}}
+					>
+						<div class="key-field">
+							<input
+								type="text"
+								class="key"
+								autocomplete="off"
+								spellcheck={false}
+								data-testid="excluded-input"
+								aria-label={t("Site to exclude", "Сайт для исключения")}
+								aria-invalid={invalid}
+								placeholder="example.com"
+								value={input}
+								onInput={(e) => {
+									setInput(e.currentTarget.value);
+									setInvalid(false);
+								}}
+							/>
+							<button type="submit" data-testid="excluded-add">
+								{t("Add", "Добавить")}
+							</button>
+						</div>
+					</form>
+					{state?.excluded.map((host) => (
+						<div class="row" key={host} data-testid="excluded-item">
+							<span class="site-host">{host}</span>
+							<button
+								type="button"
+								class="remove"
+								aria-label={t(`Remove ${host}`, `Убрать ${host}`)}
+								onClick={() =>
+									void editExcluded((list) => list.filter((h) => h !== host))
+								}
+							>
+								×
+							</button>
+						</div>
+					))}
+				</fieldset>
+				{invalid && (
+					<p
+						class="footnote warning-text"
+						role="alert"
+						data-testid="excluded-error"
+					>
+						{t(
+							"Enter a site address. YouTube and Netflix are never searched anyway.",
+							"Введите адрес сайта. YouTube и Netflix и так не просматриваются.",
+						)}
+					</p>
+				)}
+			</Fold>
 		</>
 	);
 }
