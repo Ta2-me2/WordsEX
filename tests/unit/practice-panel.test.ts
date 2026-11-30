@@ -8,6 +8,7 @@ import { createPracticeRunner } from "../../src/core/practice/runner";
 import { createPracticeSettings } from "../../src/core/practice/settings";
 import { mountPracticePanel } from "../../src/core/practice/ui/mount";
 import { clockText } from "../../src/core/practice/ui/StartScreen";
+import { spentText } from "../../src/core/practice/ui/Summary";
 
 const TRACK: Subtitles = {
 	kind: "track",
@@ -55,6 +56,7 @@ function setup(
 	});
 	const row = signal<PracticeRow | null>(opts.row ?? null);
 	const ready = signal(opts.ready ?? true);
+	const best = signal<{ value: number; fresh: boolean } | null>(null);
 	const begun = vi.fn();
 	const blur = signal(false);
 	const onStop = vi.fn();
@@ -82,6 +84,7 @@ function setup(
 		progress: {
 			row,
 			ready,
+			best,
 			begin: (totals, fresh) =>
 				begun(totals, fresh, runner.deck.peek() !== null),
 			setBlur: (on) => {
@@ -134,6 +137,7 @@ function setup(
 		settings,
 		set,
 		ready,
+		best,
 		begun,
 		blur,
 		row,
@@ -379,7 +383,23 @@ describe("проверка и итоги", () => {
 		await s.key("Enter");
 		expect(s.text("total-phrases")).toContain("2");
 		expect(s.text("total-accuracy")).toContain("60%");
-		expect(s.text("missed")).toBe("Practice missed · 1");
+		expect(s.text("total-words")).toBe("3 of 5 words right");
+		const strip = [...s.shadow.querySelectorAll<HTMLElement>(".strip i")];
+		expect(strip.map((el) => [el.dataset.kind, el.title])).toEqual([
+			["wrong", "Red cats sleep."],
+			["right", "Blue dogs."],
+		]);
+		expect(
+			["right", "help", "wrong"].map((kind) => s.text(`total-${kind}`)),
+		).toEqual(["1 line right", "0 with help", "1 with mistakes"]);
+		expect(s.text("total-best")).toBeNull();
+		s.best.value = { value: 0.91, fresh: false };
+		await tick();
+		expect(s.text("total-best")).toBe("Best for this video: 91%");
+		s.best.value = { value: 0.95, fresh: true };
+		await tick();
+		expect(s.text("total-best")).toBe("New best for this video: 95%");
+		expect(s.text("missed")).toBe("Practice 1 line again");
 		await s.key("Enter");
 		await s.hear(0);
 		expect(s.text("progress")).toBe("Missed 1 of 1");
@@ -421,10 +441,10 @@ describe("проверка и итоги", () => {
 			await s.key("Enter");
 			await s.key("Enter");
 		}
-		expect(s.text("missed")).toBe("Practice missed · 1");
+		expect(s.text("missed")).toBe("Practice 1 line again");
 		expect(s.text("next-round")).toBe("Next 20");
 		const main = () => s.shadow.querySelector(".main")?.textContent;
-		expect(main()).toBe("Practice missed · 1");
+		expect(main()).toBe("Practice 1 line again");
 		await s.key("Enter");
 		await s.hear(6);
 		await s.insert("line w6");
@@ -468,7 +488,6 @@ describe("прошлый проход", () => {
 		asked: 2,
 		correct: 1,
 		right: false,
-		perfect: false,
 		revealed: false,
 		forgiven: false,
 	});
@@ -540,7 +559,7 @@ describe("прошлый проход", () => {
 		const s = setup({ row: rowOf({ results: true, last: null }) });
 		expect(s.text("continue")).toBe("Back to results");
 		await s.key("Enter");
-		expect(s.text("missed")).toBe("Practice missed · 1");
+		expect(s.text("missed")).toBe("Practice 1 line again");
 	});
 
 	it("«Start over» и «From» — новый проход", async () => {
@@ -743,5 +762,17 @@ describe("меню помощи", () => {
 		s.runner.send("check");
 		await tick();
 		expect(s.get("menu")).toBeNull();
+	});
+});
+
+describe("время в итогах", () => {
+	it("spentText", () => {
+		expect([0, 40_400, 60_000, 460_000, 3_780_000].map(spentText)).toEqual([
+			"0 s",
+			"40 s",
+			"1 min 0 s",
+			"7 min 40 s",
+			"1 h 3 min",
+		]);
 	});
 });

@@ -288,3 +288,17 @@ describe("перенарезка автосубтитров", () => {
 		expect(summarize(r.game.answers).missed).toEqual([]);
 	});
 });
+
+describe("записи Д4", () => {
+	it("у ответа нет группы и времени — восстанавливаются", () => {
+		const run = saveRun(play(long, 3, [1]), long, TOTALS);
+		if (!run) throw new Error("нет прохода");
+		const answers = run.answers.map(({ kind: _, ms: __, ...old }) => old);
+		const r = must(resumeOf(rowOf({ ...run, answers }), long));
+		expect(r.game.answers.map((a) => [a.kind, a.ms])).toEqual([
+			["right", 0],
+			["wrong", 0],
+			["right", 0],
+		]);
+	});
+});

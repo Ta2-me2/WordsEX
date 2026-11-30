@@ -638,7 +638,8 @@ describe("подсказки", () => {
 		expect(turnOf(game)).toMatchObject({ boxes: ["red", ""], wordGiven: true });
 		expect(answer([{ type: "word" }, box(1, "cats")])).toMatchObject({
 			right: false,
-			perfect: true,
+			kind: "help",
+			ms: 0,
 		});
 	});
 	it("«I was right» слово не отменяет", () =>

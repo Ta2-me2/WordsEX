@@ -67,14 +67,28 @@ button.chip {
 /* Низкое окно: «Убрано здесь» и настройки — без прокрутки. */
 @media (max-height: 760px) {
 	.root { padding: 10px 24px; }
+	.summary { gap: 10px; }
+	.score b { font-size: 30px; }
+	.figures { padding-top: 8px; }
 	.body { gap: 8px; padding: 8px 0; }
 	fieldset button { height: 30px; }
 	fieldset button.chip { height: 26px; }
 }
-.tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
-.tile { display: flex; flex-direction: column; align-items: center; }
-.tile b { font-size: 28px; font-weight: 500; }
-.tile span { font-size: 14px; opacity: 0.7; }
+.summary { width: min(640px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.score b { font-size: 40px; font-weight: 500; line-height: 1; }
+.score em { margin-left: auto; font-style: normal; font-size: 14px; opacity: 0.7; }
+.strip { display: flex; gap: 2px; height: 20px; }
+.strip i { flex: 1 1 0; min-width: 2px; border-radius: 3px; }
+[data-kind="right"] { background: #2ba640; }
+[data-kind="help"] { background: #e5a100; }
+[data-kind="wrong"] { background: #e5484d; }
+.kinds, .figures { display: flex; flex-wrap: wrap; gap: 4px 28px; font-size: 14px; }
+.kinds i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; }
+.kinds b { font-size: 16px; font-weight: 500; }
+.figures { justify-content: space-between; padding-top: 14px; border-top: 1px solid var(--line); }
+.figures b { display: block; font-size: 20px; font-weight: 500; }
+.figures span { opacity: 0.7; }
 .quiet button { background: none; }
 .quiet button:hover, .quiet button[aria-expanded="true"] { background: var(--chip); }
 .quiet button.main { background: #065fd4; }

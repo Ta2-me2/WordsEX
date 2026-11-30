@@ -216,6 +216,20 @@ describe("проходы", () => {
 		b.reply();
 		expect(patches.map((p) => !!p.restart)).toEqual([true, false, true, false]);
 	});
+	it("рекорд для итогов: прежний, потом новый", async () => {
+		const { store } = storage({ key: KEY, updatedAt: 1, lines: [], best: 0.5 });
+		const s = await load(store);
+		expect(s.progress.best.value).toEqual({ value: 0.5, fresh: false });
+		s.start(deckOf(2));
+		s.reply();
+		s.reply();
+		expect(s.progress.best.value).toEqual({ value: 1, fresh: true });
+		const worse = await load(store);
+		worse.start(deckOf(2));
+		worse.reply();
+		worse.reply(true);
+		expect(worse.progress.best.value).toEqual({ value: 1, fresh: false });
+	});
 	it("ключ замирает на «Start»", async () => {
 		const keys: string[] = [];
 		const s = await load({

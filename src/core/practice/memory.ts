@@ -7,7 +7,7 @@ import {
 } from "./game";
 import { firstAt, type Phrase } from "./phrases";
 import { isSilent, type Muted, NO_MUTED } from "./sounds";
-import { type Answer, summarize } from "./stats";
+import { type Answer, type Kind, summarize } from "./stats";
 
 // Память игры по видео (F16). Фразы хранятся текстом и временем: номера перенарезка меняет.
 
@@ -23,7 +23,10 @@ export interface Spot {
 	endMs: number;
 }
 
-export type SavedAnswer = Omit<Answer, "index"> & {
+/** `kind` и `ms` нет у записей Д4. */
+export type SavedAnswer = Omit<Answer, "index" | "kind" | "ms"> & {
+	kind?: Kind;
+	ms?: number;
 	startMs: number;
 	endMs: number;
 };
@@ -202,6 +205,12 @@ function near(phrases: readonly Phrase[], spot: Spot): number {
 	return best?.i ?? -1;
 }
 
+const kindOf = ({
+	right,
+	revealed,
+}: Pick<Answer, "right" | "revealed">): Kind =>
+	right ? "right" : revealed ? "help" : "wrong";
+
 function restoreAnswers(
 	saved: readonly SavedAnswer[],
 	phrases: readonly Phrase[],
@@ -216,7 +225,8 @@ function restoreAnswers(
 	return saved.flatMap(({ startMs, endMs, ...answer }) => {
 		const index = near(phrases, { key: answer.key, startMs, endMs });
 		const key = renamed.get(answer.key) ?? answer.key;
-		return index < 0 ? [] : [{ ...answer, key, index }];
+		const { kind = kindOf(answer), ms = 0 } = answer;
+		return index < 0 ? [] : [{ ...answer, kind, ms, key, index }];
 	});
 }
 

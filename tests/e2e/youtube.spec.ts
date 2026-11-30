@@ -5385,8 +5385,8 @@ test("Д3: клип от «Start» до итогов с одной клавиа�
 		await expectSought(page, 17_700);
 		await answer(page, "slow fish swim");
 		await expect(gameTotal(page, "phrases")).toHaveText("5");
-		await expect(gameTotal(page, "perfect")).toHaveText("4");
-		await expect(gameTotal(page, "missed")).toHaveText("0");
+		await expect(gameTotal(page, "right")).toHaveText("4");
+		await expect(page.getByTestId("practice-missed")).toHaveCount(0);
 		await page.keyboard.press("Enter");
 		await expect.poll(() => practiceTraces(page)).toBe(0);
 		expect((await state(page)).paused).toBe(true);
@@ -5411,14 +5411,16 @@ test("Д3: повтор звучит сам, «Practice missed» — до пос
 		await answer(page, "green birds don't sing");
 		await page.keyboard.press("Enter");
 		await answer(page, "slow fish swim");
-		await expect(page.getByTestId("practice-missed")).toContainText("· 1");
+		await expect(page.getByTestId("practice-missed")).toContainText(
+			"Practice 1 line again",
+		);
 		await page.keyboard.press("Enter");
 		await expect(page.getByTestId("practice-progress")).toHaveText(
 			"Missed 1 of 1",
 		);
 		await answer(page, "blue dogs run");
 		await expect(page.getByTestId("practice-missed")).toHaveCount(0);
-		await expect(gameTotal(page, "missed")).toHaveText("0");
+		await expect(page.getByTestId("practice-missed")).toHaveCount(0);
 	});
 });
 
@@ -5654,7 +5656,9 @@ test("Д3: автосубтитры — предупреждение и «I was 
 			await page.keyboard.press("Enter");
 		}
 		await expect(gameTotal(page, "phrases")).toHaveText(String(rest));
-		await expect(gameTotal(page, "missed")).toHaveText(String(rest - 1));
+		await expect(page.getByTestId("practice-missed")).toHaveText(
+			`Practice ${rest - 1} lines again`,
+		);
 	});
 });
 
@@ -5869,7 +5873,9 @@ test("Д4: больше 40 строк — круги по 20 с одной кл�
 		for (let k = 0; k < 20; k++)
 			await answer(page, k === 6 ? "go no" : longLine(k));
 		await expect(gameTotal(page, "phrases")).toHaveText("20");
-		await expect(page.getByTestId("practice-missed")).toContainText("· 1");
+		await expect(page.getByTestId("practice-missed")).toContainText(
+			"Practice 1 line again",
+		);
 		await expect(page.getByTestId("practice-next-round")).toHaveText("Next 20");
 		await page.keyboard.press("Enter");
 		await answer(page, longLine(6));
@@ -5979,7 +5985,9 @@ test("Д4: «Continue» — в итоги и во второй круг", async 
 		await answer(page, "green birds dont sing");
 		await page.keyboard.press("Enter");
 		await answer(page, "slow dogs swim");
-		await expect(page.getByTestId("practice-missed")).toContainText("· 2");
+		await expect(page.getByTestId("practice-missed")).toContainText(
+			"Practice 2 lines again",
+		);
 		await waitTries(context, 4);
 
 		await reenter(page);
@@ -5987,7 +5995,9 @@ test("Д4: «Continue» — в итоги и во второй круг", async 
 		await page.keyboard.press("Enter");
 		await expect(gameTotal(page, "phrases")).toHaveText("4");
 		await expect(gameTotal(page, "accuracy")).toHaveText("86%");
-		await expect(page.getByTestId("practice-missed")).toContainText("· 2");
+		await expect(page.getByTestId("practice-missed")).toContainText(
+			"Practice 2 lines again",
+		);
 		await page.keyboard.press("Enter");
 		await answer(page, "blue dogs run");
 		await waitTries(context, 5);
@@ -5999,7 +6009,7 @@ test("Д4: «Continue» — в итоги и во второй круг", async 
 			"Missed 2 of 2",
 		);
 		await answer(page, "slow fish swim");
-		await expect(gameTotal(page, "missed")).toHaveText("0");
+		await expect(page.getByTestId("practice-missed")).toHaveCount(0);
 		await waitTries(context, 6);
 
 		await reenter(page);

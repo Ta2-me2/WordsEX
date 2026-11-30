@@ -283,7 +283,12 @@ export function Panel({ control }: { control: PanelControl }) {
 					onHere={() => begin("here")}
 				/>
 			) : stage.kind === "finished" ? (
-				<Summary totals={stage.summary} runner={runner} onDone={onStop} />
+				<Summary
+					totals={stage.summary}
+					runner={runner}
+					best={progress.best}
+					onDone={onStop}
+				/>
 			) : (
 				<PlayScreen
 					runner={runner}

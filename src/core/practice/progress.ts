@@ -20,6 +20,8 @@ export interface PracticeProgress {
 	row: ReadonlySignal<PracticeRow | null>;
 	/** Запись видео прочитана (или её нет). */
 	ready: ReadonlySignal<boolean>;
+	/** Рекорд видео; `fresh` — поставлен в этой игре. */
+	best: ReadonlySignal<{ value: number; fresh: boolean } | null>;
 	/** Звать до первого шага игры; `fresh` — новый проход. */
 	begin(totals: Totals, fresh: boolean): void;
 	setBlur(on: boolean): void;
@@ -37,6 +39,7 @@ export function createProgress(deps: {
 	const { store, trackKey, blur } = deps;
 	const row = signal<PracticeRow | null>(null);
 	const ready = signal(false);
+	const best = signal<{ value: number; fresh: boolean } | null>(null);
 	let closed = false;
 	let touched = false;
 	let unsaved = false;
@@ -58,6 +61,8 @@ export function createProgress(deps: {
 		});
 		if (closed || trackKey.peek() !== key) return;
 		row.value = saved;
+		if (saved?.best !== undefined && !playing)
+			best.value = { value: saved.best, fresh: false };
 		if (!touched && saved?.blur !== undefined) blur.value = saved.blur;
 		ready.value = true;
 	};
@@ -65,6 +70,7 @@ export function createProgress(deps: {
 		const key = trackKey.value;
 		row.value = null;
 		ready.value = false;
+		if (!playing) best.value = null;
 		if (key === null) return;
 		if (unsaved) {
 			unsaved = false;
@@ -96,8 +102,11 @@ export function createProgress(deps: {
 				totals.correct += correct;
 			} else if (item.type === "finished") {
 				const whole = item.mode === "clip" && nextRoundOf(game, deck) === null;
-				if (whole && totals.full && totals.asked)
-					change.best = totals.correct / totals.asked;
+				if (!whole || !totals.full || !totals.asked) continue;
+				const value = totals.correct / totals.asked;
+				change.best = value;
+				if (value > (best.peek()?.value ?? -1))
+					best.value = { value, fresh: true };
 			}
 		}
 		change.run = saveRun(game, deck, totals);
@@ -107,6 +116,7 @@ export function createProgress(deps: {
 	return {
 		row,
 		ready,
+		best,
 		begin(totals, fresh) {
 			const key = trackKey.peek();
 			if (key !== null)

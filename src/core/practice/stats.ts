@@ -1,6 +1,9 @@
-import { isFaulty, isPerfect, isRight, type Result } from "./marking";
+import { isFaulty, isRight, type Result } from "./marking";
 
 // Итоги диктанта (F16). Записан ответ один раз — на «Next».
+
+/** Как прошла строка. Группы не пересекаются: их сумма — число строк. */
+export type Kind = "right" | "help" | "wrong";
 
 export interface Answer {
 	index: number;
@@ -8,18 +11,28 @@ export interface Answer {
 	/** Слов спрошено и верно. */
 	asked: number;
 	correct: number;
-	/** Строка засчитана: повтор звучит без ввода, в «Practice missed» её нет. */
+	/** Строка засчитана: повтор звучит без ввода, во второй круг она не идёт. */
 	right: boolean;
-	perfect: boolean;
+	kind: Kind;
 	revealed: boolean;
 	forgiven: boolean;
+	/** Сколько угадывали слова. */
+	ms: number;
 }
 
 export interface Summary {
 	phrases: number;
+	asked: number;
+	correct: number;
 	accuracy: number;
-	perfect: number;
+	right: number;
+	help: number;
+	wrong: number;
+	/** Строк подряд без ошибок и подсказок. */
 	bestRun: number;
+	ms: number;
+	/** Строки по порядку клипа. */
+	lines: { index: number; kind: Kind }[];
 	/** Индексы фраз второго круга. */
 	missed: number[];
 }
@@ -29,23 +42,37 @@ export function answerOf(
 	index: number,
 	key: string,
 	result: Result,
-	flags: { revealed: boolean; wordGiven: boolean; forgiven: boolean },
+	flags: {
+		revealed: boolean;
+		wordGiven: boolean;
+		forgiven: boolean;
+		ms?: number;
+	},
 ): Answer {
-	const { revealed, wordGiven } = flags;
+	const { revealed, wordGiven, ms = 0 } = flags;
 	const forgiven = flags.forgiven && !revealed;
 	const asked = result.words.length;
 	const correct = forgiven
 		? asked
 		: result.words.filter((word) => !isFaulty(word)).length;
+	const clean = forgiven || isRight(result);
+	const kind: Kind = revealed
+		? "help"
+		: !clean
+			? "wrong"
+			: wordGiven
+				? "help"
+				: "right";
 	return {
 		index,
 		key,
 		asked,
 		correct: revealed ? 0 : correct,
-		right: !revealed && !wordGiven && (forgiven || isRight(result)),
-		perfect: !revealed && (forgiven || isPerfect(result)),
+		right: kind === "right",
+		kind,
 		revealed,
 		forgiven,
+		ms,
 	};
 }
 
@@ -61,21 +88,29 @@ export function missedOf(answers: readonly Answer[]): number[] {
 export function summarize(answers: readonly Answer[]): Summary {
 	let asked = 0;
 	let correct = 0;
-	let perfect = 0;
+	let ms = 0;
 	let run = 0;
 	let bestRun = 0;
+	const kinds: Record<Kind, number> = { right: 0, help: 0, wrong: 0 };
 	for (const answer of answers) {
 		asked += answer.asked;
 		correct += answer.correct;
-		run = answer.perfect ? run + 1 : 0;
-		if (answer.perfect) perfect++;
+		ms += answer.ms;
+		kinds[answer.kind]++;
+		run = answer.kind === "right" ? run + 1 : 0;
 		bestRun = Math.max(bestRun, run);
 	}
 	return {
 		phrases: answers.length,
+		asked,
+		correct,
 		accuracy: asked ? correct / asked : 0,
-		perfect,
+		...kinds,
 		bestRun,
+		ms,
+		lines: answers
+			.map(({ index, kind }) => ({ index, kind }))
+			.sort((a, b) => a.index - b.index),
 		missed: missedOf(answers),
 	};
 }

@@ -84,6 +84,7 @@ interface Marked {
 	turn: Turn;
 	result: Result;
 	forgiven: boolean;
+	spentMs: number;
 	playing: boolean;
 	seek: Seek | null;
 	slow: boolean;
@@ -148,6 +149,8 @@ export type GameEvent =
 			type: "again" | "slower" | "skip" | "check" | "next" | "muteLine";
 			nowMs: number;
 			at: number;
+			/** У `check`: сколько угадывали слова. */
+			spentMs?: number;
 	  }
 	/** Крестик на слове: убрать его на всём видео. */
 	| { type: "muteWord"; word: number; nowMs: number; at: number }
@@ -422,7 +425,12 @@ function replay(
 const isBlank = (turn: Turn) =>
 	turn.asked.every((i) => !(turn.boxes[i] ?? "").trim());
 
-function check(game: Game, stage: Sounding | Typing, deck: Deck): GameStep {
+function check(
+	game: Game,
+	stage: Sounding | Typing,
+	deck: Deck,
+	spentMs: number,
+): GameStep {
 	const { turn } = stage;
 	if (isBlank(turn)) return stay(game);
 	const { words } = phraseAt(deck, turn.index);
@@ -432,6 +440,7 @@ function check(game: Game, stage: Sounding | Typing, deck: Deck): GameStep {
 		turn,
 		result: markAnswer(words, turn.asked, turn.boxes),
 		forgiven: false,
+		spentMs,
 		playing: sounding,
 		seek: sounding ? stage.seek : null,
 		slow: sounding && stage.slow,
@@ -451,6 +460,7 @@ function next(
 		revealed: turn.revealed,
 		wordGiven: turn.wordGiven,
 		forgiven,
+		ms: stage.spentMs,
 	});
 	const known = new Set(game.known);
 	if (answer.right) known.add(key);
@@ -678,7 +688,9 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 				? startPhrase(game, deck, stage.target, event.at)
 				: stay(game);
 		case "check":
-			return writing ? check(game, writing, deck) : stay(game);
+			return writing
+				? check(game, writing, deck, event.spentMs ?? 0)
+				: stay(game);
 		case "next":
 			return stage.kind === "marked"
 				? next(game, stage, deck, event.nowMs, event.at)

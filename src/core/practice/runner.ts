@@ -1,7 +1,7 @@
 import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import type { PlayerControl } from "../ports";
+import { activeStage } from "./active";
 import {
-	type ActiveStage,
 	canPassAsRight,
 	canSkip,
 	createGame,
@@ -14,6 +14,7 @@ import {
 	step,
 } from "./game";
 import type { Resume } from "./memory";
+import { createStopwatch } from "./stopwatch";
 
 export interface PracticeStep {
 	game: Game;
@@ -70,9 +71,7 @@ export interface PracticeRunner {
 	stop(): void;
 }
 
-/** Стадия игры; в рекламе — та, к которой вернёмся. */
-export const activeStage = (game: Game): ActiveStage =>
-	game.stage.kind === "suspended" ? game.stage.back : game.stage;
+export { activeStage };
 
 const mustStand = ({ stage }: Game) =>
 	stage.kind === "start" ||
@@ -97,6 +96,7 @@ export function createPracticeRunner(deps: {
 	const skippable = signal(false);
 	const place = signal(0);
 	let stopped = false;
+	const watch = createStopwatch();
 	let heard: (step: PracticeStep) => void = () => {};
 
 	const apply = (effect: GameEffect) => {
@@ -110,8 +110,12 @@ export function createPracticeRunner(deps: {
 	const dispatch = (event: GameEvent, ms = player.currentMs()) => {
 		const cards = deck.peek();
 		if (stopped || !cards) return;
+		const at = now();
+		const spentMs = watch.before(event, at);
+		if (event.type === "check") event = { ...event, spentMs };
 		const result = step(game.peek(), event, cards);
 		if (result.game !== game.peek()) game.value = result.game;
+		watch.after(event, game.peek(), at);
 		for (const effect of result.effects) apply(effect);
 		skippable.value = canSkip(game.peek(), cards, ms);
 		const { effects } = result;
