@@ -2620,3 +2620,26 @@ test("Л8: пустая панель без права предлагает ис
 		await expect(off.getByTestId("auto-find-ask")).toHaveCount(0);
 	});
 });
+
+test("Л8: сайт убрал плеер с кнопкой сбоку (лента X) — страница не зависает", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await writeLocal(context, SCOUT_SHORT);
+		const { page } = await openSite(context, "/episode/late");
+		await addPlayer(page, "https://player.test/s/l4-plain");
+		const player = await playerOnPage(page);
+		await expectOffer(player);
+		const alive = await Promise.race([
+			player.evaluate(async () => {
+				const root = document.querySelector("#words-ex-float")?.parentElement;
+				if (!root) return "кнопка не сбоку";
+				// Оторванный плеер ещё меняется: сайт доразбирает его разметку.
+				root.remove();
+				root.append(document.createElement("i"));
+				await new Promise((r) => setTimeout(r, 300));
+				return "жива";
+			}),
+			new Promise<string>((r) => setTimeout(() => r("зависла"), 8000)),
+		]);
+		expect(alive).toBe("жива");
+	});
+});

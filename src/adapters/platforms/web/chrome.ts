@@ -306,7 +306,10 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 				fitTo(null);
 				if (button.parentElement !== float) float.prepend(button);
 				// В полноэкранном режиме обёртку держит `followFullscreen`.
-				if (!float.isConnected) found.root.append(float);
+				// Сайт убрал плеер из страницы — обёртка в нём, но не в документе: вставлять снова нельзя,
+				// вставка будит этого же наблюдателя, и страница зависает (Л8).
+				if (!float.isConnected && float.parentElement !== found.root)
+					found.root.append(float);
 				applyCollapsed();
 			};
 			// Плеер дорисовывает панель позже или перерисовывает её: кнопка возвращается.
