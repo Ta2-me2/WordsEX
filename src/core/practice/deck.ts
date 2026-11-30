@@ -2,7 +2,14 @@ import type { AsrWord } from "../asr";
 import type { Cue } from "../cues";
 import type { Level } from "./blanks";
 import type { Deck } from "./game";
-import { buildPhrases, type Phrase, type Repeats } from "./phrases";
+import {
+	buildPhrases,
+	firstAt,
+	type Phrase,
+	planRounds,
+	type Repeats,
+} from "./phrases";
+import { isSilent, type Muted, NO_MUTED } from "./sounds";
 
 // Колода игры (F16): фразы вкладки и настройки, замороженные на «Start».
 
@@ -25,8 +32,9 @@ export function videoDuration(
 export function askedCount(
 	phrases: readonly Phrase[],
 	repeats: Repeats,
+	muted: Muted = NO_MUTED,
 ): number {
-	const asked = phrases.filter((phrase) => !phrase.filler);
+	const asked = phrases.filter((phrase) => !isSilent(phrase, muted));
 	return repeats === "type"
 		? asked.length
 		: new Set(asked.map((phrase) => phrase.key)).size;
@@ -36,13 +44,20 @@ export function buildDeck(input: {
 	cues: readonly Cue[];
 	words?: readonly AsrWord[];
 	durationMs?: number;
+	/** С какого места видео; нет — с начала. */
+	fromMs?: number;
+	muted?: Muted;
 	repeats: Repeats;
 	level: Level;
 	asr: boolean;
 }): Deck {
-	const { cues, words, durationMs, repeats, level, asr } = input;
+	const { cues, words, durationMs, fromMs, repeats, level, asr } = input;
 	const phrases = buildPhrases(cues, words, durationMs);
-	// Круги по 20 — Д4: без памяти и «Next 20» остаток был бы недоступен.
-	const rounds = phrases.length ? [{ from: 0, to: phrases.length }] : [];
-	return { phrases, rounds, repeats, level, asr };
+	const from = fromMs === undefined ? 0 : firstAt(phrases, fromMs);
+	const rounds = planRounds(phrases, repeats, {
+		from,
+		...(input.muted && { muted: input.muted }),
+	});
+	const { muted = NO_MUTED } = input;
+	return { phrases, rounds, repeats, level, asr, muted };
 }

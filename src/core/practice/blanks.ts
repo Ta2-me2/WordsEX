@@ -13,13 +13,15 @@ export function blanks(
 	words: readonly string[],
 	level: Level,
 	key: string,
+	/** Из каких слов выбирать; доля — от них. */
+	askable: readonly number[] = words.map((_, i) => i),
 ): number[] {
-	if (level === "all") return words.map((_, i) => i);
-	const count = Math.max(1, Math.round(words.length * SHARE[level]));
-	return words
-		.map((word, i) => ({
+	if (level === "all") return [...askable];
+	const count = Math.max(1, Math.round(askable.length * SHARE[level]));
+	return askable
+		.map((i) => ({
 			i,
-			minor: Number(functionWord(dictKey(word)) !== undefined),
+			minor: Number(functionWord(dictKey(words[i] ?? "")) !== undefined),
 			order: random(seedOf(`${key}:${i}`))(),
 		}))
 		.sort((a, b) => a.minor - b.minor || a.order - b.order || a.i - b.i)

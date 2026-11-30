@@ -14,6 +14,13 @@ describe("уровни", () => {
 		expect(blanks(["cats"], "few", "k")).toEqual([0]);
 		expect(blanks(["red", "cats"], "few", "k")).toHaveLength(1);
 	});
+	it("только из разрешённых, доля — от них", () => {
+		const words = ["ooh", "cats", "ooh", "grey", "ooh", "mice"];
+		expect(blanks(words, "all", "k", [1, 3, 5])).toEqual([1, 3, 5]);
+		for (const i of blanks(words, "half", "k", [1, 3, 5]))
+			expect([1, 3, 5]).toContain(i);
+		expect(blanks(words, "few", "k", [1, 3, 5])).toHaveLength(1);
+	});
 	it("пустая фраза", () => {
 		for (const level of ["all", "half", "few"] as const)
 			expect(blanks([], level, "k")).toEqual([]);

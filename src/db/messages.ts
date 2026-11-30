@@ -24,6 +24,11 @@ import type {
 	VideoStore,
 	WordLookup,
 } from "../core/ports";
+import type {
+	PracticePatch,
+	PracticeRow,
+	PracticeStore,
+} from "../core/practice/memory";
 import type { ExplanationRow, LookupRow, SceneStore } from "../core/scene";
 import type { SubtitleStore, SubtitlesDraft } from "../core/subtitles";
 import type {
@@ -49,6 +54,13 @@ export type DbRequest =
 			names: VideoNames;
 	  }
 	| { channel: "words-ex:db"; op: "setVideoOffset"; key: string; ms: number }
+	| { channel: "words-ex:db"; op: "getPractice"; key: string }
+	| {
+			channel: "words-ex:db";
+			op: "patchPractice";
+			key: string;
+			patch: PracticePatch;
+	  }
 	| { channel: "words-ex:db"; op: "getTrack"; key: string }
 	| { channel: "words-ex:db"; op: "putTrack"; track: TrackRecord }
 	| { channel: "words-ex:db"; op: "getTranslation"; key: string }
@@ -193,6 +205,7 @@ export function createDbClient(): VideoStore &
 	KnownStore &
 	KnownImport &
 	SubtitleStore &
+	PracticeStore &
 	CueFixer {
 	return {
 		fixOcr: async (cues) =>
@@ -312,6 +325,15 @@ export function createDbClient(): VideoStore &
 			})) as VideoRow,
 		setVideoOffset: async (key, ms) => {
 			await call({ channel: CHANNEL, op: "setVideoOffset", key, ms });
+		},
+		getPractice: async (key) =>
+			(await call({
+				channel: CHANNEL,
+				op: "getPractice",
+				key,
+			})) as PracticeRow | null,
+		patchPractice: async (key, patch) => {
+			await call({ channel: CHANNEL, op: "patchPractice", key, patch });
 		},
 		getTrack: async (key) =>
 			(await call({

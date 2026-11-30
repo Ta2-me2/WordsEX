@@ -169,6 +169,7 @@ export function createPracticePage(deps: {
 		};
 		active.value = true;
 		if (!ad) player.pause();
+		runner.refreshPlace();
 		resize();
 		mounted.focus();
 	};

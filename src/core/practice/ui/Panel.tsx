@@ -4,8 +4,11 @@ import type { Subtitles } from "../../episode-status";
 import { t } from "../../i18n";
 import { askedCount } from "../deck";
 import type { Deck, Game, Turn } from "../game";
-import { activeStage, type PracticeRunner } from "../runner";
+import { type Resume, resumeOf } from "../memory";
+import type { PracticeProgress } from "../progress";
+import { activeStage, HERE_MIN_MS, type PracticeRunner } from "../runner";
 import type { PracticeSettingsControl } from "../settings";
+import { type Muted, NO_MUTED } from "../sounds";
 import { type Boxes, createBoxes } from "./boxes";
 import { type KeyContext, keyAction, screenOf } from "./keys";
 import { PlayScreen } from "./PlayScreen";
@@ -17,10 +20,11 @@ export interface PracticePanelDeps {
 	subtitles: ReadonlySignal<Subtitles>;
 	asr: boolean;
 	speechLang?: string;
-	/** Колода по субтитрам и настройкам сейчас. */
-	deck(): Deck;
+	/** Колода по субтитрам и настройкам сейчас; `fromMs` — с этого места. */
+	deck(muted: Muted, fromMs?: number): Deck;
 	settings: PracticeSettingsControl;
 	runner: PracticeRunner;
+	progress: PracticeProgress;
 	blur: Signal<boolean>;
 	onStop(): void;
 }
@@ -40,7 +44,11 @@ function progressText(game: Game, deck: Deck | null): string {
 	}
 	const i = "turn" in stage ? stage.turn.index : stage.target;
 	const n = deck.phrases.length;
-	return t(`Phrase ${i + 1} of ${n}`, `Фраза ${i + 1} из ${n}`);
+	const phrase = t(`Phrase ${i + 1} of ${n}`, `Фраза ${i + 1} из ${n}`);
+	const rounds = deck.rounds.length;
+	if (rounds < 2) return phrase;
+	const k = game.round + 1;
+	return `${t(`Round ${k} of ${rounds}`, `Круг ${k} из ${rounds}`)} · ${phrase}`;
 }
 
 /** Общее у панели и её слушателей: клавиши и фокус живут вне Preact. */
@@ -49,7 +57,12 @@ export interface PanelControl {
 	boxes: Boxes;
 	asked: ReadonlySignal<number>;
 	canBegin: ReadonlySignal<boolean>;
-	begin(): void;
+	/** Место, с которого можно начать; незачем — `null`. */
+	here: ReadonlySignal<number | null>;
+	/** Прошлый проход; нет — `null`. */
+	resume: ReadonlySignal<Resume | null>;
+	/** Без `how` — как по Return: продолжить, нечего — начать. */
+	begin(how?: "start" | "here" | "continue"): void;
 	focus(): void;
 	onKey(event: KeyboardEvent): void;
 	onMouseDown(event: MouseEvent): void;
@@ -59,17 +72,46 @@ export function createPanelControl(
 	deps: PracticePanelDeps,
 	root: HTMLElement,
 ): PanelControl {
-	const { runner, settings, subtitles } = deps;
+	const { runner, settings, subtitles, progress } = deps;
 	const boxes = createBoxes();
+	const muted = () => progress.row.value?.muted ?? NO_MUTED;
 	const asked = computed(() => {
 		const { repeats } = settings.value.value;
 		return subtitles.value.kind === "track"
-			? askedCount(deps.deck().phrases, repeats)
+			? askedCount(deps.deck(muted()).phrases, repeats, muted())
 			: 0;
 	});
-	const canBegin = computed(() => asked.value > 0 && !runner.ad.value);
-	const begin = () => {
-		if (canBegin.peek()) runner.begin(deps.deck());
+	const canBegin = computed(
+		() => asked.value > 0 && !runner.ad.value && progress.ready.value,
+	);
+	const here = computed(() => {
+		const ms = runner.place.value;
+		// Колода читает их без подписки.
+		void settings.value.value;
+		void subtitles.value;
+		if (!canBegin.value || ms < HERE_MIN_MS) return null;
+		return deps.deck(muted(), ms).rounds.length ? ms : null;
+	});
+	const resume = computed(() => {
+		void settings.value.value;
+		void subtitles.value;
+		return canBegin.value
+			? resumeOf(progress.row.value, deps.deck(muted()))
+			: null;
+	});
+	const begin: PanelControl["begin"] = (how) => {
+		if (!canBegin.peek()) return;
+		const saved = resume.peek();
+		if (how === "continue" || (!how && saved)) {
+			if (!saved) return;
+			progress.begin(saved.totals, false);
+			runner.resume(saved);
+			return;
+		}
+		progress.begin({ full: how !== "here", asked: 0, correct: 0 }, true);
+		if (how === "here")
+			runner.begin(deps.deck(muted(), runner.refreshPlace()), "here");
+		else runner.begin(deps.deck(muted()));
 	};
 	const screen = () => screenOf(runner.game.peek());
 
@@ -80,7 +122,7 @@ export function createPanelControl(
 		const turn = screen() === "write" ? turnOf(runner.game.peek()) : null;
 		const box =
 			turn &&
-			(boxes.active ??
+			(turn.asked.find((i) => i === boxes.active) ??
 				turn.asked.find((i) => !(turn.boxes[i] ?? "").trim()) ??
 				turn.asked[0]);
 		if (typeof box === "number" && boxes.focus(box, "end")) return;
@@ -109,6 +151,7 @@ export function createPanelControl(
 			canBegin: canBegin.peek(),
 			missed:
 				game.stage.kind === "finished" && game.stage.summary.missed.length > 0,
+			nextRound: runner.nextLines.peek() > 0,
 		};
 	};
 
@@ -123,6 +166,8 @@ export function createPanelControl(
 		boxes,
 		asked,
 		canBegin,
+		here,
+		resume,
 		begin,
 		focus,
 		onKey(event) {
@@ -170,12 +215,14 @@ export function createPanelControl(
 
 /** Панель игры под видео (F16). */
 export function Panel({ control }: { control: PanelControl }) {
-	const { deps, boxes, asked, canBegin, begin, focus } = control;
-	const { title, runner, settings, blur, onStop } = deps;
+	const { deps, boxes, asked, canBegin, here, resume, begin, focus } = control;
+	const { title, runner, settings, progress, blur, onStop } = deps;
 	const game = runner.game.value;
 	const { stage } = game;
 	const screen = screenOf(game);
-	const place = `${screen}:${turnOf(game)?.index ?? ""}:${game.answers.length}`;
+	const turn = turnOf(game);
+	// Клетку под фокусом могли убрать крестиком.
+	const place = `${screen}:${turn?.index ?? ""}:${turn?.asked.join() ?? ""}:${game.answers.length}`;
 	const seen = useRef(place);
 	useLayoutEffect(() => {
 		// На входе фокус ставит страница.
@@ -183,21 +230,19 @@ export function Panel({ control }: { control: PanelControl }) {
 		seen.current = place;
 		focus();
 	}, [place, focus]);
-	const progress = progressText(game, runner.deck.value);
+	const where = progressText(game, runner.deck.value);
 	return (
 		<>
 			<header>
 				<h1>{title}</h1>
 				<span class="progress" data-testid="practice-progress">
-					{progress}
+					{where}
 				</span>
 				<button
 					type="button"
 					data-testid="practice-blur"
 					aria-pressed={blur.value}
-					onClick={() => {
-						blur.value = !blur.peek();
-					}}
+					onClick={() => progress.setBlur(!blur.peek())}
 				>
 					{t("Blur video", "Размыть видео")}
 				</button>
@@ -214,7 +259,14 @@ export function Panel({ control }: { control: PanelControl }) {
 					settings={settings}
 					asr={deps.asr}
 					{...(deps.speechLang && { speechLang: deps.speechLang })}
-					onBegin={begin}
+					here={here}
+					resume={resume}
+					ready={progress.ready}
+					row={progress.row}
+					onMuted={progress.setMuted}
+					onContinue={() => begin("continue")}
+					onBegin={() => begin("start")}
+					onHere={() => begin("here")}
 				/>
 			) : stage.kind === "finished" ? (
 				<Summary totals={stage.summary} runner={runner} onDone={onStop} />

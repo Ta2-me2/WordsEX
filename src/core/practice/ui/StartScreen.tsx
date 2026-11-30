@@ -1,15 +1,40 @@
 import type { ReadonlySignal } from "@preact/signals";
 import { missingText, type Subtitles } from "../../episode-status";
 import { plural, t } from "../../i18n";
+import type { PracticeRow, Resume } from "../memory";
+import { LONG_GAME, ROUND_SIZE } from "../phrases";
 import type { PracticeRunner } from "../runner";
 import type { PracticeSettings, PracticeSettingsControl } from "../settings";
+import { type Muted, NO_MUTED } from "../sounds";
 
-function statusText(subtitles: Subtitles, n: number): string {
-	if (subtitles.kind === "waiting")
+function statusText(subtitles: Subtitles, ready: boolean, n: number): string {
+	// Число строк — сигнал, что можно жать Return: до чтения памяти его не показываем.
+	if (subtitles.kind === "waiting" || (subtitles.kind === "track" && !ready))
 		return t("Looking for subtitles…", "Ищем субтитры…");
 	if (subtitles.kind !== "track") return missingText(subtitles) ?? "";
 	if (!n) return t("Nothing to write here", "Писать тут нечего");
-	return `${n} ${plural(n, ["line", "lines"], ["фраза", "фразы", "фраз"])}`;
+	const lines = `${n} ${plural(n, ["line", "lines"], ["фраза", "фразы", "фраз"])}`;
+	if (n <= LONG_GAME) return lines;
+	return `${lines}, ${t(`${ROUND_SIZE} at a time`, `по ${ROUND_SIZE}`)}`;
+}
+
+/** `1:23`, от часа — `1:02:03`. */
+export function clockText(ms: number): string {
+	const seconds = Math.floor(ms / 1000);
+	const two = (n: number) => String(n % 60).padStart(2, "0");
+	const minutes = Math.floor(seconds / 60);
+	const hours = Math.floor(minutes / 60);
+	return hours
+		? `${hours}:${two(minutes)}:${two(seconds)}`
+		: `${minutes}:${two(seconds)}`;
+}
+
+function continueText({ to, target, left }: Resume): string {
+	if (to === "clip" && target !== null)
+		return t(`Continue from ${target + 1}`, `Продолжить с ${target + 1}`);
+	if (to === "missed")
+		return t(`Continue missed · ${left}`, `Продолжить ошибки · ${left}`);
+	return t("Back to results", "К итогам");
 }
 
 export function StartScreen({
@@ -20,7 +45,14 @@ export function StartScreen({
 	settings,
 	asr,
 	speechLang,
+	here,
+	ready,
+	resume,
+	row,
+	onMuted,
+	onContinue,
 	onBegin,
+	onHere,
 }: {
 	subtitles: ReadonlySignal<Subtitles>;
 	asked: ReadonlySignal<number>;
@@ -29,7 +61,14 @@ export function StartScreen({
 	settings: PracticeSettingsControl;
 	asr: boolean;
 	speechLang?: string;
+	here: ReadonlySignal<number | null>;
+	resume: ReadonlySignal<Resume | null>;
+	ready: ReadonlySignal<boolean>;
+	row: ReadonlySignal<PracticeRow | null>;
+	onMuted(muted: Muted): void;
+	onContinue(): void;
 	onBegin(): void;
+	onHere(): void;
 }) {
 	const group = <K extends "level" | "hint" | "repeats">(
 		name: K,
@@ -51,12 +90,39 @@ export function StartScreen({
 			))}
 		</fieldset>
 	);
+	const saved = resume.value;
+	const best = row.value?.best;
+	const muted = row.value?.muted ?? NO_MUTED;
+	const back = (list: "words" | "lines") =>
+		muted[list].map((item) => (
+			<button
+				type="button"
+				key={`${list}:${item}`}
+				class="chip"
+				data-testid="practice-unmute"
+				title={t("Ask it again", "Снова спрашивать")}
+				onClick={() =>
+					onMuted({
+						...muted,
+						[list]: muted[list].filter((other) => other !== item),
+					})
+				}
+			>
+				{item} ↩
+			</button>
+		));
+	const percent = Math.round((best ?? 0) * 100);
 	return (
 		<>
 			<div class="body">
 				<p data-testid="practice-status">
-					{statusText(subtitles.value, asked.value)}
+					{statusText(subtitles.value, ready.value, asked.value)}
 				</p>
+				{best !== undefined && (
+					<p data-testid="practice-best">
+						{t(`Best ${percent}%`, `Лучший результат ${percent}%`)}
+					</p>
+				)}
 				{asr && (
 					<p class="warn" data-testid="practice-warn-asr">
 						{t(
@@ -87,20 +153,42 @@ export function StartScreen({
 					["play", t("Play", "Звучат")],
 					["type", t("Type", "Писать")],
 				])}
+				{muted.words.length + muted.lines.length > 0 && (
+					<fieldset data-testid="practice-muted">
+						<legend>{t("Skipped here", "Убрано здесь")}</legend>
+						{back("words")}
+						{back("lines")}
+					</fieldset>
+				)}
 			</div>
 			<footer>
 				{runner.ad.value && (
 					<span>{t("Waiting for the ad to end…", "Ждём конца рекламы…")}</span>
 				)}
+				{saved && (
+					<button
+						type="button"
+						class="main"
+						data-testid="practice-continue"
+						onClick={onContinue}
+					>
+						{continueText(saved)}
+					</button>
+				)}
 				<button
 					type="button"
-					class="main"
+					class={saved ? undefined : "main"}
 					data-testid="practice-start"
 					disabled={!canBegin.value}
 					onClick={onBegin}
 				>
-					{t("Start", "Начать")}
+					{saved ? t("Start over", "Начать заново") : t("Start", "Начать")}
 				</button>
+				{here.value !== null && (
+					<button type="button" data-testid="practice-here" onClick={onHere}>
+						{t("From", "С")} {clockText(here.value)}
+					</button>
+				)}
 			</footer>
 		</>
 	);

@@ -5,6 +5,7 @@ import type { PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
 import type { KnownRow } from "../core/known";
 import type { OutboxRow } from "../core/outbox";
+import type { PracticeRow } from "../core/practice/memory";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import type { TranslationRecord } from "../core/translation";
 import type { UsageRow } from "../core/usage";
@@ -30,6 +31,7 @@ export type WordsDb = Dexie & {
 	peeks: EntityTable<PeekRow, "key">;
 	audio: EntityTable<AudioRow, "id">;
 	known: EntityTable<KnownRow, "lemma">;
+	practice: EntityTable<PracticeRow, "key">;
 	/** Не `EntityTable`: запись — объединение, у `EntityTable` оно не вставляется. */
 	outbox: Table<OutboxRow, number, OutboxRow>;
 };
@@ -76,5 +78,7 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(9).stores({ known: "lemma" });
 	// Этап М4: очередь отправки в Words.
 	db.version(10).stores({ outbox: "++seq, wordId" });
+	// Этап Д4: память Practice (F16).
+	db.version(11).stores({ practice: "key, updatedAt" });
 	return db;
 }

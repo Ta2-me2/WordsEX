@@ -46,6 +46,7 @@ export interface KeyContext {
 	skippable: boolean;
 	canBegin: boolean;
 	missed: boolean;
+	nextRound: boolean;
 }
 
 type Press = Pick<
@@ -70,6 +71,8 @@ function enter(event: Press, ctx: KeyContext): KeyAction | null {
 	if (event.repeat) return SWALLOW;
 	// Кнопку под фокусом нажмёт браузер.
 	if (ctx.target === "button") return null;
+	if (event.shiftKey && (ctx.screen === "write" || ctx.screen === "marked"))
+		return command("muteLine");
 	switch (ctx.screen) {
 		case "start":
 			return ctx.canBegin ? { type: "begin" } : SWALLOW;
@@ -80,7 +83,8 @@ function enter(event: Press, ctx: KeyContext): KeyAction | null {
 		case "marked":
 			return command("next");
 		case "finished":
-			return ctx.missed ? command("practiceMissed") : { type: "done" };
+			if (ctx.missed) return command("practiceMissed");
+			return ctx.nextRound ? command("nextRound") : { type: "done" };
 		case "ad":
 			return SWALLOW;
 	}

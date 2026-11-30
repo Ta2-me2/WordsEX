@@ -164,7 +164,7 @@ export const isOn = (page: Page) =>
 /** Запись из IndexedDB расширения (этап 5): читаем в service worker, где живёт БД. */
 export async function readDb(
 	context: BrowserContext,
-	table: "videos" | "tracks" | "translations" | "meta" | "forms",
+	table: "videos" | "tracks" | "translations" | "meta" | "forms" | "practice",
 	key: string,
 ): Promise<Record<string, unknown> | null> {
 	const worker =

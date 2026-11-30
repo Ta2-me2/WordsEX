@@ -34,7 +34,7 @@ fieldset {
 }
 legend { float: left; margin-right: 4px; padding: 0; font-size: 14px; opacity: 0.7; }
 .words { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 12px; }
-.word { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.word { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .word textarea, .word .text {
 	box-sizing: border-box; height: 37px; padding: 5px 8px;
 	font-family: inherit; font-size: 19px; font-weight: 500; line-height: 26px;
@@ -52,7 +52,25 @@ legend { float: left; margin-right: 4px; padding: 0; font-size: 14px; opacity: 0
 .word[data-mark="right"] .text, .expected { color: #2ba640; }
 .word[data-mark="almost"] .text { color: #c77700; }
 .word:is([data-mark="wrong"], [data-mark="missing"]) .text, .extra { color: #e5484d; }
+.sound { opacity: 0.45; }
+button.mute {
+	position: absolute; top: 0; right: 0; width: 18px; height: 18px; padding: 0;
+	font-size: 10px; line-height: 18px; opacity: 0; background: none; transition: opacity 0.15s;
+}
+.word:hover button.mute { opacity: 0.4; }
+.word button.mute:is(:hover, :focus-visible) { opacity: 0.9; }
+button.chip {
+	height: 28px; padding: 0 12px; max-width: 260px; overflow: hidden;
+	text-overflow: ellipsis; white-space: nowrap; font-weight: 400;
+}
 .expected { min-height: 20px; font-size: 14px; font-weight: 500; }
+/* Низкое окно: «Убрано здесь» и настройки — без прокрутки. */
+@media (max-height: 760px) {
+	.root { padding: 10px 24px; }
+	.body { gap: 8px; padding: 8px 0; }
+	fieldset button { height: 30px; }
+	fieldset button.chip { height: 26px; }
+}
 .tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
 .tile { display: flex; flex-direction: column; align-items: center; }
 .tile b { font-size: 28px; font-weight: 500; }

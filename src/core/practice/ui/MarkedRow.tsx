@@ -1,6 +1,9 @@
 import { plural, t } from "../../i18n";
 import { isPerfect, isRight, mistakes, type Result } from "../marking";
 import type { Phrase } from "../phrases";
+import type { PracticeRunner } from "../runner";
+import { soundsOf } from "../sounds";
+import { MuteWord } from "./MuteWord";
 import { boxWidth } from "./WordBox";
 
 function verdict(
@@ -32,14 +35,17 @@ function verdict(
 export function MarkedRow({
 	phrase,
 	result,
+	runner,
 	...flags
 }: {
 	phrase: Phrase;
 	result: Result;
+	runner: PracticeRunner;
 	revealed: boolean;
 	wordGiven: boolean;
 	forgiven: boolean;
 }) {
+	const sounds = soundsOf(phrase.words);
 	return (
 		<>
 			<div class="words" data-testid="practice-marked">
@@ -47,7 +53,10 @@ export function MarkedRow({
 					const marked = result.words.find(({ index }) => index === i);
 					if (!marked)
 						return (
-							<div class="word given" key={i}>
+							<div
+								class={sounds.has(i) ? "word given sound" : "word given"}
+								key={i}
+							>
 								<span class="text">{word}</span>
 							</div>
 						);
@@ -62,6 +71,7 @@ export function MarkedRow({
 						>
 							<span class="text">{typed || "—"}</span>
 							<span class="expected">{mark === "right" ? "" : expected}</span>
+							<MuteWord index={i} runner={runner} />
 						</div>
 					);
 				})}

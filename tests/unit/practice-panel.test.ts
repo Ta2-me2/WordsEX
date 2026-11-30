@@ -3,9 +3,11 @@ import { signal } from "@preact/signals";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Subtitles } from "../../src/core/episode-status";
 import { buildDeck } from "../../src/core/practice/deck";
+import type { PracticeRow, SavedRun } from "../../src/core/practice/memory";
 import { createPracticeRunner } from "../../src/core/practice/runner";
 import { createPracticeSettings } from "../../src/core/practice/settings";
 import { mountPracticePanel } from "../../src/core/practice/ui/mount";
+import { clockText } from "../../src/core/practice/ui/StartScreen";
 
 const TRACK: Subtitles = {
 	kind: "track",
@@ -17,17 +19,24 @@ const opened: (() => void)[] = [];
 const tick = () => new Promise((done) => setTimeout(done));
 
 function setup(
-	opts: { asr?: boolean; speechLang?: string; texts?: string[] } = {},
+	opts: {
+		asr?: boolean;
+		speechLang?: string;
+		texts?: string[];
+		row?: PracticeRow;
+		ready?: boolean;
+	} = {},
 ) {
 	const { asr = false, texts = ["Red cats sleep.", "Blue dogs."] } = opts;
 	let paused = true;
+	let now = 0;
 	const subtitles = signal<Subtitles>(TRACK);
 	const set = vi.fn(async () => {});
 	const settings = createPracticeSettings({ get: async () => undefined, set });
 	let at = 0;
 	const runner = createPracticeRunner({
 		player: {
-			currentMs: () => 0,
+			currentMs: () => now,
 			paused: () => paused,
 			seek: () => {},
 			play: () => {
@@ -44,14 +53,20 @@ function setup(
 			return at;
 		},
 	});
+	const row = signal<PracticeRow | null>(opts.row ?? null);
+	const ready = signal(opts.ready ?? true);
+	const begun = vi.fn();
+	const blur = signal(false);
 	const onStop = vi.fn();
 	const panel = mountPracticePanel({
 		title: "A clip",
 		subtitles,
 		asr,
 		...(opts.speechLang && { speechLang: opts.speechLang }),
-		deck: () =>
+		deck: (muted, fromMs) =>
 			buildDeck({
+				muted,
+				...(fromMs !== undefined && { fromMs }),
 				cues: texts.map((text, k) => ({
 					id: String(k),
 					startMs: 5000 + k * 10_000,
@@ -64,7 +79,20 @@ function setup(
 			}),
 		settings,
 		runner,
-		blur: signal(false),
+		progress: {
+			row,
+			ready,
+			begin: (totals, fresh) =>
+				begun(totals, fresh, runner.deck.peek() !== null),
+			setBlur: (on) => {
+				blur.value = on;
+			},
+			setMuted: (muted) => {
+				if (row.value) row.value = { ...row.value, muted };
+			},
+			destroy: () => {},
+		},
+		blur,
 		onStop,
 	});
 	opened.push(() => panel.destroy());
@@ -105,6 +133,10 @@ function setup(
 		subtitles,
 		settings,
 		set,
+		ready,
+		begun,
+		blur,
+		row,
 		onStop,
 		get,
 		active,
@@ -113,6 +145,11 @@ function setup(
 		insert,
 		text: (id: string) => get(id)?.textContent ?? null,
 		values: () => boxes().map((el) => el.value),
+		at: async (ms: number) => {
+			now = ms;
+			runner.frame(ms);
+			await tick();
+		},
 		hear: async (k: number) => {
 			runner.frame(4800 + k * 10_000);
 			runner.frame(7200 + k * 10_000);
@@ -154,6 +191,44 @@ describe("стартовый экран", () => {
 		s.subtitles.value = { kind: "none" };
 		await tick();
 		expect(s.text("status")).toBe("no subtitles");
+	});
+
+	it("больше 40 строк — по 20", () => {
+		const many = (n: number) =>
+			Array.from({ length: n }, (_, i) => `Line w${i}`);
+		expect(setup({ texts: many(40) }).text("status")).toBe("40 lines");
+		expect(setup({ texts: many(41) }).text("status")).toBe(
+			"41 lines, 20 at a time",
+		);
+	});
+
+	it("с места: от 5 с, пока дальше есть что писать, не в рекламе", async () => {
+		const s = setup();
+		await s.at(4999);
+		expect(s.get("here")).toBeNull();
+		await s.at(5000);
+		expect(s.text("here")).toBe("From 0:05");
+		s.runner.setAd(true);
+		await tick();
+		expect(s.get("here")).toBeNull();
+		s.runner.setAd(false);
+		await s.at(17_000);
+		expect(s.get("here")).toBeNull();
+		await s.at(8000);
+		s.get("here")?.click();
+		await tick();
+		expect(s.runner.game.value.stage).toMatchObject({
+			kind: "lead",
+			target: 1,
+		});
+	});
+
+	it("clockText", () => {
+		expect([5000, 83_999, 3_723_000].map(clockText)).toEqual([
+			"0:05",
+			"1:23",
+			"1:02:03",
+		]);
 	});
 
 	it("писать нечего", () => {
@@ -336,6 +411,31 @@ describe("проверка и итоги", () => {
 		expect(s.text("verdict")).toBe("Every word · it will come round again");
 	});
 
+	it("круги: Return — ошибки, потом следующий круг", async () => {
+		const texts = Array.from({ length: 45 }, (_, i) => `line w${i}`);
+		const s = setup({ texts });
+		await s.key("Enter");
+		for (let k = 0; k < 20; k++) {
+			await s.hear(k);
+			await s.insert(k === 6 ? "line no" : `line w${k}`);
+			await s.key("Enter");
+			await s.key("Enter");
+		}
+		expect(s.text("missed")).toBe("Practice missed · 1");
+		expect(s.text("next-round")).toBe("Next 20");
+		const main = () => s.shadow.querySelector(".main")?.textContent;
+		expect(main()).toBe("Practice missed · 1");
+		await s.key("Enter");
+		await s.hear(6);
+		await s.insert("line w6");
+		await s.key("Enter");
+		await s.key("Enter");
+		expect(main()).toBe("Next 20");
+		await s.key("Enter");
+		expect(s.text("progress")).toBe("Round 2 of 3 · Phrase 21 of 45");
+		expect(s.active()).toBe(s.boxes()[0]);
+	});
+
 	it("повтор звучит с показанным текстом; «Done» и destroy", async () => {
 		const s = await play({ texts: ["Red cats", "Red cats", "Blue dogs"] });
 		await s.insert("red cats");
@@ -354,5 +454,205 @@ describe("проверка и итоги", () => {
 		expect(s.onStop).toHaveBeenCalledTimes(1);
 		s.panel.destroy();
 		expect(document.getElementById("words-ex-practice-panel")).toBeNull();
+	});
+});
+
+describe("прошлый проход", () => {
+	const spot = (k: number) => ({
+		key: ["red cats sleep", "blue dogs"][k] ?? "",
+		startMs: 5000 + k * 10_000,
+		endMs: 7000 + k * 10_000,
+	});
+	const wrong = (k: number) => ({
+		...spot(k),
+		asked: 2,
+		correct: 1,
+		right: false,
+		perfect: false,
+		revealed: false,
+		forgiven: false,
+	});
+	const rowOf = (run: Partial<SavedRun>): PracticeRow => ({
+		key: "youtube:a:en.human",
+		updatedAt: 1,
+		lines: [],
+		best: 0.857,
+		run: {
+			full: true,
+			rounds: [spot(0)],
+			round: 0,
+			mode: "clip",
+			results: false,
+			last: spot(0),
+			queue: [],
+			answers: [wrong(0)],
+			asked: 2,
+			correct: 1,
+			...run,
+		},
+	});
+
+	it("«Start» ждёт памяти", async () => {
+		const s = setup({ ready: false });
+		expect(s.text("status")).toBe("Looking for subtitles…");
+		expect(s.get("start")?.disabled).toBe(true);
+		await s.key("Enter");
+		expect(s.runner.deck.value).toBeNull();
+		s.ready.value = true;
+		await tick();
+		expect(s.get("start")?.disabled).toBe(false);
+		expect(s.get("continue")).toBeNull();
+		expect(s.get("best")).toBeNull();
+		await s.key("Enter");
+		expect(s.begun).toHaveBeenCalledExactlyOnceWith(
+			{ full: true, asked: 0, correct: 0 },
+			true,
+			false,
+		);
+	});
+
+	it("клип: Return продолжает", async () => {
+		const s = setup({ row: rowOf({}) });
+		expect(s.text("best")).toBe("Best 86%");
+		expect(s.text("continue")).toBe("Continue from 2");
+		expect(s.text("start")).toBe("Start over");
+		expect(s.shadow.querySelector(".main")).toBe(s.get("continue"));
+		await s.key("Enter");
+		expect(s.text("progress")).toBe("Phrase 2 of 2");
+		expect(s.begun).toHaveBeenCalledExactlyOnceWith(
+			{ full: true, asked: 2, correct: 1 },
+			false,
+			false,
+		);
+	});
+
+	it("ошибки", async () => {
+		const s = setup({
+			row: rowOf({ mode: "missed", last: null, queue: [spot(0), spot(1)] }),
+		});
+		expect(s.text("continue")).toBe("Continue missed · 2");
+		s.get("continue")?.click();
+		await tick();
+		expect(s.text("progress")).toBe("Missed 2 of 3");
+	});
+
+	it("итоги", async () => {
+		const s = setup({ row: rowOf({ results: true, last: null }) });
+		expect(s.text("continue")).toBe("Back to results");
+		await s.key("Enter");
+		expect(s.text("missed")).toBe("Practice missed · 1");
+	});
+
+	it("«Start over» и «From» — новый проход", async () => {
+		const a = setup({ row: rowOf({}) });
+		a.get("start")?.click();
+		expect(a.begun.mock.calls[0]?.slice(0, 2)).toEqual([
+			{ full: true, asked: 0, correct: 0 },
+			true,
+		]);
+		const b = setup({ row: rowOf({}) });
+		await b.at(8000);
+		b.get("here")?.click();
+		expect(b.begun.mock.calls[0]?.slice(0, 2)).toEqual([
+			{ full: false, asked: 0, correct: 0 },
+			true,
+		]);
+	});
+
+	it("переключатель размытия идёт через память", () => {
+		const s = setup();
+		s.get("blur")?.click();
+		expect(s.blur.value).toBe(true);
+	});
+});
+
+describe("убрать слово и строку", () => {
+	const texts = ["Brrr red cats", "Blue brrr", "Green birds"];
+	const cross = (s: ReturnType<typeof setup>, i: number) =>
+		s.shadow.querySelectorAll<HTMLButtonElement>(
+			'[data-testid="practice-mute-word"]',
+		)[i];
+
+	it("✕ на клетке: слово видно, написанное цело, фокус в клетке", async () => {
+		const s = await play({ texts });
+		await s.insert("x");
+		await s.key(" ");
+		await s.insert("red");
+		s.boxes()[0]?.focus();
+		cross(s, 0)?.click();
+		await tick();
+		expect(s.values()).toEqual(["red", ""]);
+		expect(s.shadow.querySelector(".given")?.textContent).toBe("Brrr");
+		expect(s.active()).toBe(s.boxes()[1]);
+		expect(s.runner.game.value.muted.words).toEqual(["brrr"]);
+		await s.insert("cats");
+		await s.key("Enter");
+		expect(s.text("verdict")).toBe("Every word");
+		await s.key("Enter");
+		await s.hear(1);
+		expect(s.boxes()).toHaveLength(1);
+	});
+
+	it("до проверки в крестике нет самого слова", async () => {
+		const s = await play({ texts });
+		expect(s.shadow.querySelector(".root")?.innerHTML).not.toMatch(/cats/i);
+	});
+
+	it("✕ на проверенном — ошибка снята", async () => {
+		const s = await play({ texts });
+		await s.key("Tab");
+		await s.insert("red cats");
+		await s.key("Enter");
+		expect(s.text("verdict")).toBe("1 word to catch next time");
+		cross(s, 0)?.click();
+		await tick();
+		expect(s.text("verdict")).toBe("Every word");
+	});
+
+	it("⇧Return — мимо строки, в итогах её нет", async () => {
+		const s = await play({ texts });
+		await s.key("Enter", { shiftKey: true });
+		expect(s.runner.game.value.muted.lines).toEqual(["brrr red cats"]);
+		for (const [k, text] of [
+			[1, "blue brrr"],
+			[2, "green birds"],
+		] as const) {
+			await s.hear(k);
+			await s.insert(text);
+			await s.key("Enter");
+			await s.key("Enter");
+		}
+		expect(s.text("total-phrases")).toContain("2");
+		expect(s.text("total-accuracy")).toContain("100%");
+		expect(s.text("missed")).toBeNull();
+	});
+
+	it("на старте видно, что убрано, и можно вернуть", async () => {
+		const s = setup({
+			texts,
+			row: {
+				key: "youtube:a:en.human",
+				updatedAt: 1,
+				lines: [],
+				muted: { words: ["brrr"], lines: ["green birds"] },
+			},
+		});
+		expect(s.text("status")).toBe("2 lines");
+		expect(s.text("muted")).toContain("brrr ↩green birds ↩");
+		s.get("unmute")?.click();
+		await tick();
+		expect(s.row.value?.muted).toEqual({ words: [], lines: ["green birds"] });
+		s.get("unmute")?.click();
+		await tick();
+		expect(s.text("status")).toBe("3 lines");
+		expect(s.get("muted")).toBeNull();
+	});
+
+	it("напевка на виду и приглушена, убрать её нельзя", async () => {
+		const s = await play({ texts: ["Harbor ooh na-na", "Blue dogs"] });
+		expect(s.boxes()).toHaveLength(1);
+		expect(
+			[...s.shadow.querySelectorAll(".sound")].map((el) => el.textContent),
+		).toEqual(["ooh", "na-na"]);
 	});
 });

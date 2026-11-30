@@ -4,6 +4,7 @@ import type { Turn } from "../game";
 import { drawHint, type Hint, wordsOf } from "../marking";
 import type { PracticeRunner } from "../runner";
 import type { Boxes } from "./boxes";
+import { MuteWord } from "./MuteWord";
 
 export const boxWidth = (word: string): number =>
 	Math.min(260, Math.max(62, Array.from(word).length * 16 + 26));
@@ -67,6 +68,7 @@ export function WordBox({
 			<span class="hint" aria-hidden="true">
 				{drawHint(hint, word)}
 			</span>
+			<MuteWord index={index} runner={runner} />
 		</div>
 	);
 }

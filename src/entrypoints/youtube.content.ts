@@ -50,15 +50,18 @@ import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { buildDeck, videoDuration } from "../core/practice/deck";
+import { createProgress } from "../core/practice/progress";
 import {
 	createPracticeSettings,
 	PRACTICE_KEY,
 } from "../core/practice/settings";
+import type { Muted } from "../core/practice/sounds";
 import { mountPracticePanel } from "../core/practice/ui/mount";
 import { createScene } from "../core/scene";
 import { startSession } from "../core/session";
 import { loadSubtitleStyle, SUBTITLE_STYLE_KEY } from "../core/subtitle-style";
 import { createTranslation } from "../core/translate-runner";
+import { videoKey } from "../core/video";
 import { translateWord } from "../core/word-card";
 import { createDbClient } from "../db/messages";
 
@@ -225,7 +228,7 @@ export default defineContentScript({
 		const practiceSettings = createPracticeSettings(extensionSettings(), (cb) =>
 			onSettingsChange([PRACTICE_KEY], cb),
 		);
-		const practiceDeck = () => {
+		const practiceDeck = (muted: Muted, fromMs?: number) => {
 			const { cues, words } = session.context();
 			const { level, repeats } = practiceSettings.value.peek();
 			const now = captions.peek();
@@ -235,13 +238,25 @@ export default defineContentScript({
 			);
 			return buildDeck({
 				cues,
+				muted,
 				...(words && { words }),
 				...(durationMs && { durationMs }),
+				...(fromMs !== undefined && { fromMs }),
 				level,
 				repeats,
 				asr: now?.kind === "asr",
 			});
 		};
+		// На выключенном расширении после SPA-перехода здесь ещё дорожка прежнего видео.
+		const practiceKey = computed(() => {
+			const now = subtitles.value;
+			const id = videoId.value;
+			return now.kind === "track" &&
+				id !== null &&
+				now.videoKey === videoKey("youtube", id)
+				? now.trackKey
+				: null;
+		});
 		const page = createPracticePage({
 			container,
 			player,
@@ -257,7 +272,13 @@ export default defineContentScript({
 			setBlurHeight: (blurHeight) => practiceSettings.set({ blurHeight }),
 			mountPanel: ({ onStop, runner, blur }) => {
 				const now = captions.peek();
-				return mountPracticePanel({
+				const progress = createProgress({
+					store: db,
+					trackKey: practiceKey,
+					runner,
+					blur,
+				});
+				const panel = mountPracticePanel({
 					title: now?.title ?? "",
 					subtitles,
 					asr: now?.kind === "asr",
@@ -265,9 +286,17 @@ export default defineContentScript({
 					deck: practiceDeck,
 					settings: practiceSettings,
 					runner,
+					progress,
 					blur,
 					onStop,
 				});
+				return {
+					...panel,
+					destroy() {
+						progress.destroy();
+						panel.destroy();
+					},
+				};
 			},
 		});
 		mountPracticeButton({

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "../../src/core/cues";
+import { buildDeck } from "../../src/core/practice/deck";
 import {
 	canPassAsRight,
 	canSkip,
@@ -9,6 +10,8 @@ import {
 	type Game,
 	type GameEffect,
 	type GameEvent,
+	nextRoundOf,
+	roundLines,
 	step,
 } from "../../src/core/practice/game";
 import { buildPhrases, planRounds } from "../../src/core/practice/phrases";
@@ -403,11 +406,69 @@ describe("круги по 20", () => {
 		expect(game).toMatchObject({ mode: "clip", round: 1, answers: [] });
 		expect(turnOf(game).index).toBe(20);
 	});
-	it("всё засчитано — сразу итоги", () => {
-		const known = deck.phrases.map((p) => p.key);
-		expect(
-			stageOf(run(deck, [nextRound], { ...first, known: new Set(known) }).game),
-		).toBe("finished");
+	const knowing = (from: number, to = 45) => ({
+		...first,
+		known: new Set(deck.phrases.slice(from, to).map((p) => p.key)),
+	});
+	it("всё засчитано — остаёмся в итогах", () => {
+		const game = knowing(0);
+		expect(nextRoundOf(game, deck)).toBeNull();
+		const result = run(deck, [nextRound], game);
+		expect(result.game).toBe(game);
+		expect(result.effects).toEqual([]);
+	});
+	it("круг, где спрашивать нечего, пропускается", () => {
+		const game = knowing(20, 40);
+		expect(nextRoundOf(game, deck)).toBe(2);
+		const { game: next } = run(deck, [nextRound], game);
+		expect(next.round).toBe(2);
+		expect(turnOf(next).index).toBe(40);
+	});
+	it("roundLines: повторы, засчитанные, междометия, Type", () => {
+		const texts = ["red cats", "oh yeah", "red cats", "blue dogs"];
+		const play = song(texts);
+		expect(roundLines(createGame(), play, 0)).toBe(2);
+		expect(roundLines(createGame(["red cats"]), play, 0)).toBe(1);
+		const type = song(texts, { repeats: "type" });
+		expect(roundLines(createGame(["red cats"]), type, 0)).toBe(3);
+		expect(roundLines(createGame(), play, 1)).toBe(0);
+	});
+	it("305 фраз: 16 кругов, каждая спрошена один раз", () => {
+		const text = (k: number) => `line w${k}`;
+		const long = buildDeck({
+			cues: Array.from({ length: 305 }, (_, k) =>
+				cue(k, k * 2000, k * 2000 + 1500, text(k)),
+			),
+			repeats: "play",
+			level: "all",
+			asr: false,
+		});
+		expect(long.rounds).toHaveLength(16);
+		let { game } = run(long, [START]);
+		const asked: number[] = [];
+		const sizes: number[] = [];
+		for (let guard = 0; guard < 2000; guard++) {
+			if (game.stage.kind === "finished") {
+				sizes.push(game.stage.summary.phrases);
+				if (nextRoundOf(game, long) === null) break;
+				game = run(long, [nextRound], game).game;
+				continue;
+			}
+			if (game.stage.kind === "lead") {
+				const { fromMs } = long.phrases[game.stage.target] as {
+					fromMs: number;
+				};
+				game = run(long, [frame(fromMs)], game).game;
+				continue;
+			}
+			const k = turnOf(game).index;
+			asked.push(k);
+			const now = k * 2000 + 1400;
+			const events = [fill(text(k)), key("check", now), key("next", now)];
+			game = run(long, events, game).game;
+		}
+		expect(sizes).toEqual([...Array(15).fill(20), 5]);
+		expect(asked).toEqual(Array.from({ length: 305 }, (_, k) => k));
 	});
 	it("вне итогов не начинается", () =>
 		expect(run(deck, [nextRound], run(deck, typing).game).effects).toEqual([]));
@@ -791,5 +852,161 @@ describe("Stop", () => {
 	it("засчитанное остаётся", () => {
 		const { game } = run(two, [START, ...round(0, "red cats"), STOP]);
 		expect([...game.known]).toEqual(["red cats"]);
+	});
+});
+
+describe("продолжение", () => {
+	const resume = (
+		to: "clip" | "missed" | "results",
+		target: number | null,
+	): GameEvent => ({ type: "resume", to, target, at: 0 });
+	it("в клип и в ошибки — сразу фраза", () => {
+		for (const to of ["clip", "missed"] as const) {
+			const { game, effects } = run(two, [resume(to, 1)]);
+			expect(effects).toEqual([
+				{ type: "seek", ms: from(1) },
+				{ type: "play" },
+			]);
+			expect(turnOf(game).index).toBe(1);
+		}
+	});
+	it("к итогам — пауза, без «finished»", () => {
+		const done = run(two, [START, ...round(0, "red no"), ...round(1, "no")]);
+		const saved = { ...createGame(), answers: done.game.answers };
+		const { game, effects } = run(two, [resume("results", null)], saved);
+		expect(effects).toEqual([{ type: "pause" }]);
+		expect(summaryOf(game)).toEqual(summaryOf(done.game));
+	});
+	it("только со старта", () => {
+		const begun = run(two, typing).game;
+		expect(run(two, [resume("clip", 1)], begun).game).toBe(begun);
+	});
+});
+
+describe("убрать слово и строку", () => {
+	const muteLine = (nowMs: number): GameEvent => ({
+		type: "muteLine",
+		nowMs,
+		at: 0,
+	});
+	const muteWord = (word: number, nowMs = 0): GameEvent => ({
+		type: "muteWord",
+		word,
+		nowMs,
+		at: 0,
+	});
+	it("строка: без ответа к следующей, скорость прежняя", () => {
+		for (const before of [typing, markedBad]) {
+			const { game } = run(two, before);
+			const result = run(two, [muteLine(end(0))], game);
+			expect(result.effects[0]).toEqual({
+				type: "mute",
+				muted: { words: [], lines: ["red cats"] },
+			});
+			expect(kinds(result.effects)).not.toContain("record");
+			expect(result.game.answers).toEqual([]);
+			expect(result.game.stage).toMatchObject({ kind: "lead", target: 1 });
+		}
+		const slow = run(two, [...typing, key("slower")]).game;
+		expect(run(two, [muteLine(end(0))], slow).effects).toContainEqual({
+			type: "rate",
+			slow: false,
+		});
+	});
+	it("последняя строка — сразу итоги", () => {
+		const { game } = run(two, [START, ...round(0, "red cats"), ...hear(1)]);
+		const result = run(two, [muteLine(end(1))], game);
+		expect(kinds(result.effects)).toEqual(["mute", "pause", "finished"]);
+		expect(summaryOf(result.game).phrases).toBe(1);
+	});
+	it("повтор убранной строки звучит с текстом", () => {
+		const deck = song(["red cats", "blue dogs", "red cats", "green birds"]);
+		const { game } = run(deck, [
+			...typing,
+			muteLine(end(0)),
+			...round(1, "blue dogs"),
+			frame(from(2) + 400),
+		]);
+		expect(game.stage).toMatchObject({ kind: "passing", index: 2, target: 3 });
+	});
+	it("слово, пока пишут: остальные клетки целы", () => {
+		const { game } = run(two, [...typing, fill("x cats"), muteWord(0)]);
+		expect(turnOf(game)).toMatchObject({ asked: [1], boxes: ["red", "cats"] });
+		expect(stageOf(game)).toBe("typing");
+	});
+	it("слово строки, где других нет, — мимо строки", () => {
+		const deck = song(["brrr", "blue dogs"]);
+		const { game } = run(deck, [...typing, muteWord(0, end(0))]);
+		expect(game.stage).toMatchObject({ kind: "lead", target: 1 });
+	});
+	it("единственная клетка на Few — спросится другое слово", () => {
+		const deck = song(["red cats", "blue dogs"], { level: "few" });
+		const { game } = run(deck, typing);
+		const [only = 0] = turnOf(game).asked;
+		const after = turnOf(run(deck, [muteWord(only)], game).game);
+		expect(after.asked).toEqual([1 - only]);
+		expect(after.boxes[1 - only]).toBe("");
+		expect(after.boxes[only]).not.toBe("");
+	});
+	it("на проверенной пересчитывается; спрашивать нечего — дальше без ответа", () => {
+		const marked = run(two, markedBad).game;
+		const fixed = run(two, [muteWord(1)], marked).game;
+		expect(fixed.stage).toMatchObject({
+			kind: "marked",
+			result: { extra: [] },
+		});
+		const { effects } = run(two, [key("next", end(0))], fixed);
+		expect(effects[0]).toMatchObject({
+			type: "record",
+			answer: { right: true, asked: 1, correct: 1 },
+		});
+		const few = song(["red cats", "blue dogs"], { level: "few" });
+		const one = run(few, typing).game;
+		const [only = 0] = turnOf(one).asked;
+		const done = run(
+			few,
+			[box(only, "zzz"), key("check", end(0)), muteWord(only, end(0))],
+			one,
+		);
+		expect(kinds(done.effects)).not.toContain("record");
+		expect(done.game.stage).toMatchObject({ kind: "lead", target: 1 });
+	});
+	it("второй круг: убранные уходят из очереди и ошибок", () => {
+		const deck = song(["brrr", "blue dogs", "brrr brrr", "green birds"]);
+		const { game } = run(deck, [
+			START,
+			...round(0, "no"),
+			...round(1, "no"),
+			...round(2, "no"),
+			...round(3, "green birds"),
+			{ type: "practiceMissed", at: 0 },
+		]);
+		expect(game.queue).toEqual([0, 1, 2]);
+		const after = run(deck, [muteWord(0, end(0))], game).game;
+		expect(after.queue).toEqual([1]);
+		expect(turnOf(after).index).toBe(1);
+		const done = run(deck, [frame(end(1)), ...say(1, "blue dogs")], after).game;
+		expect(summaryOf(done)).toMatchObject({ phrases: 1, missed: [] });
+	});
+	it("вне фразы и в рекламе — ничего", () => {
+		const lead = run(two, [START]).game;
+		expect(run(two, [muteLine(0)], lead).game).toBe(lead);
+		const ads = run(two, [...typing, ad(true)]).game;
+		expect(run(two, [muteLine(0), muteWord(0)], ads).game).toBe(ads);
+	});
+	it("«Start» берёт убранное из колоды, круги его не считают", () => {
+		const muted = { words: ["red"], lines: ["blue dogs"] };
+		const deck = buildDeck({
+			cues: ["red cats", "blue dogs", "green birds"].map((text, k) =>
+				cue(k, (k + 1) * 10_000, (k + 1) * 10_000 + 2000, text),
+			),
+			muted,
+			repeats: "play",
+			level: "all",
+			asr: false,
+		});
+		const { game } = run(deck, [START, ...hear(0)]);
+		expect(turnOf(game)).toMatchObject({ asked: [1], boxes: ["red", ""] });
+		expect(roundLines(game, deck, 0)).toBe(2);
 	});
 });

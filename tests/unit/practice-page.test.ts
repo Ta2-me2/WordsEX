@@ -23,7 +23,7 @@ function setup() {
 	let onExternal = () => {};
 	let onFrame: (ms: number) => void = () => {};
 	const player = {
-		currentMs: () => 0,
+		currentMs: () => 7000,
 		paused: () => paused,
 		seek: vi.fn(),
 		play: vi.fn(() => {
@@ -260,6 +260,12 @@ describe("createPracticePage", () => {
 		s.player.pause.mockClear();
 		s.external();
 		expect(s.player.pause).toHaveBeenCalledTimes(1);
+	});
+
+	it("на входе панель знает место видео", async () => {
+		const s = setup();
+		await s.page.enter();
+		expect(s.ctx().runner.place.value).toBe(7000);
 	});
 
 	it("повторный вход — новая игра; размытие — по названию", async () => {

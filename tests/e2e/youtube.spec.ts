@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { deckFullName } from "../../src/core/outbox";
+import type { PracticeRow } from "../../src/core/practice/memory";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
 	AUTOPLAY,
@@ -84,6 +85,16 @@ async function openFakeYoutube(
 			// Сбой pot (этап 26): пустое тело вместо субтитров.
 			if (v === "e2pot" || v === "e2dead")
 				return route.fulfill({ contentType: "application/json", body: "" });
+			if (v === "e2song")
+				return route.fulfill({
+					contentType: "application/json",
+					body: songCaptions(),
+				});
+			if (v === "e2long")
+				return route.fulfill({
+					contentType: "application/json",
+					body: longCaptions(),
+				});
 			return route.fulfill({
 				contentType: "application/json",
 				body: fixture(
@@ -5832,5 +5843,326 @@ test("Д3: видео запустили мимо игры — снова пау
 		await page.keyboard.press("Enter");
 		await expect(page.getByTestId("practice-summary")).toBeVisible();
 		await push();
+	});
+});
+
+// Этап Д4: круги и старт с места (F16).
+const LONG = { id: "e2long", ready: "" };
+const longLine = (k: number) =>
+	`go x${"abcdefg"[Math.floor(k / 7)]}${"abcdefg"[k % 7]}`;
+/** 45 фраз на тот же ролик: больше 40 — игра идёт кругами. */
+function longCaptions() {
+	const events = Array.from({ length: 45 }, (_, k) => ({
+		tStartMs: 600 + 400 * k,
+		dDurationMs: 300,
+		segs: [{ utf8: `${longLine(k)}.` }],
+	}));
+	return JSON.stringify({ wireMagic: "pb3", events });
+}
+
+test("Д4: больше 40 строк — круги по 20 с одной клавиатуры", async () => {
+	test.setTimeout(180_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false, LONG);
+		await enterPractice(page, "45 lines, 20 at a time");
+		await page.keyboard.press("Enter");
+		for (let k = 0; k < 20; k++)
+			await answer(page, k === 6 ? "go no" : longLine(k));
+		await expect(gameTotal(page, "phrases")).toHaveText("20");
+		await expect(page.getByTestId("practice-missed")).toContainText("· 1");
+		await expect(page.getByTestId("practice-next-round")).toHaveText("Next 20");
+		await page.keyboard.press("Enter");
+		await answer(page, longLine(6));
+		await expect(page.getByTestId("practice-missed")).toHaveCount(0);
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-progress")).toHaveText(
+			"Round 2 of 3 · Phrase 21 of 45",
+		);
+		await waitBox(page);
+		await answer(page, longLine(20));
+		await expect(page.getByTestId("practice-progress")).toHaveText(
+			"Round 2 of 3 · Phrase 22 of 45",
+		);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
+
+test("Д4: старт с текущего места", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		const stand = async (ms: number) => {
+			await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+			await setTime(page, ms);
+		};
+		const here = page.getByTestId("practice-here");
+		await stand(2000);
+		await enterPractice(page, "4 lines");
+		await expect(page.getByTestId("practice-start")).toBeEnabled();
+		await expect(here).toHaveCount(0);
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await stand(9000);
+		await enterPractice(page, "4 lines");
+		await expect(here).toHaveText("From 0:09");
+		await clearSeeks(page);
+		await here.click();
+		await waitBox(page);
+		await expectSought(page, 7700);
+		await expect(page.getByTestId("practice-progress")).toHaveText(
+			"Phrase 4 of 6",
+		);
+		await expect(gameBoxes(page)).toHaveCount(4);
+	});
+});
+
+// Память игры (Д4b).
+const practiceRow = async (context: BrowserContext, id = "e2p") =>
+	(await readDb(
+		context,
+		"practice",
+		`youtube:${id}:en.human`,
+	)) as PracticeRow | null;
+/** Дождаться записи: столько ответов легло в строки. */
+const waitTries = (context: BrowserContext, n: number, id = "e2p") =>
+	expect
+		.poll(async () =>
+			((await practiceRow(context, id))?.lines ?? []).reduce(
+				(sum, line) => sum + line.tries,
+				0,
+			),
+		)
+		.toBe(n);
+async function reenter(page: Page, status = "4 lines") {
+	await page.reload();
+	await practiceButton(page).click();
+	await expect(practiceStatus(page)).toHaveText(status);
+	await expect(page.getByTestId("practice-start")).toBeEnabled();
+}
+const practiceContinue = (page: Page) => page.getByTestId("practice-continue");
+
+test("Д4: перезагрузка посреди игры теряет только текущую фразу", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		await answer(page, "red cats sleep here");
+		await answer(page, "blue dogs run");
+		await waitBox(page);
+		await typed(page, "green birds dont sing");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		// Проверена без «Next» — текущая фраза.
+		await reenter(page);
+		await expect(practiceContinue(page)).toHaveText("Continue from 5");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expectSought(page, 11_700);
+		expect(await boxValues(page)).toEqual(["", "", "", ""]);
+		await answer(page, "green birds dont sing");
+		await page.keyboard.press("Enter");
+		await answer(page, "slow dogs swim");
+		await expect(gameTotal(page, "phrases")).toHaveText("4");
+		await expect(gameTotal(page, "accuracy")).toHaveText("93%");
+		await waitTries(context, 4);
+		await reenter(page);
+		await expect(page.getByTestId("practice-best")).toHaveText("Best 93%");
+	});
+});
+
+test("Д4: «Continue» — в итоги и во второй круг", async () => {
+	test.setTimeout(150_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		await answer(page, "red cats sleep here");
+		await answer(page, "blue cats run");
+		await answer(page, "green birds dont sing");
+		await page.keyboard.press("Enter");
+		await answer(page, "slow dogs swim");
+		await expect(page.getByTestId("practice-missed")).toContainText("· 2");
+		await waitTries(context, 4);
+
+		await reenter(page);
+		await expect(practiceContinue(page)).toHaveText("Back to results");
+		await page.keyboard.press("Enter");
+		await expect(gameTotal(page, "phrases")).toHaveText("4");
+		await expect(gameTotal(page, "accuracy")).toHaveText("86%");
+		await expect(page.getByTestId("practice-missed")).toContainText("· 2");
+		await page.keyboard.press("Enter");
+		await answer(page, "blue dogs run");
+		await waitTries(context, 5);
+
+		await reenter(page);
+		await expect(practiceContinue(page)).toHaveText("Continue missed · 1");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-progress")).toHaveText(
+			"Missed 2 of 2",
+		);
+		await answer(page, "slow fish swim");
+		await expect(gameTotal(page, "missed")).toHaveText("0");
+		await waitTries(context, 6);
+
+		await reenter(page);
+		await expect(practiceContinue(page)).toHaveCount(0);
+		await expect(page.getByTestId("practice-start")).toHaveText("Start");
+		await expect(page.getByTestId("practice-best")).toHaveText("Best 86%");
+	});
+});
+
+test("Д4: «Start over» — прежнее место цело до первого ответа", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		await answer(page, "red cats sleep here");
+		await answer(page, "blue dogs run");
+		await waitTries(context, 2);
+		await reenter(page);
+		await page.getByTestId("practice-start").click();
+		await waitBox(page);
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await practiceButton(page).click();
+		await expect(practiceContinue(page)).toHaveText("Continue from 5");
+		await page.getByTestId("practice-start").click();
+		await answer(page, "red dogs sleep here");
+		await waitTries(context, 3);
+		await reenter(page);
+		await expect(practiceContinue(page)).toHaveText("Continue from 3");
+		await page.keyboard.press("Enter");
+		await answer(page, "blue dogs run");
+		// В новом проходе строка с ошибкой: повтор спрашивается.
+		await waitBox(page);
+		await expect(page.getByTestId("practice-progress")).toHaveText(
+			"Phrase 4 of 6",
+		);
+	});
+});
+
+test("Д4: круг после перезагрузки остаётся прежним", async () => {
+	test.setTimeout(150_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const status = "45 lines, 20 at a time";
+		const { page } = await openFakeYoutube(context, false, LONG);
+		await enterPractice(page, status);
+		await page.keyboard.press("Enter");
+		for (let k = 0; k < 5; k++) await answer(page, longLine(k));
+		await waitTries(context, 5, "e2long");
+		await reenter(page, status);
+		await expect(practiceContinue(page)).toHaveText("Continue from 6");
+		await page.keyboard.press("Enter");
+		for (let k = 5; k < 20; k++) await answer(page, longLine(k));
+		await expect(gameTotal(page, "phrases")).toHaveText("20");
+		await expect(page.getByTestId("practice-next-round")).toHaveText("Next 20");
+	});
+});
+
+test("Д4: размытие помнится для видео", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		const blur = page.getByTestId("practice-blur");
+		const pressed = (on: boolean) =>
+			expect(blur).toHaveAttribute("aria-pressed", String(on));
+		const saved = async (id: string) => (await practiceRow(context, id))?.blur;
+		await enterPractice(page, "4 lines");
+		await pressed(true);
+		await blur.click();
+		await expect.poll(() => saved("e2p")).toBe(false);
+		await reenter(page);
+		await pressed(false);
+
+		await callPage(page, "__navigate", "e2b");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await practiceButton(page).click();
+		await expect(practiceStatus(page)).toHaveText("1 line");
+		await expect(page.getByTestId("practice-start")).toBeEnabled();
+		await pressed(false);
+		await blur.click();
+		await expect.poll(() => saved("e2b")).toBe(true);
+		await reenter(page, "1 line");
+		await pressed(true);
+
+		await callPage(page, "__navigate", "e2p");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await practiceButton(page).click();
+		await expect(practiceStatus(page)).toHaveText("4 lines");
+		await expect(page.getByTestId("practice-start")).toBeEnabled();
+		await pressed(false);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
+
+// Напевки, ✕ на слове и «Skip line» (F16).
+function songCaptions() {
+	const texts = [
+		"Harbor, ooh na-na",
+		"Brrr red cats",
+		"Skrrt wub",
+		"Blue brrr",
+		"Skrrt wub",
+		"Green birds",
+	];
+	const events = texts.map((utf8, k) => ({
+		tStartMs: 1000 + 1500 * k,
+		dDurationMs: 1000,
+		segs: [{ utf8 }],
+	}));
+	return JSON.stringify({ wireMagic: "pb3", events });
+}
+
+test("Practice: напевки на виду, ✕ и «Skip line» помнятся для видео", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false, {
+			id: "e2song",
+			ready: "",
+		});
+		const row = () => practiceRow(context, "e2song");
+		await enterPractice(page, "5 lines");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expect(gameBoxes(page)).toHaveCount(1);
+		await expect(practicePanel(page).locator(".sound")).toHaveText([
+			"ooh",
+			"na-na",
+		]);
+		await answer(page, "harbor");
+
+		// ✕ виден только под мышью; фокус остаётся в клетке.
+		await waitBox(page);
+		const cross = page.getByTestId("practice-mute-word").first();
+		await expect(cross).toHaveCSS("opacity", "0");
+		await gameBox(page, 0).hover();
+		await expect(cross).toHaveCSS("opacity", "0.4");
+		await cross.click();
+		await expect(gameBox(page, 0)).toHaveCount(0);
+		await waitBox(page, 1);
+		await typed(page, "red cats");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-verdict")).toHaveText("Every word");
+		await page.keyboard.press("Enter");
+
+		await waitBox(page);
+		await page.keyboard.press("Shift+Enter");
+		// «Blue brrr»: то же слово в другой строке не спрашивается.
+		await expect(gameBoxes(page)).toHaveCount(1, { timeout: 10_000 });
+		await expect(practicePanel(page).locator(".given")).toHaveText("brrr");
+		await answer(page, "blue");
+		// Повтор убранной строки звучит с текстом.
+		await answer(page, "green birds");
+		await expect(gameTotal(page, "phrases")).toHaveText("4");
+		await expect(gameTotal(page, "accuracy")).toHaveText("100%");
+		await expect
+			.poll(async () => (await row())?.muted)
+			.toEqual({ words: ["brrr"], lines: ["skrrt wub"] });
+
+		await reenter(page, "4 lines");
+		const back = page.getByTestId("practice-unmute");
+		await expect(back).toHaveText(["brrr ↩", "skrrt wub ↩"]);
+		await back.last().click();
+		await expect(practiceStatus(page)).toHaveText("5 lines");
+		await reenter(page, "5 lines");
+		await expect(back).toHaveText(["brrr ↩"]);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
 	});
 });

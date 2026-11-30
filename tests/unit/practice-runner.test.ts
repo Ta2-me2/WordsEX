@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Cue } from "../../src/core/cues";
 import { buildDeck } from "../../src/core/practice/deck";
+import { createGame } from "../../src/core/practice/game";
 import { createPracticeRunner } from "../../src/core/practice/runner";
 
 // Окна фраз: 4700–7200 и 14700–17200.
@@ -226,5 +227,115 @@ describe("createPracticeRunner", () => {
 		s.runner.begin(deckOf());
 		expect(s.take()).toEqual([]);
 		expect(s.runner.ad.value).toBe(false);
+	});
+
+	it("с места: посреди фразы — её начало, между фразами — проигрыш", () => {
+		const from = (ms: number) =>
+			buildDeck({
+				cues,
+				fromMs: ms,
+				repeats: "play",
+				level: "all",
+				asr: true,
+			});
+		const a = setup();
+		a.frame(6000);
+		a.runner.begin(from(6000), "here");
+		expect(a.take()).toEqual(["seek 4700", "play"]);
+		expect(a.kind()).toBe("phrase");
+		const b = setup();
+		b.frame(8000);
+		b.runner.begin(from(8000), "here");
+		expect(b.take()).toEqual(["play"]);
+		expect(b.kind()).toBe("lead");
+		const c = setup();
+		c.frame(18_000);
+		c.runner.begin(from(18_000), "here");
+		expect(c.runner.deck.value).toBeNull();
+		expect(c.take()).toEqual([]);
+	});
+
+	it("place — только на старте и не в рекламе", () => {
+		const s = setup();
+		s.frame(6000);
+		expect(s.runner.place.value).toBe(6000);
+		s.runner.setAd(true);
+		s.frame(9000);
+		expect(s.runner.refreshPlace()).toBe(6000);
+		s.runner.setAd(false);
+		expect(s.runner.refreshPlace()).toBe(9000);
+		s.runner.begin(deckOf());
+		s.frame(1000);
+		expect(s.runner.refreshPlace()).toBe(9000);
+		const stopped = setup();
+		stopped.runner.stop();
+		stopped.frame(6000);
+		expect(stopped.runner.refreshPlace()).toBe(0);
+	});
+
+	it("следующий круг: сколько строк и команда", () => {
+		const s = setup();
+		const deck = deckOf();
+		expect(s.runner.nextLines.value).toBe(0);
+		s.runner.begin({
+			...deck,
+			rounds: [
+				{ from: 0, to: 1 },
+				{ from: 1, to: 2 },
+			],
+		});
+		expect(s.runner.nextLines.value).toBe(0);
+		s.hear(0);
+		s.say("red cats");
+		expect(s.kind()).toBe("finished");
+		expect(s.runner.nextLines.value).toBe(1);
+		s.take();
+		s.runner.send("nextRound");
+		expect(s.take()).toEqual(["seek 14700", "play"]);
+		s.hear(1);
+		s.say("blue dogs");
+		expect(s.runner.nextLines.value).toBe(0);
+	});
+
+	it("resume — фраза сразу; второй раз и в рекламе ничего", () => {
+		const s = setup();
+		const deck = deckOf();
+		const saved = {
+			deck,
+			game: createGame(["red cats"]),
+			to: "clip" as const,
+			target: 1,
+			left: 0,
+			totals: { full: true, asked: 2, correct: 2 },
+		};
+		s.runner.setAd(true);
+		s.runner.resume(saved);
+		expect(s.runner.deck.value).toBeNull();
+		s.runner.setAd(false);
+		s.runner.resume(saved);
+		s.runner.resume(saved);
+		expect(s.take()).toEqual(["seek 14700", "play"]);
+		expect(s.runner.game.value.known.has("red cats")).toBe(true);
+	});
+
+	it("listen — только ответ и итоги, после команд плееру", () => {
+		const s = setup();
+		const seen: string[] = [];
+		s.runner.listen(({ game, effects }) => {
+			const kinds = effects.map((e) => e.type).join(" ");
+			seen.push(`${game.stage.kind}: ${kinds} | ${s.take().join(" ")}`);
+		});
+		s.runner.begin(deckOf());
+		s.hear(0);
+		expect(seen).toEqual([]);
+		s.take();
+		s.say("red cats");
+		s.hear(1);
+		s.take();
+		s.say("blue dogs");
+		expect(seen).toEqual([
+			"lead: record play | focus 1 play",
+			"finished: record pause finished | focus 1 pause",
+		]);
 	});
 });

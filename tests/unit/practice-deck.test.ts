@@ -5,7 +5,7 @@ import {
 	videoDuration,
 } from "../../src/core/practice/deck";
 
-const deck = (texts: string[], durationMs?: number) =>
+const deck = (texts: string[], durationMs?: number, fromMs?: number) =>
 	buildDeck({
 		cues: texts.map((text, i) => ({
 			id: String(i),
@@ -14,6 +14,7 @@ const deck = (texts: string[], durationMs?: number) =>
 			text,
 		})),
 		...(durationMs && { durationMs }),
+		...(fromMs !== undefined && { fromMs }),
 		repeats: "play",
 		level: "half",
 		asr: true,
@@ -42,10 +43,26 @@ describe("buildDeck", () => {
 		expect(askedCount(phrases, "play")).toBe(2);
 		expect(askedCount(phrases, "type")).toBe(3);
 	});
-	it("длинное видео — один круг", () => {
-		const long = deck(Array.from({ length: 60 }, (_, i) => `Line ${i}`));
-		expect(long.rounds).toEqual([{ from: 0, to: 60 }]);
+	const many = (n: number) => Array.from({ length: n }, (_, i) => `Line ${i}`);
+	it("длинное видео — круги по 20, до 40 строк — один", () => {
+		const long = deck(many(60));
+		expect(long.rounds).toEqual([
+			{ from: 0, to: 20 },
+			{ from: 20, to: 40 },
+			{ from: 40, to: 60 },
+		]);
+		expect(deck(many(40)).rounds).toEqual([{ from: 0, to: 40 }]);
 		expect(long).toMatchObject({ level: "half", asr: true, repeats: "play" });
+	});
+	it("с места: круги оттуда, за концом их нет", () => {
+		// Фраза k звучит с 3k до 3k + 2 с.
+		expect(deck(many(60), undefined, 16_000).rounds).toEqual([
+			{ from: 5, to: 25 },
+			{ from: 25, to: 45 },
+			{ from: 45, to: 60 },
+		]);
+		expect(deck(many(60), undefined, 17_000).rounds[0]?.from).toBe(6);
+		expect(deck(many(60), undefined, 999_000).rounds).toEqual([]);
 	});
 	it("фраз нет — кругов нет; за концом видео фраз нет", () => {
 		expect(deck([]).rounds).toEqual([]);

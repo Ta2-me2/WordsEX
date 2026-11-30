@@ -1,6 +1,5 @@
 import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import type { PlayerControl } from "../ports";
-import { askedCount } from "./deck";
 import {
 	type ActiveStage,
 	canPassAsRight,
@@ -10,8 +9,17 @@ import {
 	type Game,
 	type GameEffect,
 	type GameEvent,
+	nextRoundOf,
+	roundLines,
 	step,
 } from "./game";
+import type { Resume } from "./memory";
+
+export interface PracticeStep {
+	game: Game;
+	deck: Deck;
+	effects: readonly GameEffect[];
+}
 
 export type Command =
 	| "again"
@@ -23,7 +31,14 @@ export type Command =
 	| "word"
 	| "showMe"
 	| "iWasRight"
-	| "practiceMissed";
+	| "practiceMissed"
+	| "nextRound"
+	| "muteLine";
+
+/** Раньше этого места старт «отсюда» не отличается от старта с начала. */
+export const HERE_MIN_MS = 5000;
+
+const HEARD: ReadonlySet<string> = new Set(["record", "mute", "finished"]);
 
 /** Ход одной игры: единственное место, где ядро встречается с плеером. */
 export interface PracticeRunner {
@@ -35,8 +50,18 @@ export interface PracticeRunner {
 	passable: ReadonlySignal<boolean>;
 	/** Текст в кадре прятать: ответ ещё не проверен. */
 	hiding: ReadonlySignal<boolean>;
-	begin(deck: Deck): void;
+	/** Место видео на старте. */
+	place: ReadonlySignal<number>;
+	/** Строк в следующем круге; не в итогах или круга нет — 0. */
+	nextLines: ReadonlySignal<number>;
+	refreshPlace(): number;
+	begin(deck: Deck, how?: "start" | "here"): void;
+	resume(resume: Resume): void;
+	/** Шаги с ответом, итогами или убранным словом; слушатель один. */
+	listen(cb: (step: PracticeStep) => void): void;
 	send(command: Command): void;
+	/** Убрать слово на всём видео. */
+	muteWord(word: number): void;
 	setBox(box: number, text: string): void;
 	fill(box: number, words: readonly string[]): void;
 	frame(ms: number): void;
@@ -70,7 +95,9 @@ export function createPracticeRunner(deps: {
 	const deck = signal<Deck | null>(null);
 	const ad = signal(false);
 	const skippable = signal(false);
+	const place = signal(0);
 	let stopped = false;
+	let heard: (step: PracticeStep) => void = () => {};
 
 	const apply = (effect: GameEffect) => {
 		if (effect.type === "seek") player.seek(effect.ms);
@@ -78,7 +105,7 @@ export function createPracticeRunner(deps: {
 		else if (effect.type === "pause") player.pause();
 		else if (effect.type === "rate") deps.slow(effect.slow);
 		else if (effect.type === "focus") deps.focus(effect.box);
-		// `record` и `finished` — память и дневник, Д4 и Д5.
+		// `record` и `finished` — слушателю; дневник — Д5.
 	};
 	const dispatch = (event: GameEvent, ms = player.currentMs()) => {
 		const cards = deck.peek();
@@ -87,6 +114,9 @@ export function createPracticeRunner(deps: {
 		if (result.game !== game.peek()) game.value = result.game;
 		for (const effect of result.effects) apply(effect);
 		skippable.value = canSkip(game.peek(), cards, ms);
+		const { effects } = result;
+		if (effects.some((e) => HEARD.has(e.type)))
+			heard({ game: game.peek(), deck: cards, effects });
 	};
 
 	return {
@@ -101,16 +131,38 @@ export function createPracticeRunner(deps: {
 			const { kind } = activeStage(game.value);
 			return kind !== "marked" && kind !== "finished";
 		}),
-		begin(cards) {
+		place,
+		nextLines: computed(() => {
+			const cards = deck.value;
+			if (!cards || game.value.stage.kind !== "finished") return 0;
+			const round = nextRoundOf(game.value, cards);
+			return round === null ? 0 : roundLines(game.value, cards, round);
+		}),
+		refreshPlace() {
+			// В рекламе время плеера чужое.
+			if (!stopped && !ad.peek() && game.peek().stage.kind === "start")
+				place.value = player.currentMs();
+			return place.peek();
+		},
+		begin(cards, how = "start") {
 			if (stopped || deck.peek() || ad.peek()) return;
-			if (!askedCount(cards.phrases, cards.repeats)) return;
+			if (!cards.rounds.length) return;
 			deck.value = cards;
 			dispatch({
 				type: "start",
-				seekMs: 0,
+				seekMs: how === "start" ? 0 : null,
 				nowMs: player.currentMs(),
 				at: now(),
 			});
+		},
+		resume({ game: saved, deck: cards, to, target }) {
+			if (stopped || deck.peek() || ad.peek()) return;
+			game.value = saved;
+			deck.value = cards;
+			dispatch({ type: "resume", to, target, at: now() });
+		},
+		listen(cb) {
+			heard = cb;
 		},
 		send(command) {
 			switch (command) {
@@ -119,21 +171,31 @@ export function createPracticeRunner(deps: {
 				case "skip":
 				case "check":
 				case "next":
+				case "muteLine":
 					return dispatch({
 						type: command,
 						nowMs: player.currentMs(),
 						at: now(),
 					});
 				case "practiceMissed":
+				case "nextRound":
 					return dispatch({ type: command, at: now() });
 				default:
 					return dispatch({ type: command });
 			}
 		},
+		muteWord: (word) =>
+			dispatch({
+				type: "muteWord",
+				word,
+				nowMs: player.currentMs(),
+				at: now(),
+			}),
 		setBox: (box, text) => dispatch({ type: "setBox", box, text }),
 		fill: (box, words) => dispatch({ type: "fill", box, words }),
 		frame(ms) {
 			if (stopped) return;
+			if (!ad.peek() && game.peek().stage.kind === "start") place.value = ms;
 			dispatch({ type: "frame", ms, at: now() }, ms);
 			// Страховка: видео мог запустить сайт после рекламы или чат попапа, закрываясь.
 			if (!ad.peek() && mustStand(game.peek()) && !player.paused())

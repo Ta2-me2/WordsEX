@@ -12,6 +12,7 @@ export function Summary({
 	onDone(): void;
 }) {
 	const { phrases, accuracy, perfect, bestRun, missed } = totals;
+	const next = runner.nextLines.value;
 	const tile = (id: string, label: string, value: number | string) => (
 		<div class="tile" data-testid={`practice-total-${id}`}>
 			<b>{value}</b>
@@ -44,7 +45,22 @@ export function Summary({
 						{t("Practice missed", "Повторить ошибки")} · {missed.length}
 					</button>
 				)}
-				<button type="button" data-testid="practice-done" onClick={onDone}>
+				{next > 0 && (
+					<button
+						type="button"
+						class={missed.length ? undefined : "main"}
+						data-testid="practice-next-round"
+						onClick={() => runner.send("nextRound")}
+					>
+						{t("Next", "Следующие")} {next}
+					</button>
+				)}
+				<button
+					type="button"
+					class={missed.length || next ? undefined : "main"}
+					data-testid="practice-done"
+					onClick={onDone}
+				>
 					{t("Done", "Готово")}
 				</button>
 			</footer>

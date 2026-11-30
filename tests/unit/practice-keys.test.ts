@@ -31,6 +31,7 @@ const press = (
 			skippable: false,
 			canBegin: true,
 			missed: false,
+			nextRound: false,
 			...ctx,
 		},
 	);
@@ -75,6 +76,8 @@ describe("keyAction", () => {
 		["write", {}, "check"],
 		["marked", {}, "next"],
 		["finished", { missed: true }, "practiceMissed"],
+		["finished", { missed: true, nextRound: true }, "practiceMissed"],
+		["finished", { nextRound: true }, "nextRound"],
 		["finished", {}, "done"],
 		["ad", {}, "swallow"],
 	] as const)("Return: %s %o → %s", (screen, extra, want) => {
@@ -84,6 +87,15 @@ describe("keyAction", () => {
 		expect(press("Repeat+Enter", { screen, ...extra, target: "button" })).toBe(
 			"swallow",
 		);
+	});
+
+	it("⇧Return — убрать строку, только на фразе", () => {
+		expect(press("Shift+Enter")).toBe("muteLine");
+		expect(press("Shift+Enter", on("marked"))).toBe("muteLine");
+		expect(press("Shift+Repeat+Enter")).toBe("swallow");
+		expect(press("Shift+Enter", on("start"))).toBe("begin");
+		expect(press("Shift+Enter", on("finished"))).toBe("done");
+		expect(press("Shift+Meta+Enter")).toBe("showMe");
 	});
 
 	it("↓ и ⇧↓, ↑ и ⇧↑", () => {

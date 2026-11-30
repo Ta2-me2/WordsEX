@@ -16,6 +16,7 @@ import {
 	getAudio,
 	getExplanation,
 	getLookup,
+	getPractice,
 	getTrack,
 	getTranslation,
 	getVideo,
@@ -24,6 +25,7 @@ import {
 	markExported,
 	notePeek,
 	openVideo,
+	patchPractice,
 	peeksOf,
 	putExplanation,
 	putLookup,
@@ -94,6 +96,8 @@ async function handle(
 	if (req.op === "renameVideo") return renameVideo(db, req.key, req.names);
 	if (req.op === "setVideoOffset") return setVideoOffset(db, req.key, req.ms);
 	if (req.op === "usageOf") return usageOf(db, req.videoKey);
+	if (req.op === "getPractice") return getPractice(db, req.key);
+	if (req.op === "patchPractice") return patchPractice(db, req.key, req.patch);
 	if (req.op === "getTrack") return getTrack(db, req.key);
 	if (req.op === "putTrack") return putTrack(db, req.track);
 	if (req.op === "getTranslation") return getTranslation(db, req.key);

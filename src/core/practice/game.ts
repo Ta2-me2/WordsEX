@@ -1,5 +1,6 @@
 import { blanks, type Level } from "./blanks";
 import {
+	compared,
 	type Fill,
 	giveLetter,
 	giveWord,
@@ -8,6 +9,7 @@ import {
 	type Result,
 } from "./marking";
 import type { Phrase, Repeats, Round } from "./phrases";
+import { addTo, askableOf, isSilent, type Muted, NO_MUTED } from "./sounds";
 import { type Answer, answerOf, type Summary, summarize } from "./stats";
 
 // Ход диктанта (F16): состояние + событие → состояние и эффекты, как в `navigation.ts`.
@@ -28,6 +30,8 @@ export interface Deck {
 	repeats: Repeats;
 	level: Level;
 	asr: boolean;
+	/** Что убрано на этом видео к «Start»; дальше — в игре. */
+	muted?: Muted;
 }
 
 /**
@@ -107,6 +111,8 @@ export interface Game {
 	known: ReadonlySet<string>;
 	/** Ответы этого круга или этого прохода по ошибкам. */
 	answers: readonly Answer[];
+	/** Убранные слова и строки. */
+	muted: Muted;
 }
 
 export type GameEffect =
@@ -117,6 +123,7 @@ export type GameEffect =
 	| { type: "rate"; slow: boolean }
 	| { type: "focus"; box: number }
 	| { type: "record"; answer: Answer }
+	| { type: "mute"; muted: Muted }
 	| {
 			type: "finished";
 			mode: Game["mode"];
@@ -127,14 +134,23 @@ export type GameEffect =
 /** `at` — часы страницы, `nowMs` и `ms` — время видео. */
 export type GameEvent =
 	| { type: "start"; seekMs: number | null; nowMs: number; at: number }
+	/** Прошлый проход; `target` и игру готовит `resumeOf`. */
+	| {
+			type: "resume";
+			to: "clip" | "missed" | "results";
+			target: number | null;
+			at: number;
+	  }
 	| { type: "frame"; ms: number; at: number }
 	| { type: "external" }
 	| { type: "ad"; on: boolean; at: number }
 	| {
-			type: "again" | "slower" | "skip" | "check" | "next";
+			type: "again" | "slower" | "skip" | "check" | "next" | "muteLine";
 			nowMs: number;
 			at: number;
 	  }
+	/** Крестик на слове: убрать его на всём видео. */
+	| { type: "muteWord"; word: number; nowMs: number; at: number }
 	| { type: "setBox"; box: number; text: string }
 	| { type: "fill"; box: number; words: readonly string[] }
 	| { type: "letter" | "word" | "meaning" | "showMe" | "iWasRight" }
@@ -150,7 +166,10 @@ const PLAY: GameEffect = { type: "play" };
 const PAUSE: GameEffect = { type: "pause" };
 const NORMAL: GameEffect = { type: "rate", slow: false };
 
-export function createGame(known: Iterable<string> = []): Game {
+export function createGame(
+	known: Iterable<string> = [],
+	muted: Muted = NO_MUTED,
+): Game {
 	return {
 		stage: { kind: "start" },
 		round: 0,
@@ -158,6 +177,7 @@ export function createGame(known: Iterable<string> = []): Game {
 		queue: [],
 		known: new Set(known),
 		answers: [],
+		muted,
 	};
 }
 
@@ -175,9 +195,10 @@ function phraseAt(deck: Deck, index: number): Phrase {
 	return phrase;
 }
 
-function newTurn(deck: Deck, index: number): Turn {
-	const { words, key } = phraseAt(deck, index);
-	const asked = blanks(words, deck.level, key);
+function newTurn(game: Game, deck: Deck, index: number): Turn {
+	const phrase = phraseAt(deck, index);
+	const { words, key } = phrase;
+	const asked = blanks(words, deck.level, key, askableOf(phrase, game.muted));
 	return {
 		index,
 		asked,
@@ -191,14 +212,33 @@ function newTurn(deck: Deck, index: number): Turn {
 }
 
 /** Следующая фраза, которую спросим; `null` — круг кончился. */
-function nextAsked(game: Game, deck: Deck, from: number): number | null {
+export function nextAsked(game: Game, deck: Deck, from: number): number | null {
 	if (game.mode === "missed") return game.queue[0] ?? null;
 	const end = deck.rounds[game.round]?.to ?? 0;
 	for (let i = from; i < end; i++) {
-		const { filler, key } = phraseAt(deck, i);
-		if (filler) continue;
+		const phrase = phraseAt(deck, i);
+		const { key } = phrase;
+		if (isSilent(phrase, game.muted)) continue;
 		if (deck.repeats === "type" || !game.known.has(key)) return i;
 	}
+	return null;
+}
+
+/** Сколько строк спросит круг. */
+export function roundLines(game: Game, deck: Deck, round: number): number {
+	const { from, to } = deck.rounds[round] ?? { from: 0, to: 0 };
+	const asked = deck.phrases
+		.slice(from, to)
+		.filter((p) => !isSilent(p, game.muted));
+	if (deck.repeats === "type") return asked.length;
+	const keys = new Set(asked.map((phrase) => phrase.key));
+	return [...keys].filter((key) => !game.known.has(key)).length;
+}
+
+/** Следующий круг, где есть что спросить. */
+export function nextRoundOf(game: Game, deck: Deck): number | null {
+	for (let round = game.round + 1; round < deck.rounds.length; round++)
+		if (roundLines(game, deck, round)) return round;
 	return null;
 }
 
@@ -223,7 +263,7 @@ function startPhrase(
 	at: number,
 ): GameStep {
 	const { seek, effects } = playPhrase(deck, index, false, false, at);
-	const turn = newTurn(deck, index);
+	const turn = newTurn(game, deck, index);
 	return to(game, { kind: "phrase", turn, seek, slow: false }, effects);
 }
 
@@ -236,7 +276,12 @@ const joinPhrase = (
 ) =>
 	to(
 		game,
-		{ kind: "phrase", turn: newTurn(deck, index), seek: null, slow: false },
+		{
+			kind: "phrase",
+			turn: newTurn(game, deck, index),
+			seek: null,
+			slow: false,
+		},
 		effects,
 	);
 
@@ -279,6 +324,7 @@ function start(
 		mode: "clip",
 		queue: [],
 		answers: [],
+		muted: deck.muted ?? NO_MUTED,
 	};
 	const from = deck.rounds[0]?.from ?? 0;
 	const target = nextAsked(fresh, deck, from);
@@ -415,14 +461,70 @@ function next(
 		answers: [...game.answers, answer],
 		queue: game.queue.slice(1),
 	};
-	const target = nextAsked(done, deck, turn.index + 1);
+	return leave(done, stage, deck, nowMs, at, { type: "record", answer });
+}
+
+/** От этой фразы к следующей. */
+function leave(
+	game: Game,
+	stage: Sounding | Typing | Marked,
+	deck: Deck,
+	nowMs: number,
+	at: number,
+	why: GameEffect,
+): GameStep {
+	const { index } = stage.turn;
+	const target = nextAsked(game, deck, index + 1);
 	const onward =
-		target === null
-			? finish(done)
-			: goTo(done, deck, target, turn.index, nowMs, at);
-	const before: GameEffect[] = [{ type: "record", answer }];
-	if (stage.slow) before.push(NORMAL);
+		target === null ? finish(game) : goTo(game, deck, target, index, nowMs, at);
+	const before = [why];
+	if ("slow" in stage && stage.slow) before.push(NORMAL);
 	return { game: onward.game, effects: [...before, ...onward.effects] };
+}
+
+/** Убрать слово или строку. Строки, где спрашивать стало нечего, уходят и из ошибок круга. */
+function mute(
+	game: Game,
+	stage: Sounding | Typing | Marked,
+	deck: Deck,
+	event: { word: number | null; nowMs: number; at: number },
+): GameStep {
+	const { turn } = stage;
+	const phrase = phraseAt(deck, turn.index);
+	const { words, key } = phrase;
+	const word = event.word === null ? null : compared(words[event.word] ?? "");
+	if (word === "") return stay(game);
+	const muted: Muted =
+		word === null
+			? { ...game.muted, lines: addTo(game.muted.lines, key) }
+			: { ...game.muted, words: addTo(game.muted.words, word) };
+	const loud = (i: number) => !isSilent(phraseAt(deck, i), muted);
+	const now: Game = {
+		...game,
+		muted,
+		queue: game.queue.filter(loud),
+		answers: game.answers.filter((answer) => loud(answer.index)),
+	};
+	const why: GameEffect = { type: "mute", muted };
+	const askable = askableOf(phrase, muted);
+	const left = turn.asked.filter((i) => askable.includes(i));
+	if (!loud(turn.index) || (stage.kind === "marked" && !left.length)) {
+		const queue = now.queue.filter((i) => i !== turn.index);
+		return leave({ ...now, queue }, stage, deck, event.nowMs, event.at, why);
+	}
+	// На Half и Few могла уйти единственная клетка: выбираем другую.
+	const asked = left.length ? left : blanks(words, deck.level, key, askable);
+	const boxes = words.map((text, i) =>
+		asked.includes(i) ? (left.includes(i) ? (turn.boxes[i] ?? "") : "") : text,
+	);
+	const next = { ...turn, asked, boxes };
+	return stage.kind === "marked"
+		? to(
+				now,
+				{ ...stage, turn: next, result: markAnswer(words, asked, boxes) },
+				[why],
+			)
+		: to(now, { ...stage, turn: next }, [why]);
 }
 
 /** Несколько слов сразу (вставка, пробел): по спрошенным клеткам от `box`; `focus` — куда встать. */
@@ -530,7 +632,7 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 	const { stage } = game;
 	if (event.type === "stop")
 		return {
-			game: createGame(game.known),
+			game: createGame(game.known, game.muted),
 			effects: [PAUSE, NORMAL],
 		};
 	if (stage.kind === "suspended")
@@ -542,6 +644,14 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 	switch (event.type) {
 		case "start":
 			return stage.kind === "start" ? start(game, deck, event) : stay(game);
+		case "resume": {
+			if (stage.kind !== "start") return stay(game);
+			if (event.target !== null)
+				return startPhrase(game, deck, event.target, event.at);
+			// Без `finished`: рекорд этого прохода уже посчитан.
+			const summary = summarize(game.answers);
+			return to(game, { kind: "finished", summary }, [PAUSE]);
+		}
 		case "frame":
 			return frame(game, stage, deck, event.ms, event.at);
 		case "external":
@@ -573,6 +683,12 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 			return stage.kind === "marked"
 				? next(game, stage, deck, event.nowMs, event.at)
 				: stay(game);
+		case "muteLine":
+		case "muteWord": {
+			const open = writing ?? (stage.kind === "marked" ? stage : null);
+			const word = event.type === "muteWord" ? event.word : null;
+			return open ? mute(game, open, deck, { ...event, word }) : stay(game);
+		}
 		case "iWasRight":
 			return stage.kind === "marked" && canPassAsRight(game, deck)
 				? to(game, { ...stage, forgiven: !stage.forgiven })
@@ -588,8 +704,8 @@ export function step(game: Game, event: GameEvent, deck: Deck): GameStep {
 			);
 		}
 		case "nextRound": {
-			const round = game.round + 1;
-			if (stage.kind !== "finished" || !deck.rounds[round]) return stay(game);
+			const round = nextRoundOf(game, deck);
+			if (stage.kind !== "finished" || round === null) return stay(game);
 			return again(
 				{ ...game, mode: "clip", queue: [], answers: [], round },
 				deck,

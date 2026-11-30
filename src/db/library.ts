@@ -16,6 +16,11 @@ import {
 	knownTerm,
 } from "../core/known";
 import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
+import {
+	applyPatch,
+	type PracticePatch,
+	type PracticeRow,
+} from "../core/practice/memory";
 import type { ExplanationRow, LookupRow } from "../core/scene";
 import {
 	freshTerms,
@@ -128,6 +133,26 @@ export async function getVideo(
 	key: string,
 ): Promise<VideoRow | null> {
 	return (await db.videos.get(key)) ?? null;
+}
+
+/** Прогресс игры Practice (F16). */
+export async function getPractice(
+	db: WordsDb,
+	key: string,
+): Promise<PracticeRow | null> {
+	return (await db.practice.get(key)) ?? null;
+}
+
+export function patchPractice(
+	db: WordsDb,
+	key: string,
+	patch: PracticePatch,
+	now = Date.now(),
+): Promise<void> {
+	return db.transaction("rw", db.practice, async () => {
+		const old = (await db.practice.get(key)) ?? null;
+		await db.practice.put(applyPatch(old, key, patch, now));
+	});
 }
 
 export async function getTrack(

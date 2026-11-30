@@ -1,6 +1,7 @@
 import { t } from "../../i18n";
 import type { Hint } from "../marking";
 import type { Command, PracticeRunner } from "../runner";
+import { soundsOf } from "../sounds";
 import type { Boxes } from "./boxes";
 import { MarkedRow } from "./MarkedRow";
 import { WordBox } from "./WordBox";
@@ -36,6 +37,17 @@ export function PlayScreen({
 	);
 	const again = button("again", "again", t("Again ↓", "Ещё раз ↓"));
 	const slower = button("slower", "slower", t("Slower ⇧↓", "Медленнее ⇧↓"));
+	const skipLine = button(
+		"mute-line",
+		"muteLine",
+		t("Skip line ⇧↩", "Убрать строку ⇧↩"),
+		{
+			title: t(
+				"Don't ask this line in this video",
+				"Не спрашивать эту строку в этом видео",
+			),
+		},
+	);
 	const main = { class: "main" };
 
 	if (stage.kind === "suspended")
@@ -83,6 +95,7 @@ export function PlayScreen({
 					<MarkedRow
 						phrase={phrase}
 						result={stage.result}
+						runner={runner}
 						revealed={turn.revealed}
 						wordGiven={turn.wordGiven}
 						forgiven={stage.forgiven}
@@ -91,6 +104,7 @@ export function PlayScreen({
 				<footer>
 					{again}
 					{slower}
+					{skipLine}
 					{runner.passable.value &&
 						button("right", "iWasRight", t("I was right", "Я прав"), {
 							"aria-pressed": stage.forgiven,
@@ -100,6 +114,7 @@ export function PlayScreen({
 			</>
 		);
 
+	const sounds = soundsOf(phrase.words);
 	const blank = turn.asked.every((i) => !(turn.boxes[i] ?? "").trim());
 	return (
 		<>
@@ -117,7 +132,10 @@ export function PlayScreen({
 								runner={runner}
 							/>
 						) : (
-							<div class="word given" key={`${turn.index}:${i}`}>
+							<div
+								class={sounds.has(i) ? "word given sound" : "word given"}
+								key={`${turn.index}:${i}`}
+							>
 								<span class="text">{word}</span>
 							</div>
 						),
@@ -130,6 +148,7 @@ export function PlayScreen({
 				{button("letter", "letter", t("A Letter ↑", "Буква ↑"))}
 				{button("word", "word", t("A Word ⇧↑", "Слово ⇧↑"))}
 				{button("show", "showMe", `${t("Show Me", "Показать")} ${showKey()}`)}
+				{skipLine}
 				{button("check", "check", t("Check ↩", "Проверить ↩"), {
 					...main,
 					disabled: blank,

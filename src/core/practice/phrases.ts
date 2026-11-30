@@ -2,6 +2,7 @@ import { type AsrWord, WORD_TAIL_MS } from "../asr";
 import { type Cue, tokenize } from "../cues";
 import { tokenTimes } from "../highlight";
 import { compared, wordsOf } from "./marking";
+import { isFiller, isSilent, type Muted, NO_MUTED } from "./sounds";
 
 // Фразы диктанта (F16): очищенные реплики, у автосубтитров — поделённые, с окном звучания.
 
@@ -60,22 +61,7 @@ const keyOf = (words: readonly string[]) => words.map(compared).join(" ");
 
 export const lineKey = (text: string): string => keyOf(wordsOf(text));
 
-const FILLER =
-	/^(?:o+h+|o{2,}|a+h+|u+h+|h+u+h+|m{2,}|h+m+|e+h+|a+y+|w+o+a+h*|w+h+o+a+h*|w+o{2,}h*|y+e+a+h+|y+a+h+|h+e+y+|l+a+|n+a+|d+a+|d+o{2,}|b+a+|h+a+|h+o{2,})$/i;
-
-/** Одни междометия: `Oh, ooh`, `La-la-la`. */
-export function isFiller(words: readonly string[]): boolean {
-	return (
-		words.length > 0 &&
-		words.every((word) =>
-			word
-				.split(/[-'’]/)
-				.map(compared)
-				.filter(Boolean)
-				.every((part) => FILLER.test(part)),
-		)
-	);
-}
+export { isFiller };
 
 /** Длинная фраза автосубтитров — по самой длинной паузе между словами. */
 export function splitAsr(cue: Cue, words: readonly AsrWord[]): Part[] {
@@ -206,13 +192,13 @@ export function firstAt(phrases: readonly Phrase[], nowMs: number): number {
 export function planRounds(
 	phrases: readonly Phrase[],
 	repeats: Repeats,
-	opts: { from?: number; known?: ReadonlySet<string> } = {},
+	opts: { from?: number; known?: ReadonlySet<string>; muted?: Muted } = {},
 ): Round[] {
 	const from = opts.from ?? 0;
 	const seen = new Set(opts.known);
 	const asked: number[] = [];
 	phrases.forEach((phrase, i) => {
-		if (i < from || phrase.filler) return;
+		if (i < from || isSilent(phrase, opts.muted ?? NO_MUTED)) return;
 		if (repeats === "play") {
 			if (seen.has(phrase.key)) return;
 			seen.add(phrase.key);
