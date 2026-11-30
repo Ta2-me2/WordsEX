@@ -69,7 +69,7 @@
 	// `slow=1`: первые 500 мс плеер отдаёт ответ прежнего видео, как после SPA-перехода (Д2).
 	const slowUntil = new URLSearchParams(location.search).get("slow") === "1" ? performance.now() + 500 : 0;
 	player.getPlayerResponse = () => ({
-		videoDetails: { ...(videoId === "e2live" && { isLive: true }), videoId: performance.now() < slowUntil ? "previous" : videoId, title: `E2E video ${videoId}`, author: "E2E channel", lengthSeconds: "20" },
+		videoDetails: { ...(videoId === "e2live" && { isLive: true }), videoId: performance.now() < slowUntil ? "previous" : videoId, title: `E2E video ${videoId}${videoId === "e2p" ? " (Lyrics)" : ""}`, author: "E2E channel", lengthSeconds: "20" },
 		// `e2asr` — только автосубтитры на английском, дорожка от людей — не английская (этап 11).
 		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2none" ? [] : videoId === "e2de" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },

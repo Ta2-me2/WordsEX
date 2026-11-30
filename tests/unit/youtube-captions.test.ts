@@ -68,4 +68,13 @@ describe("captionsOf", () => {
 		expect(title("  A clip ")).toBe("A clip");
 		expect(title(undefined)).toBe("");
 	});
+
+	it("длина — из lengthSeconds; нет или мусор — 0", () => {
+		const ms = (lengthSeconds?: string) =>
+			captionsOf(response([], { lengthSeconds }), "abc")?.durationMs;
+		expect(ms("20")).toBe(20_000);
+		expect(ms(undefined)).toBe(0);
+		expect(ms("0")).toBe(0);
+		expect(ms("x")).toBe(0);
+	});
 });

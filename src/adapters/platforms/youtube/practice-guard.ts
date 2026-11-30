@@ -16,10 +16,10 @@ const swallow = (event: Event) => {
 	event.stopImmediatePropagation();
 };
 
-// Esc закрыл игру по `keydown`: его отпускание сайту тоже ни к чему.
-function swallowEscapeUp() {
+// Клавиша закрыла игру по `keydown`: её отпускание сайту тоже ни к чему.
+function swallowKeyUp(key: string) {
 	const onUp = (event: KeyboardEvent) => {
-		if (event.key !== "Escape") return;
+		if (event.key !== key) return;
 		window.removeEventListener("keyup", onUp, true);
 		swallow(event);
 	};
@@ -42,6 +42,9 @@ export function createPracticeGuard(deps: {
 	const off = new AbortController();
 	const { signal } = off;
 
+	// Return в итогах закрывает игру посреди нажатия.
+	let enterHeld = false;
+
 	const onKey = (event: KeyboardEvent) => {
 		if (event.isComposing) return;
 		// Сочетания и F5, F12 — браузеру.
@@ -50,10 +53,11 @@ export function createPracticeGuard(deps: {
 		if (event.key === "Escape") {
 			swallow(event);
 			if (event.type !== "keydown" || event.repeat) return;
-			swallowEscapeUp();
+			swallowKeyUp("Escape");
 			deps.onEscape();
 			return;
 		}
+		if (event.key === "Enter") enterHeld = event.type !== "keyup";
 		if (event.composedPath().includes(host)) return;
 		swallow(event);
 		if (event.type === "keydown") deps.focus();
@@ -84,5 +88,10 @@ export function createPracticeGuard(deps: {
 		},
 		{ signal },
 	);
-	return { destroy: () => off.abort() };
+	return {
+		destroy() {
+			off.abort();
+			if (enterHeld) swallowKeyUp("Enter");
+		},
+	};
 }

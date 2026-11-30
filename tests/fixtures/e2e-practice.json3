@@ -1,0 +1,11 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{ "tStartMs": 1000, "dDurationMs": 1500, "segs": [{ "utf8": "Red cats sleep here." }] },
+		{ "tStartMs": 4000, "dDurationMs": 800, "segs": [{ "utf8": "Oh, yeah" }] },
+		{ "tStartMs": 5500, "dDurationMs": 1000, "segs": [{ "utf8": "Blue dogs run." }] },
+		{ "tStartMs": 8000, "dDurationMs": 1500, "segs": [{ "utf8": "Red cats sleep here." }] },
+		{ "tStartMs": 12000, "dDurationMs": 1500, "segs": [{ "utf8": "Green birds don't sing." }] },
+		{ "tStartMs": 18000, "dDurationMs": 1000, "segs": [{ "utf8": "Slow fish swim." }] }
+	]
+}

@@ -9,6 +9,8 @@ export interface Captions {
 	/** Язык речи по ASR-дорожке (S1, DECISIONS п. 250); нет ASR — поля нет. */
 	speechLang?: string;
 	title: string;
+	/** Длина по данным плеера; неизвестна — 0. */
+	durationMs: number;
 }
 
 /** `getPlayerResponse()`: только то, что нам нужно. */
@@ -26,6 +28,7 @@ export function captionsOf(
 ): Captions | null {
 	const details = response?.videoDetails;
 	if (details?.videoId !== videoId) return null;
+	const seconds = Number(details.lengthSeconds);
 	const tracks =
 		response?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
 	const asr = tracks.filter((track) => track.kind === "asr");
@@ -38,5 +41,6 @@ export function captionsOf(
 		kind: !english ? null : english.kind === "asr" ? "asr" : "human",
 		...(speech && { speechLang: speech.languageCode }),
 		title: details.title?.trim() ?? "",
+		durationMs: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0,
 	};
 }

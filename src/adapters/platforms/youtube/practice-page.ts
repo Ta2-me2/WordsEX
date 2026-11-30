@@ -1,6 +1,17 @@
-import { effect, type ReadonlySignal, type Signal } from "@preact/signals";
+import {
+	effect,
+	type ReadonlySignal,
+	type Signal,
+	signal,
+} from "@preact/signals";
 import type { PlayerControl } from "../../../core/ports";
+import {
+	createPracticeRunner,
+	type PracticeRunner,
+} from "../../../core/practice/runner";
+import { isLyricTitle } from "../../../core/practice/settings";
 import type { PracticePanel } from "../../../core/practice/ui/mount";
+import { createPracticeBlur } from "./practice-blur";
 import { createPracticeGuard } from "./practice-guard";
 
 /** «Slower» (F16). */
@@ -28,7 +39,19 @@ ${ON} #words-ex-practice-panel {
 ${ON} #words-ex-practice-layer {
 	position: absolute !important; inset: 0 !important; z-index: 60 !important;
 }
-${ON} #movie_player.ad-showing > #words-ex-practice-layer { pointer-events: none !important; }`;
+${ON} #movie_player.ad-showing > #words-ex-practice-layer { pointer-events: none !important; }
+${ON} #words-ex-practice-blur {
+	position: absolute !important; overflow: hidden !important;
+	backdrop-filter: blur(18px);
+}
+${ON} #words-ex-practice-blur[hidden],
+${ON} #movie_player.ad-showing #words-ex-practice-blur { display: none !important; }
+${ON} #words-ex-practice-blur-grip {
+	position: absolute !important; inset: 0 0 auto !important; height: 12px !important;
+	cursor: ns-resize !important;
+	background: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.6))
+		center / 40px 4px no-repeat !important;
+}`;
 
 /** Игра на странице YouTube (F16): видео сверху, панель под ним; вход и выход без следов. */
 export function createPracticePage(deps: {
@@ -40,7 +63,16 @@ export function createPracticePage(deps: {
 	/** Почему войти нельзя; можно — `null`. */
 	blocked(): string | null;
 	notice(text: string): void;
-	mountPanel(onStop: () => void): PracticePanel;
+	/** Название видео: по нему размытие включается само. */
+	title(): string;
+	/** Высота полосы размытия: доля кадра. */
+	blurHeight: ReadonlySignal<number>;
+	setBlurHeight(value: number): void;
+	mountPanel(ctx: {
+		onStop(): void;
+		runner: PracticeRunner;
+		blur: Signal<boolean>;
+	}): PracticePanel;
 }): { enter(): Promise<void>; exit(): void; slow(on: boolean): void } {
 	const { container, player, videoId, active } = deps;
 	let entering = false;
@@ -50,6 +82,7 @@ export function createPracticePage(deps: {
 	let opened: {
 		id: string;
 		scrollY: number;
+		runner: PracticeRunner;
 		destroy(): void;
 	} | null = null;
 
@@ -67,9 +100,11 @@ export function createPracticePage(deps: {
 
 	const leave = (samePage: boolean) => {
 		if (!opened) return;
-		const { scrollY, destroy } = opened;
+		const { scrollY, runner, destroy } = opened;
 		opened = null;
+		runner.stop();
 		slow(false);
+		if (samePage && !ad) player.pause();
 		destroy();
 		active.value = false;
 		// YouTube сам размер видео не пересчитывает (Д0) — и на входе, и на выходе.
@@ -93,20 +128,40 @@ export function createPracticePage(deps: {
 		const layer = document.createElement("div");
 		layer.id = "words-ex-practice-layer";
 		container.append(layer);
-		const panel = deps.mountPanel(exit);
+		let panel: PracticePanel | null = null;
+		const runner = createPracticeRunner({
+			player,
+			slow,
+			focus: (box) => panel?.focusBox(box),
+		});
+		runner.setAd(ad);
+		const blur = signal(isLyricTitle(deps.title()));
+		const mounted = deps.mountPanel({ onStop: exit, runner, blur });
+		panel = mounted;
+		const strip = createPracticeBlur({
+			container,
+			layer,
+			on: blur,
+			hiding: runner.hiding,
+			height: deps.blurHeight,
+			setHeight: deps.setBlurHeight,
+			isAd: () => ad,
+		});
 		const guard = createPracticeGuard({
-			host: panel.host,
+			host: mounted.host,
 			layer,
 			isAd: () => ad,
 			onEscape: exit,
-			focus: () => panel.focus(),
+			focus: () => mounted.focus(),
 		});
 		opened = {
 			id,
 			scrollY,
+			runner,
 			destroy() {
 				guard.destroy();
-				panel.destroy();
+				strip.destroy();
+				mounted.destroy();
 				layer.remove();
 				style.remove();
 				document.documentElement.removeAttribute(ATTR);
@@ -115,7 +170,7 @@ export function createPracticePage(deps: {
 		active.value = true;
 		if (!ad) player.pause();
 		resize();
-		panel.focus();
+		mounted.focus();
 	};
 
 	const enter = async () => {
@@ -136,12 +191,11 @@ export function createPracticePage(deps: {
 
 	player.onAd?.((on) => {
 		ad = on;
+		opened?.runner.setAd(on);
 	});
-	// Пока игры нет (Д3 заменит её ходом), видео стоит: и после рекламы, и если его запустил чат
-	// попапа, закрываясь.
-	player.onFrame(() => {
-		if (active.peek() && !ad && !player.paused()) player.pause();
-	});
+	// Подписок не снять: одна на страницу, а игра у каждого входа своя.
+	player.onFrame((ms) => opened?.runner.frame(ms));
+	player.onExternal(() => opened?.runner.external());
 	// Другое видео: страница уже не та, прокрутку не возвращаем.
 	document.addEventListener("yt-navigate-start", () => leave(false));
 	effect(() => {

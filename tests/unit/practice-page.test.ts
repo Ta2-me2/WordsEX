@@ -2,6 +2,15 @@
 import { signal } from "@preact/signals";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPracticePage } from "../../src/adapters/platforms/youtube/practice-page";
+import { buildDeck } from "../../src/core/practice/deck";
+
+type Mount = Parameters<typeof createPracticePage>[0]["mountPanel"];
+const deck = buildDeck({
+	cues: [{ id: "0", startMs: 1000, endMs: 3000, text: "Red cats." }],
+	repeats: "play",
+	level: "all",
+	asr: false,
+});
 
 const stops: (() => void)[] = [];
 
@@ -11,6 +20,7 @@ function setup() {
 	let paused = false;
 	let rate = 1.25;
 	let onAd: (ad: boolean) => void = () => {};
+	let onExternal = () => {};
 	let onFrame: (ms: number) => void = () => {};
 	const player = {
 		currentMs: () => 0,
@@ -25,7 +35,9 @@ function setup() {
 		onFrame: (cb: (ms: number) => void) => {
 			onFrame = cb;
 		},
-		onExternal: () => {},
+		onExternal: (cb: () => void) => {
+			onExternal = cb;
+		},
 		onAd: (cb: (ad: boolean) => void) => {
 			onAd = cb;
 			cb(false);
@@ -39,11 +51,17 @@ function setup() {
 	const videoId = signal<string | null>("a");
 	let why: string | null = null;
 	const notice = vi.fn();
-	const mountPanel = vi.fn((_onStop: () => void) => {
+	let title = "A clip";
+	const mountPanel = vi.fn((_ctx: Parameters<Mount>[0]) => {
 		const host = document.createElement("div");
 		host.id = "words-ex-practice-panel";
 		document.body.append(host);
-		return { host, focus: vi.fn(), destroy: () => host.remove() };
+		return {
+			host,
+			focus: vi.fn(),
+			focusBox: vi.fn(),
+			destroy: () => host.remove(),
+		};
 	});
 	const page = createPracticePage({
 		container,
@@ -52,6 +70,9 @@ function setup() {
 		active,
 		blocked: () => why,
 		notice,
+		title: () => title,
+		blurHeight: signal(0.35),
+		setBlurHeight: () => {},
 		mountPanel,
 	});
 	stops.push(page.exit);
@@ -67,7 +88,16 @@ function setup() {
 			why = text;
 		},
 		ad: (on: boolean) => onAd(on),
-		frame: () => onFrame(0),
+		frame: (ms = 0) => onFrame(ms),
+		external: () => onExternal(),
+		rename: (text: string) => {
+			title = text;
+		},
+		ctx: () => {
+			const ctx = mountPanel.mock.lastCall?.[0];
+			if (!ctx) throw new Error("панели нет");
+			return ctx;
+		},
 		resume: () => {
 			paused = false;
 		},
@@ -105,6 +135,7 @@ describe("createPracticePage", () => {
 		s.page.exit();
 		expect(s.active.value).toBe(false);
 		expect(traces()).toBe(0);
+		expect(s.player.pause).toHaveBeenCalledTimes(2);
 		expect(resized).toHaveBeenCalledTimes(2);
 		expect(s.player.play).not.toHaveBeenCalled();
 		await frames();
@@ -115,7 +146,7 @@ describe("createPracticePage", () => {
 	it("«Stop» панели закрывает игру, повторный вход работает", async () => {
 		const s = setup();
 		await s.page.enter();
-		s.mountPanel.mock.lastCall?.[0]();
+		s.ctx().onStop();
 		expect(traces()).toBe(0);
 		await s.page.enter();
 		expect(traces()).toBe(4);
@@ -155,8 +186,9 @@ describe("createPracticePage", () => {
 		expect(s.player.pause).toHaveBeenCalledTimes(1);
 		s.page.exit();
 		s.resume();
+		s.player.pause.mockClear();
 		s.frame();
-		expect(s.player.pause).toHaveBeenCalledTimes(1);
+		expect(s.player.pause).not.toHaveBeenCalled();
 	});
 
 	it("замедление: скорость пользователя возвращается, второй раз не затирается", async () => {
@@ -181,5 +213,64 @@ describe("createPracticePage", () => {
 		expect(s.active.value).toBe(false);
 		await frames();
 		expect(scrollTo).not.toHaveBeenCalled();
+	});
+
+	// Фраза звучит: кадр внутри её окна.
+	const sounding = async () => {
+		const s = setup();
+		await s.page.enter();
+		s.ctx().runner.begin(deck);
+		s.frame(0);
+		s.frame(800);
+		expect(s.ctx().runner.game.value.stage.kind).toBe("phrase");
+		return s;
+	};
+
+	it("выход посреди медленной фразы: пауза и прежняя скорость", async () => {
+		const s = await sounding();
+		s.ctx().runner.send("slower");
+		expect(s.rate()).toBe(0.7);
+		s.player.pause.mockClear();
+		s.page.exit();
+		expect(s.player.pause).toHaveBeenCalledTimes(1);
+		expect(s.rate()).toBe(1.25);
+		s.player.play.mockClear();
+		s.frame(3500);
+		s.external();
+		expect(s.player.pause).toHaveBeenCalledTimes(1);
+		expect(s.player.play).not.toHaveBeenCalled();
+	});
+
+	it("выход в рекламе и на другое видео паузу не ставит", async () => {
+		const a = await sounding();
+		a.ad(true);
+		a.player.pause.mockClear();
+		a.page.exit();
+		expect(a.player.pause).not.toHaveBeenCalled();
+		const b = await sounding();
+		b.player.pause.mockClear();
+		document.dispatchEvent(new Event("yt-navigate-start"));
+		expect(b.player.pause).not.toHaveBeenCalled();
+	});
+
+	it("запустили мимо игры, пока пишут, — снова пауза", async () => {
+		const s = await sounding();
+		s.frame(3300);
+		expect(s.ctx().runner.game.value.stage.kind).toBe("typing");
+		s.player.pause.mockClear();
+		s.external();
+		expect(s.player.pause).toHaveBeenCalledTimes(1);
+	});
+
+	it("повторный вход — новая игра; размытие — по названию", async () => {
+		const s = await sounding();
+		expect(s.ctx().blur.value).toBe(false);
+		s.page.exit();
+		s.rename("Song (Lyrics)");
+		s.ad(true);
+		await s.page.enter();
+		expect(s.ctx().runner.game.value.stage.kind).toBe("start");
+		expect(s.ctx().runner.ad.value).toBe(true);
+		expect(s.ctx().blur.value).toBe(true);
 	});
 });

@@ -117,6 +117,15 @@ describe("createPracticeGuard", () => {
 		expect(site).toHaveBeenCalledTimes(2);
 	});
 
+	it("Return, закрывший игру: отпускание до сайта не доходит", () => {
+		key(input, "Enter");
+		guard.destroy();
+		key(document.body, "Enter", {}, "keyup");
+		expect(site).not.toHaveBeenCalled();
+		key(document.body, "Enter", {}, "keyup");
+		expect(site).toHaveBeenCalledTimes(1);
+	});
+
 	it("клик по слою погашен, в рекламе — проходит", () => {
 		expect(mouse(layer).defaultPrevented).toBe(true);
 		mouse(layer, "mousedown");
