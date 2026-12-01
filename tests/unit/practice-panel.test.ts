@@ -468,6 +468,7 @@ describe("проверка и итоги", () => {
 		expect(main()).toBe("Next 20");
 		await s.key("Enter");
 		expect(s.text("progress")).toBe("Round 2 of 3 · Phrase 21 of 45");
+		expect(s.text("count")).toBe("Round 2 of 3 · 0 / 20");
 		expect(s.active()).toBe(s.boxes()[0]);
 	});
 
@@ -789,5 +790,42 @@ describe("время в итогах", () => {
 			"7 min 40 s",
 			"1 h 3 min",
 		]);
+	});
+});
+
+describe("полоска", () => {
+	const width = (s: ReturnType<typeof setup>) =>
+		s.shadow.querySelector<HTMLElement>(".bar i")?.style.width;
+	it("до старта её нет; дальше — по строкам и не назад", async () => {
+		const texts = ["red cats", "blue dogs", "red cats", "green birds"];
+		const s = setup({ texts });
+		expect(s.get("bar")).toBeNull();
+		await s.key("Enter");
+		await s.hear(0);
+		expect(width(s)).toBe("0%");
+		expect(s.text("count")).toBe("0 / 3");
+		await s.insert("zzz");
+		await s.key("Enter");
+		const first = width(s);
+		expect(first).toBe("33%");
+		expect(s.text("count")).toBe("1 / 3");
+		// Ошибка вернула повтор строки: остаток вырос, полоска на месте.
+		await s.key("Enter");
+		expect(width(s)).toBe(first);
+		expect(s.text("count")).toBe("1 / 4");
+		for (const [k, text] of [
+			[1, "blue dogs"],
+			[2, "red cats"],
+			[3, "green birds"],
+		] as const) {
+			await s.hear(k);
+			await s.insert(text);
+			await s.key("Enter");
+			if (k === 3) expect(width(s)).toBe("100%");
+			await s.key("Enter");
+		}
+		expect(width(s)).toBe("100%");
+		expect(s.get("bar")?.getAttribute("aria-valuenow")).toBe("100");
+		expect(s.get("count")).toBeNull();
 	});
 });

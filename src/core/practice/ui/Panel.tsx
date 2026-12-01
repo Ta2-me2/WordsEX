@@ -13,6 +13,7 @@ import { type Resume, resumeOf } from "../memory";
 import type { PracticeProgress } from "../progress";
 import { activeStage, HERE_MIN_MS, type PracticeRunner } from "../runner";
 import type { PracticeSettingsControl } from "../settings";
+import { partOf, resumeShare, shareOf } from "../share";
 import { type Muted, NO_MUTED } from "../sounds";
 import { type Boxes, createBoxes } from "./boxes";
 import { type KeyContext, keyAction, screenOf } from "./keys";
@@ -254,12 +255,47 @@ export function Panel({ control }: { control: PanelControl }) {
 		menu.value = false;
 		focus();
 	}, [place, focus, menu]);
-	const where = progressText(game, runner.deck.value);
+	const deck = runner.deck.value;
+	const where = progressText(game, deck);
+	// Ошибка добавляет впереди повтор строки: назад полоска от этого не идёт.
+	const top = useRef({ key: "", share: 0 });
+	const key = `${game.mode}:${game.round}:${game.stage.kind === "start"}`;
+	const saved = resume.value;
+	const now = deck ? shareOf(game, deck) : saved && resumeShare(saved);
+	if (top.current.key !== key) top.current = { key, share: 0 };
+	if (deck && now !== null)
+		top.current.share = Math.max(top.current.share, partOf(now));
+	const percent = Math.round(
+		(deck ? top.current.share : now ? partOf(now) : 0) * 100,
+	);
+	const rounds = deck && game.mode === "clip" ? deck.rounds.length : 0;
 	return (
 		<>
+			{now !== null && (
+				<div
+					class="bar"
+					role="progressbar"
+					aria-valuenow={percent}
+					aria-valuetext={where || undefined}
+					title={where || undefined}
+					data-testid="practice-bar"
+				>
+					<i style={{ width: `${percent}%` }} />
+				</div>
+			)}
 			<header>
 				<h1>{title}</h1>
-				<span class="progress" data-testid="practice-progress">
+				{now && game.stage.kind !== "finished" && (
+					<span class="progress" data-testid="practice-count">
+						{rounds > 1 &&
+							`${t(
+								`Round ${game.round + 1} of ${rounds}`,
+								`Круг ${game.round + 1} из ${rounds}`,
+							)} · `}
+						{now.done} / {now.total}
+					</span>
+				)}
+				<span class="unseen" data-testid="practice-progress">
 					{where}
 				</span>
 				<button

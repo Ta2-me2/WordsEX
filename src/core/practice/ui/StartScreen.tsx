@@ -75,19 +75,21 @@ export function StartScreen({
 		label: string,
 		options: [PracticeSettings[K], string][],
 	) => (
-		<fieldset>
-			<legend>{label}</legend>
-			{options.map(([value, text]) => (
-				<button
-					type="button"
-					key={value}
-					data-testid={`practice-${name}-${value}`}
-					aria-pressed={settings.value.value[name] === value}
-					onClick={() => settings.set({ [name]: value })}
-				>
-					{text}
-				</button>
-			))}
+		<fieldset class="setting" aria-label={label}>
+			<span class="label">{label}</span>
+			<div class="options">
+				{options.map(([value, text]) => (
+					<button
+						type="button"
+						key={value}
+						data-testid={`practice-${name}-${value}`}
+						aria-pressed={settings.value.value[name] === value}
+						onClick={() => settings.set({ [name]: value })}
+					>
+						{text}
+					</button>
+				))}
+			</div>
 		</fieldset>
 	);
 	const saved = resume.value;
@@ -112,6 +114,9 @@ export function StartScreen({
 				{item} ↩
 			</button>
 		));
+	const status = statusText(subtitles.value, ready.value, asked.value);
+	// «25 lines»: число — крупно.
+	const count = /^\d+/.exec(status)?.[0];
 	const percent = Math.round((best ?? 0) * 100);
 	const from = here.value !== null && (
 		<button
@@ -127,14 +132,24 @@ export function StartScreen({
 	return (
 		<>
 			<div class="body">
-				<p data-testid="practice-status">
-					{statusText(subtitles.value, ready.value, asked.value)}
-				</p>
-				{best !== undefined && (
-					<p data-testid="practice-best">
-						{t(`Best ${percent}%`, `Лучший результат ${percent}%`)}
+				<div class="leads">
+					<p class={count ? "lead" : undefined} data-testid="practice-status">
+						{count ? (
+							<>
+								<b>{count}</b>
+								{status.slice(count.length)}
+							</>
+						) : (
+							status
+						)}
 					</p>
-				)}
+					{best !== undefined && (
+						<p class="lead best" data-testid="practice-best">
+							{t("Best ", "Лучший результат ")}
+							<b>{percent}%</b>
+						</p>
+					)}
+				</div>
 				{asr && (
 					<p class="warn" data-testid="practice-warn-asr">
 						{t(
@@ -151,27 +166,31 @@ export function StartScreen({
 						)}
 					</p>
 				)}
-				{group("level", t("Words", "Слова"), [
-					["all", t("All words", "Все слова")],
-					["half", t("Half", "Половина")],
-					["few", t("Few", "Несколько")],
-				])}
-				{group("hint", t("Hint", "Подсказка"), [
-					["firstLetter", t("First letters", "Первые буквы")],
-					["length", t("Word lengths", "Длина слов")],
-					["none", t("Nothing", "Ничего")],
-				])}
-				{group("repeats", t("Repeated lines", "Повторы"), [
-					["play", t("Play", "Звучат")],
-					["type", t("Type", "Писать")],
-				])}
-				{muted.words.length + muted.lines.length > 0 && (
-					<fieldset data-testid="practice-muted">
-						<legend>{t("Skipped here", "Убрано здесь")}</legend>
-						{back("words")}
-						{back("lines")}
-					</fieldset>
-				)}
+				<div class="settings">
+					{group("level", t("Words", "Слова"), [
+						["all", t("All words", "Все слова")],
+						["half", t("Half", "Половина")],
+						["few", t("Few", "Несколько")],
+					])}
+					{group("hint", t("Hint", "Подсказка"), [
+						["firstLetter", t("First letters", "Первые буквы")],
+						["length", t("Word lengths", "Длина слов")],
+						["none", t("Nothing", "Ничего")],
+					])}
+					{group("repeats", t("Repeated lines", "Повторы"), [
+						["play", t("Play", "Звучат")],
+						["type", t("Type", "Писать")],
+					])}
+					{muted.words.length + muted.lines.length > 0 && (
+						<div class="setting" data-testid="practice-muted">
+							<span class="label">{t("Skipped here", "Убрано здесь")}</span>
+							<div class="chips">
+								{back("words")}
+								{back("lines")}
+							</div>
+						</div>
+					)}
+				</div>
 			</div>
 			<footer>
 				{runner.ad.value && (

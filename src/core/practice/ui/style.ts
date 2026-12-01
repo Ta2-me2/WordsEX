@@ -3,7 +3,7 @@ export const STYLE = `
 :host([data-theme="dark"]) { --bg: #0f0f0f; --fg: #f1f1f1; --chip: rgba(255, 255, 255, 0.1); --line: rgba(255, 255, 255, 0.25); }
 .root {
 	display: flex; flex-direction: column; height: 100%; box-sizing: border-box; overflow: auto;
-	padding: 16px 24px; outline: none; color: var(--fg); background: var(--bg);
+	--pad: 16px; padding: var(--pad) 24px; outline: none; color: var(--fg); background: var(--bg);
 	font: 400 16px/1.4 Roboto, system-ui, sans-serif;
 }
 header { display: flex; align-items: center; gap: 16px; }
@@ -17,7 +17,7 @@ button {
 }
 button:focus-visible { outline: 2px solid currentColor; }
 p { margin: auto; }
-.progress { flex: none; opacity: 0.7; font-size: 14px; font-variant-numeric: tabular-nums; }
+.progress { flex: none; opacity: 0.5; font-size: 13px; font-variant-numeric: tabular-nums; }
 button[aria-pressed="true"] { color: var(--bg); background: var(--fg); }
 button.main { color: #fff; background: #065fd4; }
 button:disabled { opacity: 0.4; cursor: default; }
@@ -28,11 +28,29 @@ button:disabled { opacity: 0.4; cursor: default; }
 .body p { margin: 0; text-align: center; }
 .passing { opacity: 0.6; font-size: 19px; white-space: pre-line; }
 .warn { color: #c77700; }
-fieldset {
-	display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
+.bar {
+	flex: none; position: sticky; top: calc(-1 * var(--pad)); z-index: 1; height: 4px;
+	margin: calc(-1 * var(--pad)) -24px calc(var(--pad) - 4px); background: var(--chip);
+}
+.bar i {
+	display: block; height: 100%; border-radius: 0 2px 2px 0; background: #3ea6ff;
+	transition: width 0.4s ease;
+}
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.leads { display: flex; gap: 56px; margin-bottom: 8px; }
+.body .lead { display: flex; flex-direction: column; align-items: center; font-size: 14px; line-height: 1.3; }
+.lead b { font-size: 40px; font-weight: 500; line-height: 1.1; }
+.lead.best { flex-direction: column-reverse; }
+.settings { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.setting {
+	display: flex; align-items: center; justify-content: center; gap: 12px;
 	margin: 0; padding: 0; border: 0;
 }
-legend { float: left; margin-right: 4px; padding: 0; font-size: 14px; opacity: 0.7; }
+.label { font-size: 14px; opacity: 0.7; }
+.options { display: flex; justify-self: start; padding: 3px; border-radius: 18px; background: var(--chip); }
+.options button { height: 30px; padding: 0 14px; border-radius: 15px; background: none; }
+.options button[aria-pressed="true"] { background: var(--fg); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: 420px; }
 .words { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 12px; }
 .word { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .word textarea, .word .text {
@@ -64,16 +82,6 @@ button.chip {
 	text-overflow: ellipsis; white-space: nowrap; font-weight: 400;
 }
 .expected { min-height: 20px; font-size: 14px; font-weight: 500; }
-/* Низкое окно: «Убрано здесь» и настройки — без прокрутки. */
-@media (max-height: 760px) {
-	.root { padding: 10px 24px; }
-	.summary { gap: 10px; }
-	.score b { font-size: 30px; }
-	.figures { padding-top: 8px; }
-	.body { gap: 8px; padding: 8px 0; }
-	fieldset button { height: 30px; }
-	fieldset button.chip { height: 26px; }
-}
 .summary { width: min(640px, 100%); display: flex; flex-direction: column; gap: 16px; }
 .score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .score b { font-size: 40px; font-weight: 500; line-height: 1; }
@@ -117,5 +125,19 @@ kbd { font: inherit; opacity: 0.6; }
 footer {
 	position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center;
 	flex-wrap: wrap; gap: 8px; padding: 8px 0; background: var(--bg);
+}
+/* Низкое окно: «Убрано здесь» и настройки — без прокрутки. */
+@media (max-height: 760px) {
+	.root { --pad: 10px; }
+	.leads { margin-bottom: 0; }
+	.lead b { font-size: 28px; }
+	.settings { gap: 6px; }
+	.summary { gap: 10px; }
+	.score b { font-size: 30px; }
+	.figures { padding-top: 8px; }
+	.body { gap: 8px; padding: 8px 0; }
+	.options { padding: 2px; }
+	.options button { height: 26px; }
+	.chips button.chip { height: 24px; }
 }
 `;
