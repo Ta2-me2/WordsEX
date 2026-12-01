@@ -1,10 +1,11 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, TargetedPointerEvent } from "preact";
 import { plural, t } from "../../i18n";
 import { isPerfect, isRight, mistakes, type Result } from "../marking";
 import type { Phrase } from "../phrases";
 import type { PracticeRunner } from "../runner";
 import { soundsOf } from "../sounds";
 import { MuteWord } from "./MuteWord";
+import { PopupAt, type PracticePopup } from "./popup";
 import { boxWidth } from "./WordBox";
 
 function verdict(
@@ -38,6 +39,7 @@ export function MarkedRow({
 	result,
 	runner,
 	meaning,
+	popup,
 	...flags
 }: {
 	phrase: Phrase;
@@ -45,21 +47,55 @@ export function MarkedRow({
 	runner: PracticeRunner;
 	/** Перевод фразы. */
 	meaning: ComponentChildren;
+	popup?: PracticePopup;
 	revealed: boolean;
 	wordGiven: boolean;
 	forgiven: boolean;
 }) {
 	const sounds = soundsOf(phrase.words);
+	const lit = popup?.lit.value;
+	// Попап знает слово номером в исходной реплике.
+	const hoverOf = (i: number) => {
+		if (!popup) return {};
+		const { hover } = popup;
+		const token = phrase.firstToken + i;
+		// ✕ на слове — не само слово.
+		const ours = (e: PointerEvent) =>
+			e.button === 0 && !(e.target as Element).closest(".mute");
+		return {
+			"data-i": token,
+			"data-lit": lit?.has(token) || undefined,
+			onPointerDown: (e: PointerEvent) => {
+				if (ours(e)) hover.down?.(token);
+			},
+			onPointerEnter: (e: TargetedPointerEvent<HTMLElement>) =>
+				hover.enter(token, e.currentTarget, (e.buttons & 1) === 1, {
+					x: e.clientX,
+					y: e.clientY,
+				}),
+			onPointerUp: (e: TargetedPointerEvent<HTMLElement>) => {
+				if (ours(e)) hover.click?.(token, e.currentTarget);
+			},
+			onPointerLeave: () => hover.leave(),
+		};
+	};
 	return (
 		<>
-			<div class="words" data-testid="practice-marked">
+			<div
+				class="words heard"
+				data-testid="practice-marked"
+				onPointerUp={(e) => {
+					if (e.button === 0) popup?.hover.up?.(e.currentTarget);
+				}}
+			>
 				{phrase.words.map((word, i) => {
 					const marked = result.words.find(({ index }) => index === i);
 					if (!marked)
 						return (
 							<div
-								class={sounds.has(i) ? "word given sound" : "word given"}
+								class={sounds.has(i) ? "word w given sound" : "word w given"}
 								key={i}
+								{...hoverOf(i)}
 							>
 								<span class="text">{word}</span>
 							</div>
@@ -68,8 +104,9 @@ export function MarkedRow({
 					const wide = typed.length > expected.length ? typed : expected;
 					return (
 						<div
-							class="word"
+							class="word w"
 							key={i}
+							{...hoverOf(i)}
 							data-mark={mark}
 							style={{ minWidth: `${boxWidth(wide)}px` }}
 						>
@@ -79,6 +116,7 @@ export function MarkedRow({
 						</div>
 					);
 				})}
+				{popup && <PopupAt popup={popup} />}
 			</div>
 			{result.extra.length > 0 && (
 				<p class="extra">

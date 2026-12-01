@@ -6593,3 +6593,203 @@ test("Д5: фраза с ошибкой уходит в Words с клипом, E
 		},
 	);
 });
+
+// Этап Д5b: попап и «+» на проверенной фразе.
+const gameWord = (page: Page, i: number) =>
+	practicePanel(page).locator(`.w[data-i="${i}"]`);
+
+async function checkRed(page: Page, text = "red cats sleep here") {
+	await startPractice(page);
+	await expectPaused(page);
+	await expect(practicePanel(page).locator(".w")).toHaveCount(0);
+	await typed(page, text);
+	await page.keyboard.press("Enter");
+	await expect(gameMarked(page)).toBeVisible();
+}
+
+test("Д5: попап и «+» на проверенной фразе — слово в Words; ✓ убирает его", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openPractice(context);
+			const clicks = await pageValue<number>(page, "__videoClicks");
+			await checkRed(page);
+			await gameWord(page, 1).hover();
+			await expect(popup(page)).toHaveAttribute(
+				"data-state",
+				"words",
+				DICT_LOAD,
+			);
+			await expect(popup(page)).toHaveAttribute("data-word", "cats");
+			const pop = await popup(page).boundingBox();
+			const target = await gameWord(page, 1).boundingBox();
+			const view = page.viewportSize();
+			if (!pop || !target || !view) throw new Error("нет рамок");
+			expect(pop.y).toBeGreaterThanOrEqual(0);
+			expect(pop.x).toBeGreaterThanOrEqual(0);
+			expect(pop.x + pop.width).toBeLessThanOrEqual(view.width);
+			expect(pop.y + pop.height).toBeLessThanOrEqual(target.y);
+			expect(
+				Math.abs(pop.x + pop.width / 2 - target.x - target.width / 2),
+			).toBeLessThan(2);
+
+			await add(page).click();
+			await expect(added(page)).toBeVisible();
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			const [row] = await readWords(context);
+			expect(row).toMatchObject({
+				videoKey: "youtube:e2p",
+				cueId: "0",
+				example: "Red cats sleep here.",
+				exampleTranslation: "ru: Red cats sleep here.",
+			});
+			const [name] = inboxFiles(bridge.dataDir);
+			expect(
+				packOf(bridge.dataDir, name ?? "").entries.map((e) => e.term),
+			).toEqual([row?.term]);
+
+			await added(page).click();
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(2);
+			expect(inboxFiles(bridge.dataDir)[1]).toMatch(/\.wordsremove$/);
+			expect(await readWords(context)).toEqual([]);
+
+			expect(await pageValue(page, "__videoClicks")).toBe(clicks);
+			await page.keyboard.press("Enter");
+			await waitBox(page);
+			await expect(popup(page)).toHaveCount(0);
+			expect(await pageValue(page, "__siteKeys")).toEqual([]);
+		},
+		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("Д5: протяжка по словам — попап словосочетания; ✕ объяснение не открывает", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await checkRed(page, "red dogs sleep here");
+		const from = await gameWord(page, 0).boundingBox();
+		const to = await gameWord(page, 1).boundingBox();
+		if (!from || !to) throw new Error("нет слов");
+		await page.mouse.move(from.x + from.width / 2, from.y + 15);
+		await page.mouse.down();
+		await page.mouse.move(to.x + to.width / 2, to.y + 15, { steps: 5 });
+		await page.mouse.up();
+		await expect(popup(page)).toHaveAttribute("data-word", "Red cats");
+		await page.mouse.move(5, 5);
+		await expect(popup(page)).toHaveCount(0);
+		await gameWord(page, 1).hover();
+		await gameWord(page, 1).getByTestId("practice-mute-word").click();
+		await expect(page.getByTestId("practice-verdict")).toHaveText("Every word");
+		await expect(page.getByTestId("explanation")).toHaveCount(0);
+	});
+});
+
+test("Д5: клик по слову — объяснение и чат, Esc закрывает чат, а не игру", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openPractice(context);
+		await checkRed(page);
+		await gameWord(page, 1).hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await gameWord(page, 1).locator(".text").click();
+		const text = page.getByTestId("explanation-text");
+		await expect(text).toContainText("Объяснение (cats)");
+		await expect(text).toHaveAttribute("data-askable", "", { timeout: 15_000 });
+		expect(api).toMatchObject({ explain: 1 });
+		const pop = await popup(page).boundingBox();
+		expect(pop?.y).toBeGreaterThanOrEqual(0);
+		await text.click();
+		const input = page.getByTestId("chat-input");
+		await expect(input).toBeFocused();
+		await page.keyboard.type("k m f");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("chat-answer")).toContainText("k m f", {
+			timeout: 15_000,
+		});
+		await expect(gameMarked(page)).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(input).toHaveCount(0);
+		expect(await practiceTraces(page)).toBe(4);
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expect(popup(page)).toHaveCount(0);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+		expect(await pageValue(page, "__siteKeyups")).toEqual([]);
+	});
+});
+
+test("Д5: попап у края окна не обрезан, в низком окне — над видео", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false, ASR_PRACTICE);
+		await page.setViewportSize({ width: 360, height: 600 });
+		await practiceButton(page).click();
+		await expect(practiceStatus(page)).toHaveText("4 lines");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await typed(page, "so we went down there");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		for (const i of [0, 1, 2, 3, 4]) {
+			await gameWord(page, i).hover();
+			await expect(popup(page)).not.toHaveAttribute(
+				"data-state",
+				"loading",
+				DICT_LOAD,
+			);
+			await gameWord(page, i).locator(".text").click();
+			await expect(page.getByTestId("explanation")).toBeVisible();
+			const box = await popup(page).boundingBox();
+			if (!box) throw new Error("нет попапа");
+			expect(box.x).toBeGreaterThanOrEqual(0);
+			expect(box.x + box.width).toBeLessThanOrEqual(360);
+			expect(box.y).toBeGreaterThanOrEqual(0);
+			// Попап поверх видео и панели: сверху ничего не лежит.
+			expect(
+				await popup(page).evaluate((el) => {
+					const { x, y, width } = el.getBoundingClientRect();
+					const root = el.getRootNode() as ShadowRoot;
+					return el.contains(root.elementFromPoint(x + width / 2, y + 4));
+				}),
+			).toBe(true);
+			await page.mouse.move(5, 5);
+			await expect(popup(page)).toHaveCount(0);
+		}
+	});
+});
+
+test("Д5: попап субтитров после игры — как раньше", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, PRACTICE);
+		await setPower(page, true, "always");
+		await checkRed(page);
+		await gameWord(page, 1).hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await page.mouse.move(5, 5);
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await setTime(page, 6000);
+		await expect(cueText(page)).toHaveText("Blue dogs run.");
+		await word(page, "dogs").hover();
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		const pop = await popup(page).boundingBox();
+		const target = await word(page, "dogs").boundingBox();
+		if (!pop || !target) throw new Error("нет рамок");
+		expect(pop.y + pop.height).toBeLessThanOrEqual(target.y);
+		expect(
+			Math.abs(pop.x + pop.width / 2 - target.x - target.width / 2),
+		).toBeLessThan(2);
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		await expect(savedWords(page)).toHaveText(["dogs"]);
+	});
+});

@@ -19,6 +19,7 @@ import { type Muted, NO_MUTED } from "../sounds";
 import { type Boxes, createBoxes } from "./boxes";
 import { type KeyContext, keyAction, screenOf } from "./keys";
 import { PlayScreen } from "./PlayScreen";
+import type { PracticePopup } from "./popup";
 import { StartScreen } from "./StartScreen";
 import { Summary } from "./Summary";
 
@@ -33,6 +34,8 @@ export interface PracticePanelDeps {
 	runner: PracticeRunner;
 	progress: PracticeProgress;
 	translation: PracticeTranslation;
+	/** Попап слов проверенной фразы; один на вкладку. */
+	popup?: PracticePopup;
 	blur: Signal<boolean>;
 	onStop(): void;
 }
@@ -346,6 +349,7 @@ export function Panel({ control }: { control: PanelControl }) {
 					boxes={boxes}
 					menu={menu}
 					translation={translation}
+					popup={deps.popup}
 					onAnswered={focus}
 					onHelp={(command) => {
 						menu.value = false;

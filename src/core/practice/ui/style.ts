@@ -1,4 +1,7 @@
-export const STYLE = `
+import { COMPANION_STYLE } from "../../overlay/Companion";
+import { POPUP_STYLE } from "../../overlay/popup-style";
+
+export const STYLE = `${POPUP_STYLE}${COMPANION_STYLE}
 :host { --bg: #fff; --fg: #0f0f0f; --chip: rgba(0, 0, 0, 0.05); --line: rgba(0, 0, 0, 0.2); }
 :host([data-theme="dark"]) { --bg: #0f0f0f; --fg: #f1f1f1; --chip: rgba(255, 255, 255, 0.1); --line: rgba(255, 255, 255, 0.25); }
 .root {
@@ -82,12 +85,12 @@ button.chip {
 	text-overflow: ellipsis; white-space: nowrap; font-weight: 400;
 }
 .ru { font-size: 16px; opacity: 0.8; white-space: pre-line; }
-.ru[data-look="note"], .note { font-size: 14px; opacity: 0.6; }
-.ask {
+.ru[data-look="note"], .body > .note { font-size: 14px; opacity: 0.6; }
+.body > .ask {
 	display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
 	font-size: 14px;
 }
-.ask button { height: 30px; border-radius: 15px; }
+.body > .ask button { height: 30px; border-radius: 15px; }
 .expected { min-height: 20px; font-size: 14px; font-weight: 500; }
 .summary { width: min(640px, 100%); display: flex; flex-direction: column; gap: 16px; }
 .score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
@@ -133,6 +136,14 @@ footer {
 	position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center;
 	flex-wrap: wrap; gap: 8px; padding: 8px 0; background: var(--bg);
 }
+/* От окна: иначе попап обрезала бы прокрутка панели, а он встаёт поверх видео. */
+.popup { display: contents; }
+.pop {
+	position: fixed; transform: translate(calc(-50% + var(--shift, 0px)), calc(-100% - 10px));
+}
+.pop::before { left: calc(50% - var(--shift, 0px)); }
+.heard { user-select: none; -webkit-user-select: none; }
+.heard .w:hover .text, .w[data-lit] .text { background: rgba(37, 99, 235, 0.3); }
 /* Низкое окно: «Убрано здесь» и настройки — без прокрутки. */
 @media (max-height: 760px) {
 	.root { --pad: 10px; }

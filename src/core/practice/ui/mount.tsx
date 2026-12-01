@@ -1,11 +1,13 @@
+import { computed, effect } from "@preact/signals";
 import { render } from "preact";
+import type { SceneContext } from "../../session";
 import { createPanelControl, Panel, type PracticePanelDeps } from "./Panel";
 import { STYLE } from "./style";
 
 export interface PracticePanel {
 	host: HTMLElement;
 	focus(): void;
-	/** Esc: закрыть меню; нечего — `false`. */
+	/** Esc: закрыть меню или мини-чат попапа; нечего — `false`. */
 	escape(): boolean;
 	focusBox(box: number): void;
 	destroy(): void;
@@ -33,6 +35,28 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 	const control = createPanelControl(deps, root);
 	root.addEventListener("keydown", control.onKey);
 	root.addEventListener("mousedown", control.onMouseDown);
+	const { popup, runner, subtitles } = deps;
+	// Реплики замерли вместе с фразами: соседи объяснения — из них.
+	const context = computed((): SceneContext | null => {
+		const deck = runner.deck.value;
+		const now = subtitles.peek();
+		return deck && now.kind === "track"
+			? {
+					videoKey: now.videoKey,
+					cues: [...new Set(deck.phrases.map(({ cue }) => cue))],
+				}
+			: null;
+	});
+	const stopPopup = effect(() => {
+		// Именно `stage`: в рекламе попапа нет.
+		const { stage } = runner.game.value;
+		const phrase =
+			stage.kind === "marked"
+				? runner.deck.value?.phrases[stage.turn.index]
+				: undefined;
+		if (phrase) popup?.show(phrase.cue, context.value);
+		else popup?.hide();
+	});
 	render(<Panel control={control} />, root);
 	document.body.append(host);
 
@@ -42,11 +66,19 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 		escape() {
 			const open = control.menu.peek();
 			control.menu.value = false;
-			return open;
+			if (open) return true;
+			if (!popup?.holding.peek()) return false;
+			popup.on.closeChat();
+			// Пока чат держал попап, мышь могла уйти.
+			if (!shadow.querySelector(".pop:hover")) popup.hover.leave();
+			control.focus();
+			return true;
 		},
 		focusBox: (box) => void control.boxes.focus(box, "end"),
 		destroy() {
 			themes.disconnect();
+			stopPopup();
+			popup?.hide();
 			render(null, root);
 			host.remove();
 		},

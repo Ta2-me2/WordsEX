@@ -50,6 +50,25 @@ export interface PopupWords {
 	knownHighlight?: ReadonlySignal<boolean>;
 }
 
+/** Где лежат слова и попап. */
+export interface PopupStage {
+	/** Ряд слов: в нём ищутся `.w[data-i]`. */
+	row(el: Element): Element | null;
+	/** От этой рамки считаются координаты; нет — от окна. */
+	frame(el: Element): Element | null;
+	pop(el: Element): Element | null;
+	/** Попап под словами. */
+	below(el: Element): boolean;
+}
+
+/** Плашка субтитров. */
+const CUE_STAGE: PopupStage = {
+	row: (el) => el.closest(".cue"),
+	frame: (el) => el.closest(".cue"),
+	pop: (el) => el.closest(".cue")?.querySelector(".pop") ?? null,
+	below: (el) => el.closest(".cue")?.hasAttribute("data-high") ?? false,
+};
+
 // Попап закрывается не сразу: мышь успевает дойти со слова до попапа.
 const CLOSE_MS = 150;
 /**
@@ -73,6 +92,7 @@ export function createPopup(
 	words: PopupWords,
 	idioms: ReadonlySignal<readonly Idiom[]>,
 	ruOf: (id: string) => string | undefined,
+	stage: PopupStage = CUE_STAGE,
 ) {
 	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
 	const articles = signal<Record<string, DictEntry[]> | null>(null);
@@ -464,14 +484,13 @@ export function createPopup(
 			expanded.value = false;
 		}
 		if (hovered.peek()?.i === i) return;
-		const cueEl = el.closest(".cue");
-		const pop = cueEl?.querySelector(".pop")?.getBoundingClientRect();
+		const pop = stage.pop(el)?.getBoundingClientRect();
 		if (
 			hovered.peek() &&
 			at &&
 			lastPoint &&
 			pop &&
-			aimsAt(lastPoint, at, pop, cueEl?.hasAttribute("data-high"))
+			aimsAt(lastPoint, at, pop, stage.below(el))
 		) {
 			switching = setTimeout(() => {
 				if (el.isConnected) show(i, el);
@@ -486,7 +505,7 @@ export function createPopup(
 		// Координаты — от плашки (`.cue`): попап лежит в ней. Рамки, а не `offsetTop`: у строчного
 		// span он считается от строки, а не от верха слова.
 		const word = el.getBoundingClientRect();
-		const box = el.closest(".cue")?.getBoundingClientRect();
+		const box = stage.frame(el)?.getBoundingClientRect();
 		hovered.value = {
 			i,
 			left: word.left + word.width / 2 - (box?.left ?? 0),
@@ -494,7 +513,7 @@ export function createPopup(
 		};
 	};
 	/** Отпустили кнопку после протяжки: слова `from..to` стали выделением, ищем перевод фразы. */
-	const select = (from: number, to: number, cueEl: HTMLElement) => {
+	const select = (from: number, to: number, cueEl: Element) => {
 		const cue = shown.peek();
 		const first = cueEl.querySelector(`.w[data-i="${from}"]`);
 		const last = cueEl.querySelector(`.w[data-i="${to}"]`);
@@ -502,7 +521,7 @@ export function createPopup(
 		keep();
 		const a = first.getBoundingClientRect();
 		const b = last.getBoundingClientRect();
-		const box = cueEl.getBoundingClientRect();
+		const box = stage.frame(cueEl)?.getBoundingClientRect();
 		const sameLine = Math.abs(a.top - b.top) < 1;
 		const center = sameLine ? (a.left + b.right) / 2 : a.left + a.width / 2;
 		batch(() => {
@@ -511,8 +530,8 @@ export function createPopup(
 			selected.value = {
 				from,
 				to,
-				left: center - box.left,
-				top: Math.min(a.top, b.top) - box.top,
+				left: center - (box?.left ?? 0),
+				top: Math.min(a.top, b.top) - (box?.top ?? 0),
 			};
 		});
 		findPhrase(phraseOf(cue, from, to));
@@ -643,8 +662,8 @@ export function createPopup(
 				dragging.value = null;
 				if (drag && drag.from !== i) {
 					const { from, to } = span({ from: drag.from, to: i });
-					const cueEl = el.closest(".cue");
-					if (cueEl instanceof HTMLElement) select(from, to, cueEl);
+					const row = stage.row(el);
+					if (row) select(from, to, row);
 					return;
 				}
 				const sel = selected.peek();

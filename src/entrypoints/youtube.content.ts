@@ -47,6 +47,7 @@ import {
 } from "../core/i18n";
 import { createKnown } from "../core/known";
 import { mountOverlay } from "../core/overlay/mount";
+import type { PopupWords } from "../core/overlay/popup";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { buildDeck, videoDuration } from "../core/practice/deck";
@@ -58,6 +59,10 @@ import {
 } from "../core/practice/settings";
 import type { Muted } from "../core/practice/sounds";
 import { mountPracticePanel } from "../core/practice/ui/mount";
+import {
+	createPracticePopup,
+	type PracticePopup,
+} from "../core/practice/ui/popup";
 import { createScene } from "../core/scene";
 import { startSession } from "../core/session";
 import { loadSubtitleStyle, SUBTITLE_STYLE_KEY } from "../core/subtitle-style";
@@ -144,6 +149,20 @@ export default defineContentScript({
 		const look = loadSubtitleStyle(extensionSettings(), (cb) =>
 			onSettingsChange([SUBTITLE_STYLE_KEY], cb),
 		);
+		const words: PopupWords = {
+			lookup: db,
+			fallback: translateWord(pack),
+			scene: createScene({
+				translator: () => cloudOf(choice),
+				store: db,
+				lang: () => meaningsLang.peek(),
+			}),
+			collection,
+			known: known.words,
+			knownHighlight: loadKnownHighlight(extensionSettings(), (cb) =>
+				onSettingsChange([KNOWN_HIGHLIGHT_KEY], cb),
+			),
+		};
 		const overlay = mountOverlay(container, {
 			look,
 			cleanSdh: loadCleanSdh(extensionSettings(), (cb) =>
@@ -151,20 +170,7 @@ export default defineContentScript({
 			),
 			nativeCss: ".ytp-caption-window-container{display:none!important}",
 			translation: { control: translation, mode: tab.mode, display },
-			words: {
-				lookup: db,
-				fallback: translateWord(pack),
-				scene: createScene({
-					translator: () => cloudOf(choice),
-					store: db,
-					lang: () => meaningsLang.peek(),
-				}),
-				collection,
-				known: known.words,
-				knownHighlight: loadKnownHighlight(extensionSettings(), (cb) =>
-					onSettingsChange([KNOWN_HIGHLIGHT_KEY], cb),
-				),
-			},
+			words,
 		});
 		const chrome = createYoutubeChrome(container);
 		// Над панелью плеера: ~35 px в окне, ~70 px с кнопками лайков на весь экран.
@@ -258,6 +264,8 @@ export default defineContentScript({
 				? now.trackKey
 				: null;
 		});
+		// Один на вкладку, с первого входа: снять его слушатели нельзя.
+		let practicePopup: PracticePopup | null = null;
 		const page = createPracticePage({
 			container,
 			player,
@@ -291,6 +299,7 @@ export default defineContentScript({
 					},
 					cues: () => session.context().cues,
 				});
+				practicePopup ??= createPracticePopup(words, translation);
 				const panel = mountPracticePanel({
 					title: now?.title ?? "",
 					subtitles,
@@ -301,6 +310,7 @@ export default defineContentScript({
 					runner,
 					progress,
 					translation,
+					popup: practicePopup,
 					blur,
 					onStop,
 				});

@@ -8,6 +8,7 @@ import type { Boxes } from "./boxes";
 import { type HelpItem, HelpMenu } from "./HelpMenu";
 import { MarkedRow } from "./MarkedRow";
 import { Meaning } from "./Meaning";
+import type { PracticePopup } from "./popup";
 import { WordBox } from "./WordBox";
 
 const onMac = () => /Mac/i.test(navigator.platform);
@@ -21,6 +22,7 @@ export function PlayScreen({
 	boxes,
 	menu,
 	translation,
+	popup,
 	onHelp,
 	onAnswered,
 }: {
@@ -29,6 +31,7 @@ export function PlayScreen({
 	boxes: Boxes;
 	menu: Signal<boolean>;
 	translation: PracticeTranslation;
+	popup?: PracticePopup;
 	onHelp(command: Command): void;
 	/** Нажали кнопку вопроса о переводе: её под фокусом больше нет. */
 	onAnswered(): void;
@@ -127,6 +130,7 @@ export function PlayScreen({
 						revealed={turn.revealed}
 						wordGiven={turn.wordGiven}
 						forgiven={stage.forgiven}
+						popup={popup}
 						meaning={
 							<Meaning
 								phrase={phrase}
