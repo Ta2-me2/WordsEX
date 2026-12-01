@@ -47,7 +47,9 @@ export function createHtml5Player(
 			if (!atTarget) notify();
 		});
 		next.addEventListener("seeked", () => {
-			if (next === video) ownSeekMs = null;
+			// `seeked` прошлой перемотки бывает уже в очереди, когда начинается наша: тогда `seeking`
+			// ещё `true`, и сбросить цель — принять свой же следующий `seeking` за чужой.
+			if (next === video && !next.seeking) ownSeekMs = null;
 		});
 		next.addEventListener("play", () => {
 			if (next !== video) return;

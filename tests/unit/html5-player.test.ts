@@ -6,12 +6,15 @@ function fakeVideo() {
 	const target = new EventTarget();
 	let time = 0;
 	let paused = true;
+	let seeking = false;
 	const video = Object.defineProperties(target, {
 		paused: { get: () => paused },
+		seeking: { get: () => seeking },
 		currentTime: {
 			get: () => time,
 			set: (value: number) => {
 				time = value;
+				seeking = true;
 			},
 		},
 		play: {
@@ -30,12 +33,16 @@ function fakeVideo() {
 	});
 	const at = (ms: number, event: string) => {
 		time = ms / 1000;
+		if (event === "seeking") seeking = true;
+		if (event === "seeked") seeking = false;
 		target.dispatchEvent(new Event(event));
 	};
 	const setPaused = (value: boolean) => {
 		paused = value;
 	};
-	return { video: video as unknown as HTMLVideoElement, at, setPaused };
+	// Событие прошлой перемотки из очереди: время и `seeking` уже от новой.
+	const late = (event: string) => target.dispatchEvent(new Event(event));
+	return { video: video as unknown as HTMLVideoElement, at, late, setPaused };
 }
 
 beforeEach(() => {
@@ -68,6 +75,36 @@ describe("createHtml5Player", () => {
 		v.at(4000, "seeked");
 		v.at(4000, "seeking");
 		expect(external).toHaveBeenCalledTimes(1);
+	});
+
+	// Замер 01.12.2026: так ← сразу после перемотки снимал подсмотр, видео доигрывало до конца.
+	it("запоздалый seeked прошлой перемотки не делает нашу чужой", () => {
+		const v = fakeVideo();
+		const player = createHtml5Player(v.video);
+		const external = vi.fn();
+		v.at(5400, "seeking");
+		player.onExternal(external);
+		player.seek(4000);
+		v.late("seeked");
+		v.late("seeking");
+		expect(external).not.toHaveBeenCalled();
+		v.at(4000, "seeked");
+		v.at(4000, "seeking");
+		expect(external).toHaveBeenCalledTimes(1);
+	});
+
+	it("запоздалый seeked между двумя своими перемотками в разные места", () => {
+		const v = fakeVideo();
+		const player = createHtml5Player(v.video);
+		const external = vi.fn();
+		player.onExternal(external);
+		player.seek(4000);
+		v.late("seeking");
+		player.seek(1000);
+		v.late("seeked");
+		v.late("seeking");
+		v.at(1000, "seeked");
+		expect(external).not.toHaveBeenCalled();
 	});
 
 	it("свой play — не внешний, чужой — внешний", () => {
