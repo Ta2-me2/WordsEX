@@ -124,6 +124,9 @@ export function keyAction(event: Press, ctx: KeyContext): KeyAction | null {
 	if (event.isComposing) return null;
 	const writing = ctx.screen === "write";
 	if (event.metaKey || event.ctrlKey || event.altKey) {
+		const alone = event.altKey && !event.metaKey && !event.ctrlKey;
+		if (event.key === "ArrowUp" && alone && !event.shiftKey && writing)
+			return event.repeat ? SWALLOW : command("meaning");
 		if (event.key !== "Enter" || event.altKey || !writing) return null;
 		return event.repeat ? SWALLOW : command("showMe");
 	}

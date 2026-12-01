@@ -69,6 +69,28 @@ describe("keyAction", () => {
 		expect(press("Meta+Enter", on("marked"))).toBeNull();
 	});
 
+	it("⌥↑ — What It Means, только пока пишут и без других клавиш", () => {
+		expect(press("Alt+ArrowUp")).toBe("meaning");
+		expect(press("Alt+ArrowUp", on("write"))).toBe("meaning");
+		expect(press("Alt+Repeat+ArrowUp")).toBe("swallow");
+		for (const screen of [
+			"start",
+			"listen",
+			"marked",
+			"finished",
+			"ad",
+		] as const)
+			expect(press("Alt+ArrowUp", on(screen))).toBeNull();
+		for (const k of [
+			"Alt+Shift+ArrowUp",
+			"Alt+Meta+ArrowUp",
+			"Alt+Ctrl+ArrowUp",
+			"Meta+ArrowUp",
+			"Ctrl+ArrowUp",
+		])
+			expect(press(k)).toBeNull();
+	});
+
 	it.each([
 		["start", {}, "begin"],
 		["start", { canBegin: false }, "swallow"],

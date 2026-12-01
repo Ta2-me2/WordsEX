@@ -31,6 +31,7 @@ export type Command =
 	| "next"
 	| "letter"
 	| "word"
+	| "meaning"
 	| "showMe"
 	| "iWasRight"
 	| "practiceMissed"
@@ -77,7 +78,7 @@ export interface PracticeRunner {
 	refreshPlace(): number;
 	begin(deck: Deck, how?: "start" | "here"): void;
 	resume(resume: Resume): void;
-	/** Шаги с ответом, итогами или убранным словом; слушатель один. */
+	/** Шаги с ответом, итогами или убранным словом. */
 	listen(cb: (step: PracticeStep) => void): void;
 	send(command: Command): void;
 	/** Убрать слово на всём видео. */
@@ -124,7 +125,7 @@ export function createPracticeRunner(deps: {
 	});
 	let stopped = false;
 	const watch = createStopwatch();
-	let heard: (step: PracticeStep) => void = () => {};
+	const listeners: ((step: PracticeStep) => void)[] = [];
 
 	const outro = computed(() => {
 		const { stage } = game.value;
@@ -136,7 +137,7 @@ export function createPracticeRunner(deps: {
 		else if (effect.type === "pause") player.pause();
 		else if (effect.type === "rate") deps.slow(effect.slow);
 		else if (effect.type === "focus") deps.focus(effect.box);
-		// `record` и `finished` — слушателю; дневник — Д5.
+		// `record` и `finished` — слушателям: память и дневник.
 	};
 	const dispatch = (event: GameEvent, ms = player.currentMs()) => {
 		const cards = deck.peek();
@@ -150,8 +151,9 @@ export function createPracticeRunner(deps: {
 		for (const effect of result.effects) apply(effect);
 		skippable.value = canSkip(game.peek(), cards, ms);
 		const { effects } = result;
-		if (effects.some((e) => HEARD.has(e.type)))
-			heard({ game: game.peek(), deck: cards, effects });
+		if (!effects.some((e) => HEARD.has(e.type))) return;
+		const heard: PracticeStep = { game: game.peek(), deck: cards, effects };
+		for (const listener of listeners) listener(heard);
 	};
 
 	return {
@@ -215,7 +217,7 @@ export function createPracticeRunner(deps: {
 			dispatch({ type: "resume", to, target, at: now() });
 		},
 		listen(cb) {
-			heard = cb;
+			listeners.push(cb);
 		},
 		send(command) {
 			switch (command) {

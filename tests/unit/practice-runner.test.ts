@@ -339,6 +339,17 @@ describe("createPracticeRunner", () => {
 		]);
 	});
 
+	it("listen — слушателей несколько, по порядку", () => {
+		const s = setup();
+		const seen: string[] = [];
+		s.runner.listen(() => seen.push("память"));
+		s.runner.listen(() => seen.push("дневник"));
+		s.runner.begin(deckOf());
+		s.hear(0);
+		s.say("red cats");
+		expect(seen).toEqual(["память", "дневник"]);
+	});
+
 	it("доигрывание: страховка молчит, Пробел, фон и конец", () => {
 		const s = setup();
 		const deck = buildDeck({

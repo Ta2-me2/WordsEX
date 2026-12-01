@@ -93,7 +93,7 @@ export function startSession(deps: {
 	acceptKey?: () => boolean;
 	/**
 	 * Страница занята игрой Practice (F16): дорожка нужна и на выключенном расширении, а навигация
-	 * и оверлей молчат, как в рекламе. Перевод она не запускает (DECISIONS п. 252).
+	 * и оверлей молчат, как в рекламе. Перевод идёт, как при включённом.
 	 */
 	practice?: ReadonlySignal<boolean>;
 }): {
@@ -116,8 +116,6 @@ export function startSession(deps: {
 	const practice = deps.practice ?? signal(false);
 	// Кому нужна дорожка. `computed`: вход в игру при включённом расширении сайт заново не грузит.
 	const holding = computed(() => tab.enabled.value || practice.value);
-	// Дорожка для перевода: расширение могли включить, когда она уже пришла для игры.
-	let lastTrack: Parameters<TranslationControl["setTrack"]>[0] = null;
 	// Пауза, поставленная наведением, — её и только её снимает уход мыши.
 	let hover = HOVER_IDLE;
 	let cues: Cue[] = [];
@@ -196,7 +194,6 @@ export function startSession(deps: {
 		raws = new Map();
 		setCues([]);
 		asr = null;
-		lastTrack = null;
 		subtitles.value = { kind: "waiting" };
 		translation?.setTrack(null);
 		run(onReset(state));
@@ -225,16 +222,16 @@ export function startSession(deps: {
 		// фразу текущего места показываем сразу.
 		if (state.kind === "follow" && cues.length)
 			run(onFrame(state, player.currentMs(), cues));
-		lastTrack =
-			track && cues.length
+		translation?.setTrack(
+			track && cues.length && holding.peek()
 				? {
 						trackKey: track.trackKey,
 						videoKey: track.videoKey,
 						cues,
 						...(track.words && { words: track.words }),
 					}
-				: null;
-		translation?.setTrack(tab.enabled.peek() ? lastTrack : null);
+				: null,
+		);
 	});
 
 	// Пришла нарезка LLM (из кэша или пачкой) — фразы меняются, навигация переносится на них.
@@ -339,10 +336,6 @@ export function startSession(deps: {
 	});
 	effect(() => {
 		const on = tab.enabled.value;
-		// Включение перевод не запускает: источник сейчас пришлёт дорожку заново.
-		if (!on) translation?.setTrack(null);
-		// Включили в другой вкладке во время игры: дорожка уже здесь, источник её не пришлёт.
-		else if (practice.peek()) translation?.setTrack(lastTrack);
 		run(
 			onPower(
 				state,
@@ -352,6 +345,10 @@ export function startSession(deps: {
 				cues,
 			),
 		);
+	});
+	// Запускает перевод сам приход дорожки: до него здесь может быть дорожка прежнего видео.
+	effect(() => {
+		if (!holding.value) translation?.setTrack(null);
 	});
 	effect(() => source.setActive(holding.value));
 	// Реклама (F1): как у выключенного расширения; перевод и источник идут дальше.

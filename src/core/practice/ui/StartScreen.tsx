@@ -1,11 +1,13 @@
 import type { ReadonlySignal } from "@preact/signals";
 import { missingText, type Subtitles } from "../../episode-status";
 import { plural, t } from "../../i18n";
+import type { PracticeTranslation } from "../line";
 import type { PracticeRow, Resume } from "../memory";
 import { LONG_GAME, ROUND_SIZE } from "../phrases";
 import type { PracticeRunner } from "../runner";
 import type { PracticeSettings, PracticeSettingsControl } from "../settings";
 import { type Muted, NO_MUTED } from "../sounds";
+import { TranslateAsk } from "./TranslateAsk";
 
 function statusText(subtitles: Subtitles, ready: boolean, n: number): string {
 	// Число строк — сигнал, что можно жать Return: до чтения памяти его не показываем.
@@ -49,7 +51,9 @@ export function StartScreen({
 	ready,
 	resume,
 	row,
+	translation,
 	onMuted,
+	onAnswered,
 	onContinue,
 	onBegin,
 	onHere,
@@ -65,7 +69,10 @@ export function StartScreen({
 	resume: ReadonlySignal<Resume | null>;
 	ready: ReadonlySignal<boolean>;
 	row: ReadonlySignal<PracticeRow | null>;
+	translation: PracticeTranslation;
 	onMuted(muted: Muted): void;
+	/** Нажали кнопку вопроса о переводе: её под фокусом больше нет. */
+	onAnswered(): void;
 	onContinue(): void;
 	onBegin(): void;
 	onHere(): void;
@@ -165,6 +172,9 @@ export function StartScreen({
 							"Похоже, поют не по-английски",
 						)}
 					</p>
+				)}
+				{subtitles.value.kind === "track" && (
+					<TranslateAsk translation={translation} onDone={onAnswered} />
 				)}
 				<div class="settings">
 					{group("level", t("Words", "Слова"), [

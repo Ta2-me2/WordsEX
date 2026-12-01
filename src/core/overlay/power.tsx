@@ -97,7 +97,7 @@ ${CONFIRM_STYLE}`;
 type TranslationUi = Pick<TranslationControl, "status" | "gesture" | "answer">;
 
 // Что с переводчиком (F14): языковой пакет Chrome или ключ облачного провайдера.
-function packText(state: PackState): string {
+export function packText(state: PackState): string {
 	switch (state.kind) {
 		case "checking":
 			return t("Translation: checking…", "Перевод: проверяем…");

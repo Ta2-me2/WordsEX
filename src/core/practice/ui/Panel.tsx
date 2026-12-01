@@ -9,6 +9,7 @@ import type { Subtitles } from "../../episode-status";
 import { t } from "../../i18n";
 import { askedCount } from "../deck";
 import type { Deck, Game, Turn } from "../game";
+import type { PracticeTranslation } from "../line";
 import { type Resume, resumeOf } from "../memory";
 import type { PracticeProgress } from "../progress";
 import { activeStage, HERE_MIN_MS, type PracticeRunner } from "../runner";
@@ -31,6 +32,7 @@ export interface PracticePanelDeps {
 	settings: PracticeSettingsControl;
 	runner: PracticeRunner;
 	progress: PracticeProgress;
+	translation: PracticeTranslation;
 	blur: Signal<boolean>;
 	onStop(): void;
 }
@@ -240,7 +242,7 @@ export function createPanelControl(
 export function Panel({ control }: { control: PanelControl }) {
 	const { deps, boxes, menu, asked, canBegin, here, resume, begin, focus } =
 		control;
-	const { title, runner, settings, progress, blur, onStop } = deps;
+	const { title, runner, settings, progress, translation, blur, onStop } = deps;
 	const game = runner.game.value;
 	const { stage } = game;
 	const screen = screenOf(game);
@@ -324,6 +326,8 @@ export function Panel({ control }: { control: PanelControl }) {
 					ready={progress.ready}
 					row={progress.row}
 					onMuted={progress.setMuted}
+					translation={translation}
+					onAnswered={focus}
 					onContinue={() => begin("continue")}
 					onBegin={() => begin("start")}
 					onHere={() => begin("here")}
@@ -341,6 +345,8 @@ export function Panel({ control }: { control: PanelControl }) {
 					hint={settings.value.value.hint}
 					boxes={boxes}
 					menu={menu}
+					translation={translation}
+					onAnswered={focus}
 					onHelp={(command) => {
 						menu.value = false;
 						runner.send(command);

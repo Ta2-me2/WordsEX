@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { plural, t } from "../../i18n";
 import { isPerfect, isRight, mistakes, type Result } from "../marking";
 import type { Phrase } from "../phrases";
@@ -36,11 +37,14 @@ export function MarkedRow({
 	phrase,
 	result,
 	runner,
+	meaning,
 	...flags
 }: {
 	phrase: Phrase;
 	result: Result;
 	runner: PracticeRunner;
+	/** Перевод фразы. */
+	meaning: ComponentChildren;
 	revealed: boolean;
 	wordGiven: boolean;
 	forgiven: boolean;
@@ -82,6 +86,7 @@ export function MarkedRow({
 					{result.extra.join(" ")}
 				</p>
 			)}
+			{meaning}
 			<p class="verdict" data-testid="practice-verdict">
 				{verdict(result, flags)}
 			</p>

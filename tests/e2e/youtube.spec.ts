@@ -5300,22 +5300,6 @@ test("Д2: из игры «Собрать аудио» не начинается
 	);
 });
 
-test("Д2: EX выключен — игра не переводит: запросов к Claude нет", async () => {
-	await withExtension(BUILD_DIR, async (context, id) => {
-		const requests: string[] = [];
-		context.on("request", (r) => {
-			if (r.url().includes("api.anthropic.com")) requests.push(r.url());
-		});
-		await fakeClaudeApi(context);
-		await chooseProvider(context, id, "anthropic", TEST_KEY);
-		const { page } = await openFakeYoutube(context, false);
-		await enterPractice(page);
-		await page.waitForTimeout(2000);
-		expect(requests).toHaveLength(0);
-		expect(await translatedLines(page)).toBe(0);
-	});
-});
-
 // Этап Д3: игра (F16). Окна фраз e2e-practice.json3 — с 700 мс до 2700 и дальше.
 const PRACTICE = { id: "e2p", ready: "6 фраз для e2p" };
 const RED_FROM = 700;
@@ -6350,4 +6334,262 @@ test("Practice: ползунок внутри строки — ещё раз; к
 			),
 		).toBe(false);
 	});
+});
+
+// Этап Д5: перевод, вопрос о цене, дневник.
+const gameMeaning = (page: Page) => page.getByTestId("practice-translation");
+const gameAsk = (page: Page) => page.getByTestId("practice-ask");
+const ASR_PRACTICE = { id: "e2asr", ready: "" };
+
+test("Д5: EX выключен — игра переводит, повторный вход — из кэша", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context, false);
+		await expect(practiceButton(page)).toBeVisible();
+		await page.waitForTimeout(1000);
+		expect(api).toMatchObject({ prepare: 0, batch: 0 });
+		await enterPractice(page);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 0, переведено 5");
+		expect(api).toMatchObject({ prepare: 1, batch: 1 });
+		expect(await powerMode(page)).toBe("off");
+		await expect(page.locator("#words-ex-overlay")).toBeHidden();
+		await page.keyboard.press("Escape");
+		await expect.poll(() => practiceTraces(page)).toBe(0);
+		await expect(ruText(page)).toHaveCount(0);
+
+		await enterPractice(page);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
+		expect(api).toMatchObject({ prepare: 1, batch: 1 });
+	});
+});
+
+test("Д5: перевод — после проверки и по ⌥↑", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		await expectPaused(page);
+		await expect(gameMeaning(page)).toHaveCount(0);
+		await page.keyboard.press("Alt+ArrowUp");
+		await expect(gameMeaning(page)).toHaveText("ru: Red cats sleep here.");
+		await waitBox(page);
+		await typed(page, "red cats sleep here");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-verdict")).toHaveText("Every word");
+		await expect(gameMeaning(page)).toHaveText("ru: Red cats sleep here.");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expect(gameMeaning(page)).toHaveCount(0);
+		await typed(page, "blue dogs run");
+		await page.keyboard.press("Enter");
+		await expect(gameMeaning(page)).toHaveText("ru: Blue dogs run.");
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+	});
+});
+
+test("Д5: вопрос о платном переводе — с клавиатуры", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page, logs } = await openPractice(context);
+		await enterPractice(page, "4 lines");
+		await expect(gameAsk(page)).toContainText(
+			"Translate the episode with Claude Haiku 5.5?",
+		);
+		expect(api).toMatchObject({ prepare: 0, batch: 0 });
+		const yes = page.getByTestId("practice-ask-yes");
+		for (let i = 0; i < 10; i++) {
+			await page.keyboard.press("Tab");
+			if (await yes.evaluate((el) => el.matches(":focus"))) break;
+		}
+		await page.keyboard.press("Enter");
+		await expect(gameAsk(page)).toHaveCount(0);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2p:en.human: из кэша 0, переведено 6");
+		expect(api).toMatchObject({ prepare: 1, batch: 1 });
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+	});
+});
+
+test("Д5: Start без ответа — вопрос только по ⌥↑", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		await typed(page, "red cats sleep here");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		await expect(gameMeaning(page)).toHaveCount(0);
+		await expect(gameAsk(page)).toHaveCount(0);
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await page.keyboard.press("Alt+ArrowUp");
+		await expect(gameAsk(page)).toBeVisible();
+		await page.getByTestId("practice-ask-no").click();
+		await expect(gameMeaning(page)).toHaveText("ru: Blue dogs run.");
+		await waitBox(page);
+		expect(api).toMatchObject({ prepare: 0, batch: 0 });
+	});
+});
+
+test("Д5: нарезка LLM посреди игры — перевод есть, дневник пишет нынешнюю фразу", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context);
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page } = await openFakeYoutube(context, false, ASR_PRACTICE);
+		await practiceButton(page).click();
+		await expect(practiceStatus(page)).toHaveText("4 lines");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expect(gameBoxes(page)).toHaveCount(5);
+		await page.keyboard.press("Alt+ArrowUp");
+		await page.getByTestId("practice-ask-yes").click();
+		await expect(gameMeaning(page)).toHaveText(
+			"claude: So we went down there and then nobody came back.",
+		);
+		await expect(gameBoxes(page)).toHaveCount(5);
+		await waitBox(page);
+		await typed(page, "x");
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Enter");
+		await expect
+			.poll(async () =>
+				(await readPeeks(context)).map(({ cueId, text, count }) => ({
+					cueId,
+					text,
+					count,
+				})),
+			)
+			.toEqual([
+				{
+					cueId: "0-9",
+					text: "So we went down there and then nobody came back.",
+					count: 1,
+				},
+			]);
+	});
+});
+
+test("Д5: дневник — ошибки и Show Me, повтор — одна запись", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await startPractice(page);
+		const counts = (want: Record<string, number>) =>
+			expect.poll(() => peekCounts(context)).toEqual(want);
+		await answer(page, "red dogs sleep here");
+		await counts({ "Red cats sleep here.": 1 });
+		await waitBox(page);
+		await page.keyboard.press("ControlOrMeta+Enter");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		await page.keyboard.press("Enter");
+		await counts({ "Red cats sleep here.": 1, "Blue dogs run.": 1 });
+		await answer(page, "red dogs sleep here");
+		await counts({ "Red cats sleep here.": 2, "Blue dogs run.": 1 });
+		await waitBox(page);
+		await page.keyboard.press("Shift+ArrowUp");
+		await page.keyboard.press("Space");
+		await typed(page, "birds don't sing");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-verdict")).toContainText(
+			"Every word",
+		);
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("practice-skip")).toBeVisible();
+		await page.keyboard.press("Enter");
+		await answer(page, "slow fish swim");
+		await expect(page.getByTestId("practice-missed")).toBeVisible();
+		await page.waitForTimeout(500);
+		await counts({ "Red cats sleep here.": 2, "Blue dogs run.": 1 });
+		await page.keyboard.press("Enter");
+		await answer(page, "blue cats run");
+		await counts({ "Red cats sleep here.": 2, "Blue dogs run.": 2 });
+	});
+});
+
+test("Д5: «I was right» в дневник не пишет", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, false, ASR_PRACTICE);
+		await practiceButton(page).click();
+		await expect(practiceStatus(page)).toHaveText("4 lines");
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await typed(page, "x");
+		await page.keyboard.press("Enter");
+		await page.getByTestId("practice-right").click();
+		await expect(page.getByTestId("practice-verdict")).toHaveText(
+			"Counted as right",
+		);
+		await page.getByTestId("practice-next").click();
+		await waitBox(page);
+		await page.waitForTimeout(500);
+		expect(await readPeeks(context)).toEqual([]);
+		await typed(page, "x");
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Enter");
+		await expect
+			.poll(() => peekCounts(context))
+			.toEqual({ "and then nobody came back": 1 });
+	});
+});
+
+test("Д5: фраза с ошибкой уходит в Words с клипом, EX выключен", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const { page } = await openPractice(context);
+			await startPractice(page);
+			await answer(page, "red dogs sleep here");
+			await page.keyboard.press("Escape");
+			await expect.poll(() => practiceTraces(page)).toBe(0);
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2p");
+			await expect(panel.getByTestId("peek-text")).toHaveText(
+				"Red cats sleep here.",
+			);
+			await collectButton(panel).click();
+			await page.bringToFront();
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 60_000 })
+				.toHaveLength(1);
+			const [name] = inboxFiles(bridge.dataDir);
+			const { manifest, files } = packEntries(bridge.dataDir, name ?? "");
+			expect(manifest.entries).toHaveLength(1);
+			const [phrase] = manifest.entries;
+			expect(phrase).toMatchObject({
+				kind: "phrase",
+				term: "Red cats sleep here.",
+			});
+			expect(JSON.stringify(phrase)).toContain("ru: Red cats sleep here.");
+			const [clip] = await readAudio(context);
+			expect(files[phrase?.audio?.file ?? ""]?.length).toBe(
+				clip?.bytes.byteLength,
+			);
+			const deck = deckFullName(
+				(await readDb(context, "videos", "youtube:e2p")) as never,
+				true,
+			);
+			await expect
+				.poll(async () => (await readPeeks(context))[0])
+				.toMatchObject({ sentDeck: deck });
+			expect(await powerMode(page)).toBe("off");
+		},
+		{
+			snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z"),
+			args: AUTOPLAY,
+		},
+	);
 });

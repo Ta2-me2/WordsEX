@@ -25,6 +25,8 @@ export interface Phrase {
 	id: string;
 	/** Исходная реплика: её перевод и запись в дневник. */
 	cueId: string;
+	/** Исходная реплика: попап, перевод, дневник. */
+	cue: Cue;
 	part: number;
 	parts: number;
 	/** Номер первого слова части в исходной реплике. */
@@ -167,6 +169,7 @@ export function buildPhrases(
 		return {
 			id: parts > 1 ? `${cue.id}#${n}` : cue.id,
 			cueId: cue.id,
+			cue,
 			part: n,
 			parts,
 			firstToken,

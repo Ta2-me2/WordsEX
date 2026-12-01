@@ -669,7 +669,10 @@ describe("подсказки", () => {
 		expect(
 			turnOf(run(two, [...typing, { type: "meaning" }]).game).meaning,
 		).toBe(true);
-		expect(answer([{ type: "meaning" }, fill("red cats")])?.right).toBe(true);
+		expect(answer([{ type: "meaning" }, fill("red cats")])).toMatchObject({
+			right: true,
+			kind: "right",
+		});
 	});
 	it("всё верно — давать нечего", () => {
 		const game = run(two, [...typing, fill("red cats")]).game;

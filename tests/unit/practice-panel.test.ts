@@ -9,6 +9,8 @@ import { createPracticeSettings } from "../../src/core/practice/settings";
 import { mountPracticePanel } from "../../src/core/practice/ui/mount";
 import { clockText } from "../../src/core/practice/ui/StartScreen";
 import { spentText } from "../../src/core/practice/ui/Summary";
+import type { PackState } from "../../src/core/translate-runner";
+import type { CueTranslation } from "../../src/core/translation";
 
 const TRACK: Subtitles = {
 	kind: "track",
@@ -26,6 +28,7 @@ function setup(
 		texts?: string[];
 		row?: PracticeRow;
 		ready?: boolean;
+		pack?: PackState;
 	} = {},
 ) {
 	const { asr = false, texts = ["Red cats sleep.", "Blue dogs."] } = opts;
@@ -59,6 +62,12 @@ function setup(
 	const best = signal<{ value: number; fresh: boolean } | null>(null);
 	const begun = vi.fn();
 	const blur = signal(false);
+	const translation = {
+		status: signal<PackState>(opts.pack ?? { kind: "ready" }),
+		translations: signal<ReadonlyMap<string, CueTranslation>>(new Map()),
+		answer: vi.fn(),
+		gesture: vi.fn(),
+	};
 	const onStop = vi.fn();
 	const panel = mountPracticePanel({
 		title: "A clip",
@@ -95,6 +104,7 @@ function setup(
 			},
 			destroy: () => {},
 		},
+		translation,
 		blur,
 		onStop,
 	});
@@ -140,6 +150,13 @@ function setup(
 		best,
 		begun,
 		blur,
+		translation,
+		translate: async (byCue: Record<string, string>) => {
+			translation.translations.value = new Map(
+				Object.entries(byCue).map(([id, ru]) => [id, { ru, idioms: [] }]),
+			);
+			await tick();
+		},
 		row,
 		onStop,
 		get,
@@ -714,6 +731,7 @@ describe("меню помощи", () => {
 		expect(names(s)).toEqual([
 			"A letter",
 			"A word",
+			"What it means",
 			"Show me",
 			"Slower",
 			"Skip line",
@@ -827,5 +845,133 @@ describe("полоска", () => {
 		expect(width(s)).toBe("100%");
 		expect(s.get("bar")?.getAttribute("aria-valuenow")).toBe("100");
 		expect(s.get("count")).toBeNull();
+	});
+});
+
+const ASK: PackState = {
+	kind: "confirm",
+	by: "Claude",
+	cost: { tokens: 1000, usd: 0.02 },
+};
+
+describe("вопрос о переводе на старте", () => {
+	it("«Yes» — ответ, фокус возвращается панели", async () => {
+		const s = setup({ pack: ASK });
+		expect(s.text("ask")).toContain("Translate the episode with Claude?");
+		s.get("ask-yes")?.focus();
+		s.get("ask-yes")?.click();
+		expect(s.translation.answer).toHaveBeenCalledExactlyOnceWith(true);
+		expect(s.shadow.activeElement).toBe(s.shadow.querySelector(".root"));
+		s.translation.status.value = { kind: "ready" };
+		await tick();
+		expect(s.get("ask")).toBeNull();
+	});
+
+	it("«No, free» — только когда бесплатный есть", () => {
+		const s = setup({ pack: ASK });
+		s.get("ask-no")?.click();
+		expect(s.translation.answer).toHaveBeenCalledExactlyOnceWith(false);
+		expect(setup({ pack: { ...ASK, noFree: true } }).get("ask-no")).toBeNull();
+	});
+
+	it("пакет Chrome — «Download», дальше ход; ключ — пояснение", async () => {
+		const s = setup({ pack: { kind: "needs-download" } });
+		s.get("ask-download")?.click();
+		expect(s.translation.gesture).toHaveBeenCalledTimes(1);
+		s.translation.status.value = { kind: "downloading", progress: 0.5 };
+		await tick();
+		expect(s.text("ask-note")).toContain("50%");
+		const key = setup({ pack: { kind: "needs-key", vendor: "Gemini" } });
+		expect(key.text("ask-note")).toContain("Gemini key needed");
+	});
+
+	it("готов, проверяется или субтитров нет — молчим", async () => {
+		for (const kind of ["ready", "checking"] as const) {
+			const s = setup({ pack: { kind } });
+			expect(s.get("ask") ?? s.get("ask-note")).toBeNull();
+		}
+		const s = setup({ pack: ASK });
+		s.subtitles.value = { kind: "none" };
+		await tick();
+		expect(s.get("ask")).toBeNull();
+	});
+
+	it("Return при висящем вопросе начинает", async () => {
+		const s = setup({ pack: ASK });
+		await s.key("Enter");
+		expect(s.runner.deck.value).not.toBeNull();
+		expect(s.translation.answer).not.toHaveBeenCalled();
+	});
+});
+
+describe("перевод фразы", () => {
+	const RU = { "0": "Рыжие коты спят.", "1": "Синие псы." };
+
+	it("до проверки — только по ⌥↑; фокус в клетке", async () => {
+		const s = await play();
+		await s.translate(RU);
+		expect(s.shadow.querySelector(".root")?.textContent).not.toContain("коты");
+		expect(await s.key("ArrowUp", { altKey: true })).toBe(true);
+		expect(s.text("translation")).toBe(RU["0"]);
+		expect(s.active()).toBe(s.boxes()[0]);
+		await s.insert("red cats sleep");
+		await s.key("Enter");
+		expect(s.text("verdict")).toBe("Every word");
+		expect(s.text("translation")).toBe(RU["0"]);
+		await s.key("Enter");
+		await s.hear(1);
+		expect(s.get("translation")).toBeNull();
+	});
+
+	it("пункт меню делает то же", async () => {
+		const s = await play();
+		await s.translate(RU);
+		s.get("help")?.click();
+		await tick();
+		s.get("meaning")?.click();
+		await tick();
+		expect(s.text("translation")).toBe(RU["0"]);
+		expect(s.get("menu")).toBeNull();
+	});
+
+	it("ещё не перевели: по ⌥↑ — «Translating…», на проверенной пусто", async () => {
+		const s = await play();
+		await s.key("Enter", { metaKey: true });
+		await s.key("Enter");
+		expect(s.get("translation")).toBeNull();
+		await s.key("Enter");
+		await s.hear(1);
+		await s.key("ArrowUp", { altKey: true });
+		expect(s.text("translation")).toBe("Translating…");
+		await s.translate(RU);
+		expect(s.text("translation")).toBe(RU["1"]);
+	});
+
+	it("вопрос без ответа: по ⌥↑ — на месте перевода, сам не напоминает", async () => {
+		const s = await play({ pack: ASK });
+		expect(s.get("ask")).toBeNull();
+		await s.key("ArrowUp", { altKey: true });
+		expect(s.get("ask")).not.toBeNull();
+		expect(s.get("translation")).toBeNull();
+		s.get("ask-no")?.click();
+		expect(s.translation.answer).toHaveBeenCalledExactlyOnceWith(false);
+		expect(s.active()).toBe(s.boxes()[0]);
+		await s.insert("red cats sleep");
+		await s.key("Enter");
+		await s.key("Enter");
+		await s.hear(1);
+		await s.insert("blue dogs");
+		await s.key("Enter");
+		expect(s.get("marked")).not.toBeNull();
+		expect(s.get("ask") ?? s.get("translation")).toBeNull();
+	});
+
+	it("запасной перевод: кто и почему — в подсказке", async () => {
+		const s = await play();
+		s.translation.translations.value = new Map([
+			["0", { ru: "Коты.", idioms: [], fallback: "limit" as const }],
+		]);
+		await s.key("ArrowUp", { altKey: true });
+		expect(s.get("translation")?.title).toContain("Free Chrome translation");
 	});
 });

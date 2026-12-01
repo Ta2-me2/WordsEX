@@ -81,7 +81,7 @@ function start(on: boolean, mode: Mode = "hear", withPractice = true) {
 }
 
 describe("сессия и Practice", () => {
-	it("EX выключен: игра держит дорожку, но не перевод", () => {
+	it("EX выключен: игра держит дорожку и перевод, выход отпускает", () => {
 		const s = start(false);
 		expect(s.setActive.mock.calls).toEqual([[false]]);
 		s.practice.value = true;
@@ -89,10 +89,46 @@ describe("сессия и Practice", () => {
 		s.track();
 		expect(s.session.subtitles.value.kind).toBe("track");
 		expect(s.overlay.show).not.toHaveBeenCalled();
+		expect(s.translation.setTrack.mock.calls).toEqual([
+			[null],
+			[expect.objectContaining({ trackKey: track.trackKey })],
+		]);
 		s.practice.value = false;
 		expect(s.setActive.mock.calls).toEqual([[false], [true], [false]]);
-		expect(s.translation.setTrack.mock.calls.every(([t]) => t === null)).toBe(
-			true,
+		expect(s.translation.setTrack.mock.lastCall).toEqual([null]);
+	});
+
+	it("EX включён: вход и выход перевод не трогают", () => {
+		const s = start(true);
+		s.track();
+		s.translation.setTrack.mockClear();
+		s.practice.value = true;
+		s.practice.value = false;
+		expect(s.translation.setTrack).not.toHaveBeenCalled();
+	});
+
+	it("EX выключили посреди игры: перевод идёт до выхода", () => {
+		const s = start(true);
+		s.practice.value = true;
+		s.track();
+		s.translation.setTrack.mockClear();
+		s.enabled.value = false;
+		expect(s.translation.setTrack).not.toHaveBeenCalled();
+		s.practice.value = false;
+		expect(s.translation.setTrack.mock.calls).toEqual([[null]]);
+	});
+
+	it("новый вход прежнюю дорожку не переводит: ждёт новую", () => {
+		const s = start(false);
+		s.practice.value = true;
+		s.track();
+		s.practice.value = false;
+		s.translation.setTrack.mockClear();
+		s.practice.value = true;
+		expect(s.translation.setTrack).not.toHaveBeenCalled();
+		s.track({ trackKey: "youtube:b:en.human" });
+		expect(s.translation.setTrack.mock.lastCall?.[0]?.trackKey).toBe(
+			"youtube:b:en.human",
 		);
 	});
 

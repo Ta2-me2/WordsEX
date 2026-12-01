@@ -81,6 +81,13 @@ button.chip {
 	height: 28px; padding: 0 12px; max-width: 260px; overflow: hidden;
 	text-overflow: ellipsis; white-space: nowrap; font-weight: 400;
 }
+.ru { font-size: 16px; opacity: 0.8; white-space: pre-line; }
+.ru[data-look="note"], .note { font-size: 14px; opacity: 0.6; }
+.ask {
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+	font-size: 14px;
+}
+.ask button { height: 30px; border-radius: 15px; }
 .expected { min-height: 20px; font-size: 14px; font-weight: 500; }
 .summary { width: min(640px, 100%); display: flex; flex-direction: column; gap: 16px; }
 .score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
@@ -139,5 +146,7 @@ footer {
 	.options { padding: 2px; }
 	.options button { height: 26px; }
 	.chips button.chip { height: 24px; }
+	.menu button { height: 29px; }
+	.menu button.apart::before { margin-top: -38px; }
 }
 `;

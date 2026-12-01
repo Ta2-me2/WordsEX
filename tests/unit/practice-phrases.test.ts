@@ -52,6 +52,10 @@ describe("окно звучания", () => {
 		expect(windows([cue(0, 1000, 2000)], Number.NaN)).toEqual([[700, 2200]]);
 		expect(windows([cue(0, 1000, 2000)], 0)).toEqual([[700, 2200]]);
 	});
+	it("фраза помнит свою реплику", () => {
+		const one = cue(0, 1000, 2000);
+		expect(buildPhrases([one])[0]?.cue).toBe(one);
+	});
 	it("порядок — по времени", () =>
 		expect(
 			buildPhrases([cue(0, 5000, 6000), cue(1, 1000, 2000)]).map((p) => p.id),
@@ -129,6 +133,8 @@ describe("деление автосубтитров", () => {
 		expect([a?.cueId, b?.cueId]).toEqual(["0-13", "0-13"]);
 		expect([a?.part, a?.parts, b?.part, b?.parts]).toEqual([0, 2, 1, 2]);
 		expect(b?.firstToken).toBe(8);
+		expect(a?.cue).toEqual(whole(words));
+		expect(b?.cue).toBe(a?.cue);
 		// Хвост последнего слова перед долгой паузой — не больше секунды.
 		expect(a?.endMs).toBe((words[7]?.startMs ?? 0) + 1000);
 		expect(b?.startMs).toBe(words[8]?.startMs);

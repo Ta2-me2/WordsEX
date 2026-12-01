@@ -1,14 +1,18 @@
 import type { Signal } from "@preact/signals";
 import { t } from "../../i18n";
+import type { PracticeTranslation } from "../line";
 import type { Hint } from "../marking";
 import type { Command, PracticeRunner } from "../runner";
 import { soundsOf } from "../sounds";
 import type { Boxes } from "./boxes";
 import { type HelpItem, HelpMenu } from "./HelpMenu";
 import { MarkedRow } from "./MarkedRow";
+import { Meaning } from "./Meaning";
 import { WordBox } from "./WordBox";
 
-const showKey = () => (/Mac/i.test(navigator.platform) ? "⌘↩" : "Ctrl+↩");
+const onMac = () => /Mac/i.test(navigator.platform);
+const showKey = () => (onMac() ? "⌘↩" : "Ctrl+↩");
+const meaningKey = () => (onMac() ? "⌥↑" : "Alt+↑");
 
 /** Фраза: звучит проигрыш, пишется или проверена. */
 export function PlayScreen({
@@ -16,13 +20,18 @@ export function PlayScreen({
 	hint,
 	boxes,
 	menu,
+	translation,
 	onHelp,
+	onAnswered,
 }: {
 	runner: PracticeRunner;
 	hint: Hint;
 	boxes: Boxes;
 	menu: Signal<boolean>;
+	translation: PracticeTranslation;
 	onHelp(command: Command): void;
+	/** Нажали кнопку вопроса о переводе: её под фокусом больше нет. */
+	onAnswered(): void;
 }) {
 	const { stage } = runner.game.value;
 	const deck = runner.deck.value;
@@ -118,6 +127,14 @@ export function PlayScreen({
 						revealed={turn.revealed}
 						wordGiven={turn.wordGiven}
 						forgiven={stage.forgiven}
+						meaning={
+							<Meaning
+								phrase={phrase}
+								asked={turn.meaning}
+								translation={translation}
+								onDone={onAnswered}
+							/>
+						}
 					/>
 				</div>
 				<footer class="quiet">
@@ -162,6 +179,14 @@ export function PlayScreen({
 						),
 					)}
 				</div>
+				{turn.meaning && (
+					<Meaning
+						phrase={phrase}
+						asked
+						translation={translation}
+						onDone={onAnswered}
+					/>
+				)}
 			</div>
 			<footer class="quiet">
 				{again}
@@ -177,6 +202,12 @@ export function PlayScreen({
 						command: "word",
 						label: t("A word", "Слово"),
 						keys: "⇧↑",
+					},
+					{
+						id: "meaning",
+						command: "meaning",
+						label: t("What it means", "Что это значит"),
+						keys: meaningKey(),
 					},
 					{
 						id: "show",

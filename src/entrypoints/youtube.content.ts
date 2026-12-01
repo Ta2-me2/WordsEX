@@ -50,6 +50,7 @@ import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
 import { createPowerState, pageSessionStorage } from "../core/power-state";
 import { buildDeck, videoDuration } from "../core/practice/deck";
+import { keepDiary } from "../core/practice/diary";
 import { createProgress } from "../core/practice/progress";
 import {
 	createPracticeSettings,
@@ -278,6 +279,18 @@ export default defineContentScript({
 					runner,
 					blur,
 				});
+				keepDiary({
+					runner,
+					store: db,
+					track: () => {
+						const trackKey = practiceKey.peek();
+						const now = subtitles.peek();
+						return trackKey !== null && now.kind === "track"
+							? { videoKey: now.videoKey, trackKey }
+							: null;
+					},
+					cues: () => session.context().cues,
+				});
 				const panel = mountPracticePanel({
 					title: now?.title ?? "",
 					subtitles,
@@ -287,6 +300,7 @@ export default defineContentScript({
 					settings: practiceSettings,
 					runner,
 					progress,
+					translation,
 					blur,
 					onStop,
 				});
@@ -302,7 +316,11 @@ export default defineContentScript({
 		mountPracticeButton({
 			visible: computed(() => !!captions.value?.kind),
 			active: practice,
-			onClick: () => void page.enter(),
+			onClick: () => {
+				// Жест: пакет Chrome можно качать только сейчас, до `await` входа (F14).
+				if (!collect.running()) translation.gesture();
+				void page.enter();
+			},
 		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation },
