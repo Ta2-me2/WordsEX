@@ -5,6 +5,7 @@ import {
 	bytesToBase64,
 	callBridge,
 	createNativeBridge,
+	createNativeKeys,
 	createNativeOutbound,
 	type PortLike,
 	parseReply,
@@ -277,5 +278,69 @@ describe("createNativeOutbound", () => {
 				transport({ ok: false, code: "bad-request", error: "плохо" }),
 			).push("p", new Uint8Array()),
 		).toEqual({ ok: false, code: "bad-request", error: "плохо" });
+	});
+});
+
+describe("createNativeKeys (М9)", () => {
+	const KNOWN = [
+		{
+			provider: "anthropic" as const,
+			address: "https://api.anthropic.com",
+			changedAt: 1,
+		},
+	];
+	const ask = (value: unknown, seen: BridgeRequest[] = []) =>
+		createNativeKeys({
+			call: async (req) => {
+				seen.push(req);
+				return { v: 1, id: req.id, ok: true, value };
+			},
+			close: () => undefined,
+		}).get(KNOWN);
+
+	it("keys.get шлёт known, ответ разобран", async () => {
+		const seen: BridgeRequest[] = [];
+		const value = {
+			items: [
+				{ ...KNOWN[0], key: "k", changedAt: 2 },
+				{ ...KNOWN[0], removed: true, changedAt: 3 },
+			],
+			keysChangedAt: 3,
+		};
+		expect(await ask(value, seen)).toEqual({ ok: true, value });
+		expect(seen[0]).toMatchObject({ op: "keys.get", known: KNOWN });
+	});
+
+	it("ответ не по контракту — bad-reply без ключа в тексте", async () => {
+		const result = await ask({
+			items: [{ ...KNOWN[0], key: "SECRET", changedAt: "x" }],
+			keysChangedAt: 3,
+		});
+		expect(result).toMatchObject({ ok: false, code: "bad-reply" });
+		expect(JSON.stringify(result)).not.toContain("SECRET");
+	});
+});
+
+it("hello: keysChangedAt — число; не число — как будто его нет", async () => {
+	const hello = (keysChangedAt: unknown) =>
+		createNativeBridge({
+			call: async (req) => ({
+				v: 1,
+				id: req.id,
+				ok: true,
+				value: {
+					bridge: "2",
+					words: "2",
+					libraryID: "x",
+					changedAt: "y",
+					keysChangedAt,
+				},
+			}),
+			close: () => undefined,
+		}).hello();
+	expect(await hello(5)).toMatchObject({ value: { keysChangedAt: 5 } });
+	expect(await hello("5")).toMatchObject({
+		ok: true,
+		value: { keysChangedAt: undefined },
 	});
 });

@@ -1,11 +1,12 @@
 import { browser } from "#imports";
 import { BRIDGE_KEY } from "../settings";
+import { keyStore } from "./key-store";
 import { createKeySync } from "./key-sync";
 import { createNativeKeys, sendTransport } from "./native-bridge";
 
 /**
- * В фоне: ключи API из «Settings» — и в Words (27i-c). Возвращает «отправить сейчас»: зовётся после
- * удачной сверки с мостом — тогда известно, умеет ли Words принимать ключи.
+ * В фоне: ключи API — общие с Words (27i-c, М9). Возвращает «обменяться сейчас»: зовётся после
+ * удачной сверки с мостом — тогда известно, что Words умеет и сменилось ли там что-нибудь.
  */
 export function serveKeySync(): () => void {
 	const keys = createNativeKeys(
@@ -14,10 +15,10 @@ export function serveKeySync(): () => void {
 		),
 	);
 	const sync = createKeySync({
-		get: (names) => browser.storage.local.get(names),
-		set: (values) => browser.storage.local.set(values),
+		store: keyStore,
 		link: async () => (await browser.storage.local.get(BRIDGE_KEY))[BRIDGE_KEY],
 		put: (items) => keys.put(items),
+		pull: (known) => keys.get(known),
 	});
 	browser.storage.local.onChanged.addListener((changes) => {
 		void sync.changed(changes);

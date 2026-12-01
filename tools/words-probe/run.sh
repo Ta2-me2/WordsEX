@@ -18,7 +18,6 @@ swiftc -swift-version 6 -default-isolation MainActor -Onone \
   ../Words/Features/Study/StudySession.swift \
   ../Words/Features/Games/Dictation/DictationSession.swift \
   ../Words/Features/Library/WordRow.swift ../Words/DesignSystem/Palette.swift \
-  ../Words/Features/Intro/Greeting/Greetings.swift \
   "$root/tools/words-probe/main.swift" -o "$out/read"
 
 # Без аргументов — эталон и образцы; с аргументами — переданные пакеты.

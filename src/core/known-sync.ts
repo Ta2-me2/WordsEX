@@ -11,8 +11,8 @@ import type { BridgeResult, WordsBridge } from "./ports";
 // `changedAt` `snapshot` → тот же `knownTerms`, что у файла. Ядро не знает о браузере.
 
 export type BridgeLink =
-	/** `features` — из `hello`: по ним фон решает, можно ли отправить ключи (27i-c). */
-	| { link: "linked"; features?: string[] }
+	/** `features` и `keysChangedAt` — из `hello`: по ним фон решает, что делать с ключами (27i-c, М9). */
+	| { link: "linked"; features?: string[]; keysChangedAt?: number }
 	| { link: "absent" }
 	| { link: "no-library" }
 	| { link: "error"; code: string; error: string };
@@ -110,10 +110,11 @@ export function createKnownSync(deps: {
 		try {
 			const hello = await deps.bridge.hello();
 			if (!hello.ok) return finish(linkOf(hello.code, hello.error));
-			const { features } = hello.value;
+			const { features, keysChangedAt } = hello.value;
 			const linked: BridgeLink = {
 				link: "linked",
 				...(features?.length && { features }),
+				...(keysChangedAt !== undefined && { keysChangedAt }),
 			};
 			const known = await deps.summary();
 			const native = deps.native?.() ?? "ru";

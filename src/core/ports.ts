@@ -193,6 +193,8 @@ export interface BridgeHello {
 	changedAt: string;
 	/** Что умеет Words (Мост 2.0): `"ai"`, `"keys"` и т. п. Words 1.x поля не шлёт. */
 	features?: string[];
+	/** Время последней правки ключа API в Words; только с `"keys-get"` (М9). */
+	keysChangedAt?: number;
 }
 
 /** Страница `snapshot` (BRIDGE.md «`snapshot`: стадия и страницы»): `next` — пока записи остались. */

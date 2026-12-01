@@ -38,7 +38,14 @@ import {
 	originPattern,
 	serviceName,
 } from "../../adapters/translators/openai";
-import { canSendKeys } from "../../adapters/words/key-sync";
+import {
+	type KeyMark,
+	type KeyName,
+	markKey,
+	SYNCED_KEYS,
+} from "../../adapters/words/key-marks";
+import { saveApiKey } from "../../adapters/words/key-store";
+import { canGetKeys, canSendKeys } from "../../adapters/words/key-sync";
 import claudeIcon from "../../assets/providers/claude.png";
 import geminiIcon from "../../assets/providers/gemini.png";
 import googleIcon from "../../assets/providers/google.png";
@@ -246,15 +253,18 @@ const MODEL_HINTS = (): Record<GeminiModel, string> => ({
 
 /**
  * Поле ключа (27g): ключ уходит в настройки по Enter или уходу из поля; справа — ✓, если ключ
- * сохранён, ✗ — если нет. Сам ключ на экран не возвращается; пустое поле сохранённый не стирает.
- * Хранится только в этом браузере.
+ * сохранён, ✗ — если нет. Сам ключ на экран не возвращается; пустое поле сохранённый не стирает —
+ * для этого «Remove key» (М9).
  */
 function KeyField(props: {
 	vendor: string;
 	testId: string;
 	placeholder: string;
 	saved: boolean;
+	/** Ключ уходит и в Words (27i-c). */
+	toWords: boolean;
 	onSave(value: string): void;
+	onRemove(): void;
 }) {
 	const [value, setValue] = useState("");
 	const commit = () => {
@@ -274,10 +284,17 @@ function KeyField(props: {
 					spellcheck={false}
 					data-testid={props.testId}
 					aria-label={t(`${props.vendor} key`, `Ключ ${props.vendor}`)}
-					title={t(
-						`Stored only in this browser and sent only to ${props.vendor}.`,
-						`Хранится только в этом браузере и уходит только в ${props.vendor}.`,
-					)}
+					title={
+						props.toWords
+							? t(
+									`Stored in this browser and in Words; sent only to ${props.vendor}.`,
+									`Хранится в этом браузере и в Words; уходит только в ${props.vendor}.`,
+								)
+							: t(
+									`Stored only in this browser and sent only to ${props.vendor}.`,
+									`Хранится только в этом браузере и уходит только в ${props.vendor}.`,
+								)
+					}
 					placeholder={props.saved ? "••••••••" : props.placeholder}
 					value={value}
 					onInput={(e) => setValue(e.currentTarget.value)}
@@ -301,6 +318,16 @@ function KeyField(props: {
 				>
 					{props.saved ? "✓" : "✕"}
 				</span>
+				{props.saved && (
+					<button
+						type="button"
+						class="key-remove"
+						data-testid={`${props.testId}-remove`}
+						onClick={props.onRemove}
+					>
+						{t("Remove", "Удалить")}
+					</button>
+				)}
 			</span>
 		</label>
 	);
@@ -346,14 +373,60 @@ export function Settings() {
 	const [customModel, setCustomModel] = useState("");
 	const [models, setModels] = useState<string[]>([]);
 	const [check, setCheck] = useState<Check>(null);
-	// Мост умеет принимать ключи (27i-c): сноска, что ключ сохранится и в Words.
-	const [keysToWords, setKeysToWords] = useState(false);
+	// Мост умеет принимать ключи (27i-c) или обмен включён в обе стороны (М9): сноска об этом.
+	const [keysToWords, setKeysToWords] = useState<"no" | "put" | "both">("no");
 	useEffect(() => {
 		const read = () =>
-			void store.get(BRIDGE_KEY).then((v) => setKeysToWords(canSendKeys(v)));
+			void store
+				.get(BRIDGE_KEY)
+				.then((v) =>
+					setKeysToWords(
+						canGetKeys(v) ? "both" : canSendKeys(v) ? "put" : "no",
+					),
+				);
 		read();
 		return onSettingsChange([BRIDGE_KEY], read);
 	}, []);
+	// Ключ пришёл из Words или удалён там (М9), пока панель открыта. Адрес и модель перечитываем
+	// только тогда: со своей правкой они могли бы затереть то, что ещё вводят.
+	const [customFromWords, setCustomFromWords] = useState(false);
+	useEffect(() => {
+		const read = async (initial: boolean) => {
+			const [a, g, c] = (await Promise.all(
+				SYNCED_KEYS.map((name) => store.get(name)),
+			)) as unknown[];
+			setSaved({
+				anthropic: Boolean(a),
+				gemini: Boolean(g),
+				custom: Boolean(c),
+			});
+			const mark = (await store.get(markKey(CUSTOM_KEY))) as
+				| KeyMark
+				| undefined;
+			const fromWords = Boolean(mark?.fromWords && !mark.removed);
+			setCustomFromWords(fromWords);
+			if (initial || !fromWords) return;
+			const url = await store.get(CUSTOM_URL_KEY);
+			const name = await store.get(CUSTOM_MODEL_KEY);
+			if (typeof url === "string") setCustomUrl(url);
+			if (typeof name === "string") setCustomModel(name);
+			setCheck(null);
+		};
+		void read(true);
+		return onSettingsChange(SYNCED_KEYS.map(markKey), () => void read(false));
+	}, []);
+	const saveApi = (name: KeyName, slot: keyof typeof saved) => ({
+		onSave: (key: string) => {
+			void saveApiKey(name, key);
+			setSaved((s) => ({ ...s, [slot]: true }));
+			if (slot === "custom") setCheck(null);
+		},
+		onRemove: () => {
+			void saveApiKey(name, "");
+			setSaved((s) => ({ ...s, [slot]: false }));
+			if (slot === "custom") setCheck(null);
+		},
+	});
 	const [model, setModel] = useState<GeminiModel>(DEFAULT_GEMINI_MODEL);
 	const [free, setFree] = useState(true);
 	const [confirm, setConfirm] = useState(true);
@@ -370,8 +443,6 @@ export function Settings() {
 		void Promise.all(
 			[
 				PROVIDER_KEY,
-				ANTHROPIC_KEY,
-				GEMINI_KEY,
 				GEMINI_MODEL_KEY,
 				GEMINI_FREE_KEY,
 				PAID_CONFIRM_KEY,
@@ -381,21 +452,15 @@ export function Settings() {
 				KNOWN_HIGHLIGHT_KEY,
 				CUSTOM_URL_KEY,
 				CUSTOM_MODEL_KEY,
-				CUSTOM_KEY,
 				CLEAN_SDH_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, a, g, m, f, c, d, h, r, k, cu, cm, ck, sdh]) => {
+		).then(([p, m, f, c, d, h, r, k, cu, cm, sdh]) => {
 			setCleanSdh(isCleanSdh(sdh));
 			if (typeof cu === "string") setCustomUrl(cu);
 			if (typeof cm === "string") setCustomModel(cm);
 			setKnownHighlight(isKnownHighlight(k));
 			setAudioPrompt(isAudioPrompt(r));
 			if (isProvider(p)) setProvider(p);
-			setSaved({
-				anthropic: typeof a === "string" && Boolean(a),
-				gemini: typeof g === "string" && Boolean(g),
-				custom: typeof ck === "string" && Boolean(ck),
-			});
 			if (isGeminiModel(m)) setModel(m);
 			setFree(isGeminiFree(f));
 			setConfirm(c !== false);
@@ -425,6 +490,19 @@ export function Settings() {
 		};
 
 	const customBase = normalizeBase(customUrl);
+	// Ключ с адресом пришёл из Words: право на адрес без жеста не спросить (М9).
+	const customOrigin = customBase && originPattern(customBase);
+	const [granted, setGranted] = useState(true);
+	useEffect(() => {
+		if (!customOrigin) return setGranted(true);
+		const read = () =>
+			void browser.permissions
+				.contains({ origins: [customOrigin] })
+				.then(setGranted, () => setGranted(true));
+		read();
+		browser.permissions.onAdded.addListener(read);
+		return () => browser.permissions.onAdded.removeListener(read);
+	}, [customOrigin]);
 	const preset =
 		CUSTOM_PRESETS.find((p) => normalizeBase(p.address) === customBase)
 			?.address ?? "";
@@ -516,10 +594,8 @@ export function Settings() {
 							testId="gemini-key"
 							placeholder="AIza…"
 							saved={saved.gemini}
-							onSave={(key) => {
-								void store.set(GEMINI_KEY, key);
-								setSaved({ ...saved, gemini: true });
-							}}
+							toWords={keysToWords !== "no"}
+							{...saveApi(GEMINI_KEY, "gemini")}
 						/>
 						<Toggle
 							label={t("Free tier", "Бесплатный тариф")}
@@ -545,10 +621,8 @@ export function Settings() {
 						testId="anthropic-key"
 						placeholder="sk-ant-…"
 						saved={saved.anthropic}
-						onSave={(key) => {
-							void store.set(ANTHROPIC_KEY, key);
-							setSaved({ ...saved, anthropic: true });
-						}}
+						toWords={keysToWords !== "no"}
+						{...saveApi(ANTHROPIC_KEY, "anthropic")}
 					/>
 				</fieldset>
 			)}
@@ -611,11 +685,8 @@ export function Settings() {
 							testId="custom-key"
 							placeholder="sk-…"
 							saved={saved.custom}
-							onSave={(key) => {
-								void store.set(CUSTOM_KEY, key);
-								setSaved({ ...saved, custom: true });
-								setCheck(null);
-							}}
+							toWords={keysToWords !== "no"}
+							{...saveApi(CUSTOM_KEY, "custom")}
 						/>
 						<button
 							type="button"
@@ -642,6 +713,14 @@ export function Settings() {
 							{checkText(check, customBase, customModel)}
 						</p>
 					)}
+					{customFromWords && !granted && !check && (
+						<p class="footnote" role="note" data-testid="custom-needs-check">
+							{t(
+								"The key came from Words. Press Check connection to let Words EX reach this server.",
+								"Ключ пришёл из Words. Нажмите «Проверить связь», чтобы Words EX мог обращаться к этому серверу.",
+							)}
+						</p>
+					)}
 					<p class="footnote" role="note">
 						{t(
 							"Words EX asks before translating an episode: the server's price is unknown.",
@@ -650,12 +729,17 @@ export function Settings() {
 					</p>
 				</>
 			)}
-			{provider !== "chrome" && keysToWords && (
+			{provider !== "chrome" && keysToWords !== "no" && (
 				<p class="footnote" role="note" data-testid="keys-to-words">
-					{t(
-						"The key is also saved in Words; Words won't start using it on its own.",
-						"Ключ сохранится и в Words; сам Words его не включит.",
-					)}
+					{keysToWords === "both"
+						? t(
+								"Keys are shared with Words: added, changed or removed in one, the same in the other. Neither starts using a key on its own.",
+								"Ключи общие с Words: ввели, сменили или удалили в одной программе — так же во второй. Сама ни одна ключ не включит.",
+							)
+						: t(
+								"The key is also saved in Words; Words won't start using it on its own.",
+								"Ключ сохранится и в Words; сам Words его не включит.",
+							)}
 				</p>
 			)}
 			<div class="group">

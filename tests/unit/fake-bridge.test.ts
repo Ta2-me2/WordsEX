@@ -265,6 +265,11 @@ it("keys.put: http не на этом Mac, пустой ключ, пробелы
 		[{ ...KEY, key: " k " }],
 		[{ ...KEY, provider: "mistral" }],
 		[{ ...KEY, model: "" }],
+		[{ ...KEY, changedAt: -1 }],
+		[{ ...KEY, changedAt: "1" }],
+		[{ ...KEY, key: "a\nb" }],
+		[{ ...KEY, removed: true, changedAt: 1 }],
+		[{ ...KEY, key: undefined, removed: true }],
 		Array.from({ length: 11 }, () => KEY),
 		"x",
 	];
@@ -306,4 +311,69 @@ it("snapshot страницами (page-size.json): next, конец без next
 			ok: false,
 			code: "bad-request",
 		});
+});
+
+// М9: ключи в обе стороны — по правилам Words (`APIKeySync.swift`).
+it("keys.get: выключено — keys-off; включено — keysChangedAt в hello, отдаётся только новее", async () => {
+	const dir = tmp();
+	writeFileSync(
+		join(dir, "snapshot.json"),
+		JSON.stringify(syntheticSnapshot(1)),
+	);
+	const features = (list: string[]) =>
+		writeFileSync(join(dir, "features.json"), JSON.stringify(list));
+	features(["keys"]);
+	const host = start(dir);
+	const ask = (op: string, extra: object = {}) =>
+		host.ask({ v: 1, id: "1", op, ...extra });
+	const record = { ...KEY, changedAt: 1000 };
+	expect(await ask("keys.put", { items: [record] })).toMatchObject({
+		value: { saved: 1 },
+	});
+	expect(await ask("keys.get")).toMatchObject({ ok: false, code: "keys-off" });
+	expect((await ask("hello")).value).not.toHaveProperty("keysChangedAt");
+
+	features(["keys", "keys-get"]);
+	expect(await ask("hello")).toMatchObject({ value: { keysChangedAt: 1000 } });
+	expect(await ask("keys.get")).toMatchObject({
+		value: { items: [record], keysChangedAt: 1000 },
+	});
+	const known = [{ ...KEY, key: undefined, changedAt: 1000 }];
+	expect(await ask("keys.get", { known })).toMatchObject({
+		value: { items: [] },
+	});
+	expect(await ask("keys.get", { known: "x" })).toMatchObject({
+		code: "bad-request",
+	});
+	expect(readFileSync(join(dir, "log.jsonl"), "utf8")).not.toContain(
+		"sk-ant-secret",
+	);
+});
+
+it("keys.put: старее и с неизвестным временем не затирает; удаление — только при keys-get", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const put = async (item: object) =>
+		(
+			(await host.ask({ v: 1, id: "1", op: "keys.put", items: [item] }))
+				.value as { saved: number }
+		).saved;
+	const gone = { ...KEY, key: undefined, removed: true, changedAt: 3000 };
+	expect(await put({ ...KEY, changedAt: 2000 })).toBe(1);
+	expect(await put({ ...KEY, changedAt: 2000 })).toBe(0);
+	expect(await put({ ...KEY, changedAt: 0 })).toBe(0);
+	expect(await put(gone)).toBe(0);
+	writeFileSync(join(dir, "features.json"), '["keys-get"]');
+	expect(await put(gone)).toBe(1);
+	expect(await put({ ...KEY, changedAt: 2500 })).toBe(0);
+	expect(
+		JSON.parse(readFileSync(join(dir, "words-keys.json"), "utf8")),
+	).toEqual([
+		{
+			provider: KEY.provider,
+			address: KEY.address,
+			removed: true,
+			changedAt: 3000,
+		},
+	]);
 });

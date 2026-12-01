@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
-import { chooseProvider, withBridge } from "./helpers";
+import { chooseProvider, waitStored, withBridge } from "./helpers";
 
 // Мост к Words на поддельном посреднике (этап М1a): настоящий Native Messaging, посредник —
 // процесс Node из tools/fake-bridge. Результаты замеров идут в аннотации и в «Итоги спайков».
@@ -183,6 +183,7 @@ test("27i-c: ключ Claude из «Settings» уходит в Words; сноск
 						provider: "anthropic",
 						address: "https://api.anthropic.com",
 						key: "sk-ant-e2e-keys",
+						changedAt: expect.any(Number),
 					},
 				]);
 			expect(
@@ -225,8 +226,289 @@ test("27i-c: Words без keys — ключ ждёт; Words научился —
 						provider: "gemini",
 						address: "https://generativelanguage.googleapis.com/v1beta",
 						key: "AIza-e2e-keys",
+						changedAt: expect.any(Number),
 					},
 				]);
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+// Этап М9: ключи общие с Words в обе стороны (`keys.get`, `"keys-get"`, `keysChangedAt`).
+interface WordsKey {
+	provider: string;
+	address: string;
+	model?: string;
+	key?: string;
+	removed?: true;
+	changedAt: number;
+}
+const CLAUDE = { provider: "anthropic", address: "https://api.anthropic.com" };
+const GROQ = { provider: "openai", address: "https://api.groq.com/openai/v1" };
+
+/** «Words»: выключатель обмена и ключи. */
+const wordsSide = (dataDir: string) => {
+	const file = join(dataDir, "words-keys.json");
+	const read = () =>
+		existsSync(file)
+			? (JSON.parse(readFileSync(file, "utf8")) as WordsKey[])
+			: [];
+	return {
+		read,
+		write: (keys: WordsKey[]) => writeFileSync(file, JSON.stringify(keys)),
+		share: (on: boolean) =>
+			writeFileSync(
+				join(dataDir, "features.json"),
+				JSON.stringify(on ? ["keys", "keys-get"] : ["keys"]),
+			),
+	};
+};
+
+const stored = (panel: Page) =>
+	panel.evaluate(() =>
+		(
+			globalThis as unknown as {
+				chrome: {
+					storage: { local: { get(): Promise<Record<string, unknown>> } };
+				};
+			}
+		).chrome.storage.local.get(),
+	);
+
+/** Первая сверка ждёт загрузку словаря — несколько секунд. Потом связь уже записана. */
+const linked = (panel: Page) =>
+	expect
+		.poll(async () => (await stored(panel))["words-ex:bridge"], {
+			timeout: 20_000,
+		})
+		.toMatchObject({ link: "linked" });
+
+/** Открыть «Settings» заново: с ними панель сверяется с Words. */
+const reopen = async (panel: Page) => {
+	await panel.reload();
+	await panel.getByRole("tab", { name: "Settings" }).click();
+};
+
+/** Журналы фона и панели: ни одного ключа. */
+function collectLogs(context: import("@playwright/test").BrowserContext) {
+	const lines: string[] = [];
+	context.on("console", (m) => lines.push(m.text()));
+	for (const worker of context.serviceWorkers())
+		worker.on("console", (m) => lines.push(m.text()));
+	return lines;
+}
+
+test("М9: ключ из Words приходит сам; провайдер прежний, обратно ключ не уходит, в журналах его нет", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const words = wordsSide(bridge.dataDir);
+			const logs = collectLogs(context);
+			words.share(true);
+			words.write([
+				{ ...CLAUDE, key: "SECRET-words-claude", changedAt: 1000 },
+				{ ...GROQ, model: "llama", key: "SECRET-words-groq", changedAt: 2000 },
+			]);
+			const panel = await openProbe(context, id);
+			await linked(panel);
+			await waitStored(panel, {
+				"words-ex:anthropic-key": "SECRET-words-claude",
+				"words-ex:custom-key": "SECRET-words-groq",
+				"words-ex:custom-url": GROQ.address,
+				"words-ex:custom-model": "llama",
+			});
+			const all = await stored(panel);
+			expect(all["words-ex:provider"]).toBeUndefined();
+			expect(all["words-ex:anthropic-key-at"]).toMatchObject({ at: 1000 });
+			expect(all["words-ex:keys-pending"]).toEqual([]);
+			await expect(panel.getByTestId("provider-chrome")).toBeChecked();
+
+			// Панель открыта — видит ключи сразу; сноска — про обмен в обе стороны.
+			await panel.getByTestId("provider-custom").check();
+			await expect(panel.getByTestId("custom-key-state")).toHaveText("✓");
+			await expect(panel.getByTestId("custom-url")).toHaveValue(GROQ.address);
+			await expect(panel.getByTestId("custom-model")).toHaveValue("llama");
+			await expect(panel.getByTestId("keys-to-words")).toContainText(
+				"shared with Words",
+			);
+
+			// Ничего не изменилось — Words второй раз не будим.
+			await reopen(panel);
+			await expect
+				.poll(() => bridge.log().filter((l) => l.op === "hello").length)
+				.toBeGreaterThan(1);
+			await panel.waitForTimeout(500);
+			const ops = bridge.log().map((l) => l.op);
+			expect(ops.filter((op) => op === "keys.get")).toHaveLength(1);
+			expect(ops).not.toContain("keys.put");
+			expect(logs.join("\n")).toContain("ключи пришли из Words");
+			expect(logs.join("\n")).not.toContain("SECRET");
+			expect(
+				readFileSync(join(bridge.dataDir, "log.jsonl"), "utf8"),
+			).not.toContain("SECRET");
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+test("М9: смена ключа в обе стороны; старое не затирает новое", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const words = wordsSide(bridge.dataDir);
+			words.share(true);
+			words.write([{ ...CLAUDE, key: "sk-words-1", changedAt: 1000 }]);
+			const panel = await openProbe(context, id);
+			await linked(panel);
+			await waitStored(panel, { "words-ex:anthropic-key": "sk-words-1" });
+
+			// Здесь → Words.
+			await panel.getByTestId("provider-anthropic").check();
+			await panel.getByTestId("anthropic-key").fill("sk-ex-2");
+			await panel.getByTestId("anthropic-key").press("Enter");
+			await expect.poll(() => words.read()[0]?.key).toBe("sk-ex-2");
+			const at = words.read()[0]?.changedAt ?? 0;
+			expect(Date.now() - at).toBeLessThan(60_000);
+
+			// Старый ключ Words (keysChangedAt другой) здешний не затирает.
+			words.write([{ ...CLAUDE, key: "sk-words-old", changedAt: at - 1 }]);
+			const gets = () => bridge.log().filter((l) => l.op === "keys.get").length;
+			const before = gets();
+			await reopen(panel);
+			await expect.poll(gets).toBeGreaterThan(before);
+			await waitStored(panel, { "words-ex:anthropic-key": "sk-ex-2" });
+
+			// Words → здесь, новее.
+			words.write([{ ...CLAUDE, key: "sk-words-3", changedAt: at + 1 }]);
+			await reopen(panel);
+			await waitStored(panel, { "words-ex:anthropic-key": "sk-words-3" });
+			expect(bridge.log().filter((l) => l.op === "keys.put")).toHaveLength(1);
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+test("М9: удаление в обе стороны; удалённое не возвращается", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const words = wordsSide(bridge.dataDir);
+			words.share(true);
+			const gemini = {
+				provider: "gemini",
+				address: "https://generativelanguage.googleapis.com/v1beta",
+			};
+			words.write([
+				{ ...CLAUDE, key: "sk-words", changedAt: 1000 },
+				{ ...gemini, key: "g-words", changedAt: 1000 },
+			]);
+			const panel = await openProbe(context, id);
+			await linked(panel);
+			await waitStored(panel, { "words-ex:anthropic-key": "sk-words" });
+
+			// Здесь → Words.
+			await panel.getByTestId("provider-anthropic").check();
+			await panel.getByTestId("anthropic-key-remove").click();
+			await expect(panel.getByTestId("anthropic-key-state")).toHaveText("✕");
+			await expect(panel.getByTestId("anthropic-key-remove")).toHaveCount(0);
+			await expect
+				.poll(() => words.read().find((k) => k.provider === "anthropic"))
+				.toMatchObject({ removed: true });
+
+			// Words → здесь: панель открыта, ✓ гаснет сам. Прежний ключ Claude у Words «остался».
+			await panel.getByTestId("provider-gemini").check();
+			await expect(panel.getByTestId("gemini-key-state")).toHaveText("✓");
+			words.write([
+				{ ...CLAUDE, key: "sk-words", changedAt: 1000 },
+				{ ...gemini, removed: true, changedAt: Date.now() },
+			]);
+			const other = await openProbe(context, id);
+			await expect(panel.getByTestId("gemini-key-state")).toHaveText("✕");
+			await waitStored(other, {
+				"words-ex:gemini-key": "",
+				"words-ex:anthropic-key": "",
+			});
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+test("М9: обмен выключен — ключи Words не приходят, удаление ждёт; включили — обменялись", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const words = wordsSide(bridge.dataDir);
+			words.share(false);
+			await chooseProvider(context, id, "anthropic", "sk-ex");
+			await expect
+				.poll(() => words.read()[0]?.key, { timeout: 20_000 })
+				.toBe("sk-ex");
+			const panel = await openProbe(context, id);
+			await linked(panel);
+			await panel.getByTestId("anthropic-key-remove").click();
+			await waitStored(panel, {
+				"words-ex:anthropic-key": "",
+				"words-ex:keys-pending": ["words-ex:anthropic-key"],
+			});
+			await reopen(panel);
+			await panel.waitForTimeout(500);
+			expect(words.read()[0]?.key).toBe("sk-ex");
+			expect(bridge.log().some((l) => l.op === "keys.get")).toBe(false);
+
+			words.share(true);
+			await reopen(panel);
+			await expect.poll(() => words.read()[0]?.removed).toBe(true);
+			await waitStored(panel, { "words-ex:keys-pending": [] });
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});
+
+test("М9: Custom API — смена адреса прежний ключ не шлёт, чужой хост место не затирает, без права — «Check connection»", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const words = wordsSide(bridge.dataDir);
+			words.share(true);
+			await chooseProvider(context, id, "custom", "sk-ex", {
+				url: "https://llm.example.test/v1",
+			});
+			const puts = () => bridge.log().filter((l) => l.op === "keys.put").length;
+			await expect.poll(puts, { timeout: 20_000 }).toBe(1);
+			words.write([
+				...words.read(),
+				{ ...GROQ, key: "gsk-words", changedAt: Date.now() + 5000 },
+			]);
+
+			// В сборке E2E право на все адреса есть — подменяем ответ Chrome.
+			await context.addInitScript(() => {
+				const { permissions } = (
+					globalThis as unknown as {
+						chrome: { permissions?: { contains: unknown } };
+					}
+				).chrome;
+				if (permissions) permissions.contains = async () => false;
+			});
+			const panel = await openProbe(context, id);
+			await linked(panel);
+			await panel.waitForTimeout(500);
+			await waitStored(panel, {
+				"words-ex:custom-key": "sk-ex",
+				"words-ex:custom-url": "https://llm.example.test/v1",
+			});
+			await expect(panel.getByTestId("custom-needs-check")).toHaveCount(0);
+
+			// Адрес Groq: прежний ключ под ним не уходит, а ключ Groq из Words встаёт на место.
+			await panel.getByTestId("custom-service").selectOption(GROQ.address);
+			await waitStored(panel, { "words-ex:custom-url": GROQ.address });
+			await reopen(panel);
+			await waitStored(panel, { "words-ex:custom-key": "gsk-words" });
+			await expect(panel.getByTestId("custom-needs-check")).toBeVisible();
+			await expect(panel.getByTestId("custom-model")).toHaveValue("test-model");
+			expect(puts()).toBe(1);
+			expect(words.read().find((k) => k.address === GROQ.address)?.key).toBe(
+				"gsk-words",
+			);
 		},
 		{ snapshot: syntheticSnapshot(10) },
 	);

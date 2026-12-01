@@ -648,6 +648,19 @@ button.primary,
 	font-size: 12px;
 	font-weight: 600;
 }
+.key-remove {
+	flex: none;
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-size: 10px;
+	cursor: pointer;
+}
+.key-remove:hover {
+	color: inherit;
+}
 .key-state.ok {
 	color: #34c759;
 }

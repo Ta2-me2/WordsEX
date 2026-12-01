@@ -1,173 +1,190 @@
 import type { BridgeResult } from "../../core/ports";
+import { CUSTOM_URL_KEY } from "../settings";
 import {
-	ANTHROPIC_KEY,
-	CUSTOM_KEY,
-	CUSTOM_MODEL_KEY,
-	CUSTOM_URL_KEY,
-	GEMINI_KEY,
-} from "../settings";
-import { normalizeBase } from "../translators/openai";
-import type { KeyItem } from "./native-bridge";
+	adopt,
+	bound,
+	customHost,
+	KEY_VALUES,
+	KEYS_PENDING_KEY,
+	type KeyMark,
+	type KeyName,
+	type KeyStore,
+	keyItem,
+	knownKeys,
+	markKey,
+	markOf,
+	nameOf,
+	pendingOf,
+	providerOf,
+	received,
+	SYNCED_KEYS,
+	type Values,
+} from "./key-marks";
+import type { KeyItem, KeyKnown } from "./native-bridge";
 
-// Ключи API из «Settings» — и в Words (27i-c, BRIDGE.md «Ключи из расширения», DECISIONS п. 242).
-// Words кладёт их в Keychain и сам не включает. Модуль без `#imports`: браузер даёт вызывающий.
+// Ключи API — общие с Words (27i-c, М9; BRIDGE.md «Ключи API», DECISIONS пп. 242, 259): свои
+// правки уходят `keys.put`, чужие приходят `keys.get`. Сами ключи ни одна программа не включает.
 
-/**
- * Какие ключи ещё не ушли в Words: имена ключей хранилища, а не сами ключи. Нет значения —
- * очередь ещё не заводили: при первом запуске в неё встают уже сохранённые ключи.
- */
-export const KEYS_PENDING_KEY = "words-ex:keys-pending";
+/** Что видели в Words в прошлый раз: `keysChangedAt` и хост места Custom API тогда. */
+export const KEYS_SEEN_KEY = "words-ex:keys-seen";
 
-/** Ключи, что уходят в Words. */
-export const SYNCED_KEYS = [ANTHROPIC_KEY, GEMINI_KEY, CUSTOM_KEY];
-
-// Адреса Claude и Gemini — `defaultAddress` из Words (`APIConnection.swift`).
-const ANTHROPIC_ADDRESS = "https://api.anthropic.com";
-const GEMINI_ADDRESS = "https://generativelanguage.googleapis.com/v1beta";
-
-const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-
-/** Запись для Words по имени ключа; ключа нет или Custom API без адреса — `null`. */
-export function keyItem(
-	name: string,
-	values: Record<string, unknown>,
-): KeyItem | null {
-	const key = text(values[name]);
-	if (!key) return null;
-	if (name === ANTHROPIC_KEY)
-		return { provider: "anthropic", address: ANTHROPIC_ADDRESS, key };
-	if (name === GEMINI_KEY)
-		return { provider: "gemini", address: GEMINI_ADDRESS, key };
-	if (name === CUSTOM_KEY) {
-		const base = normalizeBase(text(values[CUSTOM_URL_KEY]));
-		if (!base) return null;
-		const model = text(values[CUSTOM_MODEL_KEY]);
-		return { provider: "openai", address: base, ...(model && { model }), key };
-	}
-	return null;
+interface LinkState {
+	link?: unknown;
+	features?: unknown;
+	keysChangedAt?: unknown;
 }
 
-/** Мост к Words умеет принимать ключи: последняя сверка — связь и `"keys"` в `features`. */
-export function canSendKeys(link: unknown): boolean {
-	const l = link as { link?: unknown; features?: unknown } | null | undefined;
+const hasFeature = (link: unknown, feature: string) => {
+	const l = link as LinkState | null | undefined;
 	return (
 		l?.link === "linked" &&
 		Array.isArray(l.features) &&
-		l.features.includes("keys")
+		l.features.includes(feature)
 	);
-}
+};
 
-/** Имя провайдера для журнала: значения ключей в консоль не попадают. */
-const providerOf = (name: string) =>
-	name === ANTHROPIC_KEY
-		? "anthropic"
-		: name === GEMINI_KEY
-			? "gemini"
-			: "custom";
+/** Мост к Words умеет принимать ключи: последняя сверка — связь и `"keys"` в `features`. */
+export const canSendKeys = (link: unknown) => hasFeature(link, "keys");
+
+/** Обмен в обе стороны включён в Words: `"keys-get"` в `features`. */
+export const canGetKeys = (link: unknown) => hasFeature(link, "keys-get");
 
 export interface KeySyncDeps {
-	get(keys: string[]): Promise<Record<string, unknown>>;
-	set(values: Record<string, unknown>): Promise<void>;
+	store: KeyStore;
 	/** Последнее состояние моста (`BRIDGE_KEY`). */
 	link(): Promise<unknown>;
 	put(items: KeyItem[]): Promise<BridgeResult<{ saved: number }>>;
+	pull(
+		known: KeyKnown[],
+	): Promise<BridgeResult<{ items: KeyItem[]; keysChangedAt: number }>>;
 	log?: (message: string) => void;
 }
 
-const VALUE_KEYS = [...SYNCED_KEYS, CUSTOM_URL_KEY, CUSTOM_MODEL_KEY];
-
 export function createKeySync(deps: KeySyncDeps) {
+	const { store } = deps;
 	const log = deps.log ?? ((message: string) => console.info(message));
 
-	const pendingOf = (values: Record<string, unknown>): string[] => {
-		const raw = values[KEYS_PENDING_KEY];
-		return Array.isArray(raw)
-			? raw.filter((n): n is string => SYNCED_KEYS.includes(n))
-			: [];
-	};
-
-	// Один проход за раз: смена ключа посреди отправки не теряется.
+	// Один проход за раз. Правка посреди отправки не теряется: в очередь её ставит `saveKey`.
 	let chain: Promise<void> = Promise.resolve();
 	const serial = (job: () => Promise<void>) => {
-		chain = chain
-			.then(job, job)
-			.catch((error: unknown) =>
-				console.warn("[Words EX] ключи в Words", error),
-			);
+		chain = chain.then(job, job).catch((error: unknown) =>
+			// Только имя ошибки: в тексте чужой ошибки мог бы оказаться ключ.
+			log(
+				`[Words EX] ключи: сбой ${error instanceof Error ? error.name : "unknown"}`,
+			),
+		);
 		return chain;
 	};
 
-	const add = async (names: string[]) => {
-		const values = await deps.get([KEYS_PENDING_KEY]);
-		const pending = pendingOf(values);
-		const next = [...new Set([...pending, ...names])];
-		if (next.length !== pending.length || !(KEYS_PENDING_KEY in values))
-			await deps.set({ [KEYS_PENDING_KEY]: next });
-	};
+	/** Прочитать, решить и записать под замком. */
+	const change = (rule: (values: Values) => Values) =>
+		store.lock(async () => {
+			const patch = rule(await store.get([...KEY_VALUES, KEYS_SEEN_KEY]));
+			if (Object.keys(patch).length) await store.set(patch);
+		});
 
+	/** Свои правки — в Words. */
 	const flushNow = async () => {
-		if (!canSendKeys(await deps.link())) return;
-		const values = await deps.get([KEYS_PENDING_KEY, ...VALUE_KEYS]);
-		const pending = pendingOf(values);
-		if (!pending.length) return;
-		const sent: { name: string; item: KeyItem }[] = [];
-		for (const name of pending) {
+		const link = await deps.link();
+		if (!canSendKeys(link)) return;
+		const values = await store.get(KEY_VALUES);
+		const done: KeyName[] = [];
+		const sent: { name: KeyName; item: KeyItem }[] = [];
+		for (const name of pendingOf(values)) {
 			const item = keyItem(name, values);
-			if (item) sent.push({ name, item });
+			// Слать нечего: ключа нет, он негоден или у Custom API нет адреса.
+			if (!item) done.push(name);
+			// Удаление без `"keys-get"` Words пропустит — ждёт в очереди.
+			else if (!item.removed || canGetKeys(link)) sent.push({ name, item });
 		}
-		// Ключа уже нет (или у Custom API нет адреса) — отправлять нечего.
-		const empty = pending.filter((n) => !sent.some((s) => s.name === n));
-		let done = empty;
 		if (sent.length) {
 			const result = await deps.put(sent.map((s) => s.item));
-			if (!result.ok) {
-				log(`[Words EX] ключи не ушли в Words: ${result.code}`);
-				if (empty.length) await drop(empty, values);
-				return;
+			if (!result.ok) log(`[Words EX] ключи не ушли в Words: ${result.code}`);
+			else {
+				// `saved` не смотрим: пропущенное Words старше того, что там, — придёт по `keys.get`.
+				done.push(...sent.map((s) => s.name));
+				log(
+					`[Words EX] ключи ушли в Words: ${sent.map((s) => providerOf(s.name)).join(", ")}`,
+				);
 			}
-			log(
-				`[Words EX] ключи ушли в Words: ${sent.map((s) => providerOf(s.name)).join(", ")}`,
-			);
-			done = [...empty, ...sent.map((s) => s.name)];
 		}
-		await drop(done, values);
+		if (!done.length) return;
+		// Из очереди — если ключ не правили, пока шла отправка.
+		const same = (name: KeyName, now: Values) =>
+			JSON.stringify(keyItem(name, now)) ===
+			JSON.stringify(keyItem(name, values));
+		await change((now) => ({
+			[KEYS_PENDING_KEY]: pendingOf(now).filter(
+				(name) => !(done.includes(name) && same(name, now)),
+			),
+		}));
 	};
 
-	/** Убрать из очереди отправленное, если ключ не сменили, пока шла отправка. */
-	const drop = async (names: string[], before: Record<string, unknown>) => {
-		const now = await deps.get([KEYS_PENDING_KEY, ...VALUE_KEYS]);
-		const same = (name: string) =>
-			JSON.stringify(keyItem(name, now)) ===
-			JSON.stringify(keyItem(name, before));
-		const left = pendingOf(now).filter((n) => !(names.includes(n) && same(n)));
-		await deps.set({ [KEYS_PENDING_KEY]: left });
+	/** Правки из Words — сюда. Только когда своя очередь ушла. */
+	const pullNow = async () => {
+		const link = await deps.link();
+		if (!canGetKeys(link)) return;
+		const { keysChangedAt } = link as LinkState;
+		const before = await store.get([...KEY_VALUES, KEYS_SEEN_KEY]);
+		if (pendingOf(before).length) return;
+		const host = customHost(before);
+		const seen = before[KEYS_SEEN_KEY] as
+			| { at?: unknown; host?: unknown }
+			| undefined;
+		if (seen && seen.at === keysChangedAt && seen.host === host) return;
+		const result = await deps.pull(knownKeys(before));
+		if (!result.ok) {
+			if (result.code !== "keys-off")
+				log(`[Words EX] ключи из Words не пришли: ${result.code}`);
+			return;
+		}
+		const { items, keysChangedAt: at } = result.value;
+		const taken: string[] = [];
+		await change((now) => {
+			let patch: Values = {};
+			let raced = false;
+			for (const item of items) {
+				const name = nameOf(item);
+				if (!name) continue;
+				// Пока ждали ответ, ключ правили здесь: эта правка новее. Спросим в следующий раз.
+				if (
+					JSON.stringify(markOf(now, name)) !==
+					JSON.stringify(markOf(before, name))
+				) {
+					raced = true;
+					continue;
+				}
+				const one = received({ ...now, ...patch }, item);
+				if (!Object.keys(one).length) continue;
+				patch = { ...patch, ...one };
+				taken.push(providerOf(name));
+			}
+			if (raced) return patch;
+			// Пустое место заполнилось — хост уже новый; сменил человек — спросим заново.
+			const nowHost = customHost({ ...now, ...patch });
+			const seenHost = customHost(now) === host ? nowHost : host;
+			return { ...patch, [KEYS_SEEN_KEY]: { at, host: seenHost } };
+		});
+		if (taken.length)
+			log(`[Words EX] ключи пришли из Words: ${taken.join(", ")}`);
 	};
 
 	return {
+		/** Запуск фона: ключи, введённые до М9, получают отметки; что ждёт — уходит. */
+		start: () => serial(() => change(adopt)).then(() => serial(flushNow)),
 		/**
-		 * Первый запуск: очереди ещё нет — в неё встают уже сохранённые ключи, чтобы ключ,
-		 * введённый до 27i-c, тоже оказался в Words.
-		 */
-		start: () =>
-			serial(async () => {
-				const values = await deps.get([KEYS_PENDING_KEY, ...SYNCED_KEYS]);
-				if (KEYS_PENDING_KEY in values) return;
-				await add(SYNCED_KEYS.filter((n) => text(values[n])));
-			}).then(() => serial(flushNow)),
-		/**
-		 * Изменились настройки: новый ключ — в очередь. Смена адреса или модели Custom API при
-		 * сохранённом ключе — тоже: в Words ключ лежит под хостом адреса.
+		 * Изменилось хранилище. Отправляем только правку ключа человеком — её узнаём по отметке:
+		 * тихая пришла из Words. Адрес и модель Custom API правкой ключа не считаются.
 		 */
 		changed: (changes: Record<string, { newValue?: unknown }>) => {
-			const names = new Set<string>();
-			for (const name of SYNCED_KEYS)
-				if (name in changes && text(changes[name]?.newValue)) names.add(name);
-			if (CUSTOM_URL_KEY in changes || CUSTOM_MODEL_KEY in changes)
-				names.add(CUSTOM_KEY);
-			if (!names.size) return chain;
-			return serial(() => add([...names])).then(() => serial(flushNow));
+			if (CUSTOM_URL_KEY in changes) void serial(() => change(bound));
+			const own = SYNCED_KEYS.some((name) => {
+				const mark = changes[markKey(name)]?.newValue as KeyMark | undefined;
+				return mark !== undefined && !mark.quiet;
+			});
+			return own ? serial(flushNow) : chain;
 		},
-		/** Мост сверился: можно отправить то, что ждёт. */
-		flush: () => serial(flushNow),
+		/** Мост сверился: своё — в Words, новое — оттуда. */
+		flush: () => serial(flushNow).then(() => serial(pullNow)),
 	};
 }

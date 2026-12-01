@@ -13,7 +13,13 @@ import { knownPackSchema } from "./wordspack-reader";
 
 export const BRIDGE_HOST = "com.words.bridge";
 
-export type BridgeOp = "hello" | "snapshot" | "push" | "remove" | "keys.put";
+export type BridgeOp =
+	| "hello"
+	| "snapshot"
+	| "push"
+	| "remove"
+	| "keys.put"
+	| "keys.get";
 
 export interface BridgeRequest {
 	v: 1;
@@ -169,6 +175,8 @@ const helloSchema = v.object({
 	libraryID: v.string(),
 	changedAt: v.string(),
 	features: v.optional(v.array(v.string())),
+	// Не число — как будто поля нет: из-за ключей сверка слов не падает.
+	keysChangedAt: v.fallback(v.optional(v.number()), undefined),
 });
 
 const snapshotSchema = v.object({
@@ -250,19 +258,48 @@ export function createNativeOutbound(
 	};
 }
 
-/** Ключ API для Words (27i-c, BRIDGE.md «Ключи из расширения»): Words его не включает сам. */
+type KeyProvider = "anthropic" | "gemini" | "openai";
+
+/** Ключ API или его удаление (BRIDGE.md «Ключи API»): `key` или `removed`. */
 export interface KeyItem {
-	provider: "anthropic" | "gemini" | "openai";
+	provider: KeyProvider;
 	address: string;
 	model?: string;
-	key: string;
+	key?: string;
+	removed?: true;
+	/** Когда ключ ввели, сменили или удалили; 0 — неизвестно. */
+	changedAt: number;
+}
+
+/** Что уже лежит в расширении, без самого ключа. */
+export interface KeyKnown {
+	provider: KeyProvider;
+	address: string;
+	changedAt: number;
 }
 
 const savedSchema = v.object({ saved: v.number() });
 
-/** `keys.put` поверх Native Messaging. Ошибки — значением, как у остальных команд. */
+const keyItemSchema = v.object({
+	provider: v.picklist(["anthropic", "gemini", "openai"]),
+	address: v.string(),
+	model: v.optional(v.string()),
+	key: v.optional(v.string()),
+	removed: v.optional(v.literal(true)),
+	changedAt: v.number(),
+});
+
+const keysSchema = v.object({
+	items: v.array(keyItemSchema),
+	keysChangedAt: v.number(),
+});
+
+/** `keys.put` и `keys.get` поверх Native Messaging. Ошибки — значением, как у остальных команд. */
 export function createNativeKeys(transport: BridgeTransport): {
 	put(items: KeyItem[]): Promise<BridgeResult<{ saved: number }>>;
+	get(
+		known: KeyKnown[],
+	): Promise<BridgeResult<{ items: KeyItem[]; keysChangedAt: number }>>;
 } {
 	return {
 		put: async (items) =>
@@ -273,6 +310,15 @@ export function createNativeKeys(transport: BridgeTransport): {
 					return r.success ? r.output : undefined;
 				},
 				"keys.put",
+			),
+		get: async (known) =>
+			checked(
+				await callBridge(transport, "keys.get", { known }),
+				(value) => {
+					const r = v.safeParse(keysSchema, value);
+					return r.success ? r.output : undefined;
+				},
+				"keys.get",
 			),
 	};
 }

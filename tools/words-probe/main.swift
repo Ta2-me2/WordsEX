@@ -63,7 +63,14 @@ do {
     var problems: [String] = []
     if !again.isEmpty { problems.append("повторный импорт что-то меняет") }
     if plan.profiles.count != 0 { problems.append("профиль en→ru не найден") }
-    if plan.entries.count != package.manifest.entries.count { problems.append("часть слов не попала в план") }
+    // Запись без значения Words нарочно не берёт (`Plan.incomplete`): фраза, у которой нет перевода.
+    let noMeaning = package.manifest.entries.count {
+        $0.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    if noMeaning > 0 { print("без значения, Words не возьмёт: \(noMeaning)") }
+    if plan.incomplete != noMeaning || plan.entries.count + noMeaning != package.manifest.entries.count {
+        problems.append("часть слов не попала в план")
+    }
     if plan.entries.contains(where: { $0.deckID == nil }) { problems.append("слово без колоды") }
     let pointed = Set(package.manifest.entries.flatMap(\.mediaFiles))
     if pointed != package.mediaFiles { problems.append("файл из words.json не найден в zip") }

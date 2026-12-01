@@ -101,12 +101,17 @@ describe("createKnownSync", () => {
 			summary: summary(AT2),
 			hello: async () => ({
 				ok: true,
-				value: { changedAt: AT2, features: ["ai", "keys"] },
+				value: {
+					changedAt: AT2,
+					features: ["ai", "keys"],
+					keysChangedAt: 7,
+				},
 			}),
 		});
 		expect(await t.sync()).toEqual({
 			link: "linked",
 			features: ["ai", "keys"],
+			keysChangedAt: 7,
 		});
 	});
 	it("changedAt тот же — snapshot не нужен", async () => {

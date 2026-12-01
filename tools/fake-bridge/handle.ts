@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 
 // Поддельный посредник по контракту docs/BRIDGE.md: `hello`, `snapshot`, `push`, `remove`,
-// `keys.put` (27i-c). `features` в `hello` — из `features.json` папки данных, если он есть.
+// `keys.put` и `keys.get` (27i-c, М9). `features` в `hello` — из `features.json` папки данных,
+// если он есть; `"keys-get"` там — выключатель «Share API keys with Words EX». Ключи «Words» —
+// `words-keys.json`, по записи на сервис.
 // `page-size.json` (число записей) — `snapshot` страницами (М8); без него — одной, как Words 1.x.
 
 const MAX_PACK = 60 * 1024 * 1024;
@@ -76,6 +78,9 @@ export function handle(
 			libraryID: "fake-library",
 			changedAt: snapshot.changedAt,
 			...(features && { features }),
+			...(features?.includes("keys-get") && {
+				keysChangedAt: latestChange(readKeys(dataDir)),
+			}),
 		});
 	}
 
@@ -124,7 +129,8 @@ export function handle(
 		return done(id, { queued: name });
 	}
 
-	// Ключи (27i-c): настоящий Words кладёт их в Keychain; подделка — в `keys.json` для тестов.
+	// Ключи (27i-c): настоящий Words кладёт их в Keychain; подделка пишет присланное в `keys.json`,
+	// а применённое — в `words-keys.json`, по правилам `APIKeySync.take`.
 	if (op === "keys.put") {
 		if (!validKeys(req.items))
 			return fail(id, "bad-request", "Нужен items: 1–10 ключей");
@@ -133,7 +139,21 @@ export function handle(
 			? (JSON.parse(readFileSync(file, "utf8")) as unknown[])
 			: [];
 		writeFileSync(file, JSON.stringify([...old, ...req.items]));
-		return done(id, { saved: req.items.length });
+		return done(id, {
+			saved: takeKeys(dataDir, req.items as KeyRecord[], sharing(dataDir)),
+		});
+	}
+
+	if (op === "keys.get") {
+		if (!validKnown(req.known))
+			return fail(id, "bad-request", "known — до 10 записей");
+		if (!sharing(dataDir))
+			return fail(id, "keys-off", "Обмен ключами не включён");
+		const records = readKeys(dataDir);
+		return done(id, {
+			items: giveKeys(records, req.known ?? []),
+			keysChangedAt: latestChange(records),
+		});
 	}
 
 	return fail(id, "bad-request", `Неизвестная операция: ${op}`);
@@ -189,6 +209,106 @@ function validAddress(address: unknown): boolean {
 	}
 }
 
+const validTime = (at: unknown) =>
+	typeof at === "number" && at >= 0 && at < 9e15;
+
+function validKnown(known: unknown): known is KeyRecord[] | undefined {
+	return (
+		known === undefined ||
+		(Array.isArray(known) &&
+			known.length <= 10 &&
+			known.every(
+				(k) =>
+					PROVIDERS.has(String(k?.provider)) &&
+					validAddress(k.address) &&
+					(k.changedAt === undefined || validTime(k.changedAt)),
+			))
+	);
+}
+
+/** Запись ключа «Words»: `key` или `removed`. */
+export interface KeyRecord {
+	provider: string;
+	address: string;
+	model?: string;
+	key?: string;
+	removed?: true;
+	changedAt?: number;
+}
+
+const account = (r: KeyRecord) =>
+	`${r.provider}@${new URL(r.address).hostname.toLowerCase()}`;
+const timeOf = (r: KeyRecord | undefined) => r?.changedAt ?? 0;
+const latestChange = (records: KeyRecord[]) =>
+	Math.max(0, ...records.map(timeOf));
+
+const json = (file: string): unknown =>
+	existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+const sharing = (dataDir: string) =>
+	((json(join(dataDir, "features.json")) as string[]) ?? []).includes(
+		"keys-get",
+	);
+const readKeys = (dataDir: string) =>
+	(json(join(dataDir, "words-keys.json")) as KeyRecord[]) ?? [];
+
+/** Как `APIKeySync.take`: новее — применить, ключ с неизвестным временем ничего не затирает. */
+function takeKeys(dataDir: string, items: KeyRecord[], shared: boolean) {
+	const records = new Map(readKeys(dataDir).map((r) => [account(r), r]));
+	let saved = 0;
+	for (const item of items) {
+		const own = records.get(account(item));
+		let at = Math.min(timeOf(item), Date.now());
+		if (at > 0) {
+			if (own && timeOf(own) >= at) continue;
+		} else {
+			if (item.removed || own) continue;
+			at = Date.now();
+		}
+		if (item.removed && (!shared || !own?.key)) continue;
+		const model = item.model ?? own?.model;
+		records.set(account(item), {
+			provider: item.provider,
+			address: item.address,
+			...(model && { model }),
+			...(item.removed ? { removed: true as const } : { key: item.key ?? "" }),
+			changedAt: at,
+		});
+		saved++;
+	}
+	writeFileSync(
+		join(dataDir, "words-keys.json"),
+		JSON.stringify([...records.values()]),
+	);
+	return saved;
+}
+
+/** Как `APIKeySync.give`: три места, только новее, удаление — только если место есть в `known`. */
+function giveKeys(records: KeyRecord[], known: KeyRecord[]): KeyRecord[] {
+	const theirs = new Map<string, number>();
+	for (const k of known)
+		theirs.set(account(k), Math.max(timeOf(k), theirs.get(account(k)) ?? 0));
+	const place = known.find((k) => k.provider === "openai");
+	const last = records
+		.filter(
+			(r) =>
+				r.provider === "openai" &&
+				r.key &&
+				new URL(r.address).protocol === "https:",
+		)
+		.sort((a, b) => timeOf(b) - timeOf(a))[0];
+	const openai = place ?? last;
+	const accounts = new Set([
+		"anthropic@api.anthropic.com",
+		"gemini@generativelanguage.googleapis.com",
+		...(openai ? [account(openai)] : []),
+	]);
+	return records.filter((r) => {
+		if (!accounts.has(account(r))) return false;
+		const at = theirs.get(account(r));
+		return at === undefined ? !r.removed : timeOf(r) > at;
+	});
+}
+
 function validKeys(items: unknown): items is unknown[] {
 	return (
 		Array.isArray(items) &&
@@ -200,9 +320,14 @@ function validKeys(items: unknown): items is unknown[] {
 			return (
 				PROVIDERS.has(String(item.provider)) &&
 				validAddress(item.address) &&
-				typeof key === "string" &&
-				key !== "" &&
-				key === key.trim() &&
+				(item.changedAt === undefined || validTime(item.changedAt)) &&
+				(item.removed === true
+					? key === undefined && item.changedAt !== undefined
+					: typeof key === "string" &&
+						key !== "" &&
+						key.length <= 4096 &&
+						key === key.trim() &&
+						!/[\p{Cc}\p{Cf}]/u.test(key)) &&
 				(item.model === undefined ||
 					(typeof item.model === "string" && item.model !== ""))
 			);
