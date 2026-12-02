@@ -19,7 +19,8 @@ export type BridgeOp =
 	| "push"
 	| "remove"
 	| "keys.put"
-	| "keys.get";
+	| "keys.get"
+	| "time.put";
 
 export interface BridgeRequest {
 	v: 1;
@@ -254,6 +255,34 @@ export function createNativeOutbound(
 				await callBridge(transport, "remove", { items }),
 				parse,
 				"remove",
+			),
+	};
+}
+
+/** Время Practice за день (BRIDGE.md «Время Practice»): вся сумма, а не прибавка. */
+export interface TimeItem {
+	learningCode: string;
+	nativeCode: string;
+	day: string;
+	seconds: number;
+}
+
+/** `time.put` поверх Native Messaging. */
+export function createNativeTime(transport: BridgeTransport): {
+	put(
+		device: string,
+		items: TimeItem[],
+	): Promise<BridgeResult<{ queued: string }>>;
+} {
+	return {
+		put: async (device, items) =>
+			checked(
+				await callBridge(transport, "time.put", { device, items }),
+				(value) => {
+					const r = v.safeParse(queuedSchema, value);
+					return r.success ? r.output : undefined;
+				},
+				"time.put",
 			),
 	};
 }

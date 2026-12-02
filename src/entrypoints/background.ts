@@ -26,6 +26,7 @@ import { serveBridgeProbe } from "../adapters/words/bridge-probe";
 import { serveOutbox } from "../adapters/words/bridge-push";
 import { serveBridgeSync } from "../adapters/words/bridge-sync";
 import { serveKeySync } from "../adapters/words/key-push";
+import { serveStudyTime } from "../adapters/words/time-push";
 import type { DictBundle, DictMeta } from "../core/dictionary";
 import {
 	loadMeanings,
@@ -201,7 +202,10 @@ export default defineBackground(() => {
 		drain();
 		sendKeys();
 	};
-	serveDb(db, dictionary, serveBridgeSync(db, dictionary, afterLinked), drain);
+	// Время Practice — в статистику Words (М10).
+	const sendTime = serveStudyTime();
+	const syncWords = serveBridgeSync(db, dictionary, afterLinked, sendTime);
+	serveDb(db, dictionary, syncWords, drain);
 	drain();
 	serveTabStatus();
 	serveAudioCollect(db, drain);

@@ -7,6 +7,7 @@ import {
 	createNativeBridge,
 	createNativeKeys,
 	createNativeOutbound,
+	createNativeTime,
 	type PortLike,
 	parseReply,
 	portTransport,
@@ -278,6 +279,38 @@ describe("createNativeOutbound", () => {
 				transport({ ok: false, code: "bad-request", error: "плохо" }),
 			).push("p", new Uint8Array()),
 		).toEqual({ ok: false, code: "bad-request", error: "плохо" });
+	});
+});
+
+describe("createNativeTime (М10)", () => {
+	const ITEM = {
+		learningCode: "en",
+		nativeCode: "ru",
+		day: "2026-12-02",
+		seconds: 90.5,
+	};
+	it("time.put шлёт device и items; ответ без queued — bad-reply", async () => {
+		const seen: BridgeRequest[] = [];
+		const answer = (value: unknown) =>
+			createNativeTime({
+				call: async (req) => {
+					seen.push(req);
+					return { v: 1, id: req.id, ok: true, value };
+				},
+				close: () => undefined,
+			});
+		expect(
+			await answer({ queued: "1-x.wordstime" }).put("dev", [ITEM]),
+		).toEqual({ ok: true, value: { queued: "1-x.wordstime" } });
+		expect(seen[0]).toMatchObject({
+			op: "time.put",
+			device: "dev",
+			items: [ITEM],
+		});
+		expect(await answer({}).put("dev", [ITEM])).toMatchObject({
+			ok: false,
+			code: "bad-reply",
+		});
 	});
 });
 

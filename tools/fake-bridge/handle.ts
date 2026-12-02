@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 
 // Поддельный посредник по контракту docs/BRIDGE.md: `hello`, `snapshot`, `push`, `remove`,
-// `keys.put` и `keys.get` (27i-c, М9). `features` в `hello` — из `features.json` папки данных,
+// `keys.put` и `keys.get` (27i-c, М9), `time.put` (М10). `features` в `hello` — из `features.json` папки данных,
 // если он есть; `"keys-get"` там — выключатель «Share API keys with Words EX». Ключи «Words» —
 // `words-keys.json`, по записи на сервис.
 // `page-size.json` (число записей) — `snapshot` страницами (М8); без него — одной, как Words 1.x.
@@ -156,6 +156,27 @@ export function handle(
 		});
 	}
 
+	// Время Practice (М10): файл `.wordstime` в `Inbox`, как у `BridgeHandler.time`.
+	if (op === "time.put") {
+		const { device, items } = req;
+		if (
+			typeof device !== "string" ||
+			!device ||
+			Buffer.byteLength(device) > 64 ||
+			!validTimes(items)
+		)
+			return fail(id, "bad-request", "Нужны device и items: 1–400 дней");
+		const inbox = join(dataDir, "Inbox");
+		mkdirSync(inbox, { recursive: true });
+		const name = `${newName()}.wordstime`;
+		writeFileSync(
+			join(inbox, `${name}.tmp`),
+			JSON.stringify({ v: 1, device, items }),
+		);
+		renameSync(join(inbox, `${name}.tmp`), join(inbox, name));
+		return done(id, { queued: name });
+	}
+
 	return fail(id, "bad-request", `Неизвестная операция: ${op}`);
 }
 
@@ -186,6 +207,32 @@ function snapshotPage(
 		entries: snapshot.entries.slice(from, to),
 		...(to < total && { next: String(to) }),
 	});
+}
+
+function validTimes(items: unknown): boolean {
+	const text = (value: unknown) => typeof value === "string" && value !== "";
+	const isDay = (value: unknown) => {
+		if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+			return false;
+		const date = new Date(`${value}T12:00:00Z`);
+		return (
+			!Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+		);
+	};
+	return (
+		Array.isArray(items) &&
+		items.length >= 1 &&
+		items.length <= 400 &&
+		items.every(
+			(item) =>
+				text(item?.learningCode) &&
+				text(item.nativeCode) &&
+				isDay(item.day) &&
+				typeof item.seconds === "number" &&
+				item.seconds >= 0 &&
+				item.seconds <= 86_400,
+		)
+	);
 }
 
 const PROVIDERS = new Set(["anthropic", "gemini", "openai"]);

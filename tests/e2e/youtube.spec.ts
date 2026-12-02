@@ -6793,3 +6793,185 @@ test("Д5: попап субтитров после игры — как рань
 		await expect(savedWords(page)).toHaveText(["dogs"]);
 	});
 });
+
+// Этап М10: время Practice — в статистику Words (`time.put`, `"time"` в `hello`).
+interface StoredTime {
+	device?: string;
+	triedAt?: number;
+	days: {
+		learningCode: string;
+		nativeCode: string;
+		day: string;
+		ms: number;
+		sent?: number;
+	}[];
+}
+
+/** Хранилище фона: панель расширения сама сверяется с Words, а здесь нужен тихий взгляд. */
+async function studyTime(context: BrowserContext, patch?: Partial<StoredTime>) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async (change) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					local: {
+						get(k: string): Promise<Record<string, StoredTime | undefined>>;
+						set(v: object): Promise<void>;
+					};
+				};
+			};
+		};
+		const key = "words-ex:study-time";
+		const now = (await chrome.storage.local.get(key))[key];
+		if (change && now)
+			await chrome.storage.local.set({ [key]: { ...now, ...change } });
+		return now;
+	}, patch);
+}
+
+async function storedValue(context: BrowserContext, key: string) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(async (name) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					local: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		return (await chrome.storage.local.get(name))[name];
+	}, key);
+}
+
+const timeFiles = (dataDir: string) =>
+	inboxFiles(dataDir).filter((name) => name.endsWith(".wordstime"));
+const readTime = (dataDir: string, name: string) =>
+	JSON.parse(readFileSync(join(dataDir, "Inbox", name), "utf8")) as {
+		v: number;
+		device: string;
+		items: {
+			learningCode: string;
+			nativeCode: string;
+			day: string;
+			seconds: number;
+		}[];
+	};
+const features = (dataDir: string, list: string[]) =>
+	writeFileSync(join(dataDir, "features.json"), JSON.stringify(list));
+const today = () => {
+	const d = new Date();
+	const two = (n: number) => String(n).padStart(2, "0");
+	return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+
+test('М10: время ответов уходит в Words на выходе из игры; Words без "time" — ждёт; ничего нового — не шлём', async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			features(bridge.dataDir, ["keys"]);
+			const { page } = await openPractice(context);
+			await startPractice(page);
+			await answer(page, "red cats sleep here");
+			await answer(page, "blue dogs run");
+			const hellos = () => bridge.log().filter((l) => l.op === "hello").length;
+			const played = hellos();
+			await page.getByTestId("practice-stop").click();
+			await expect.poll(() => practiceTraces(page)).toBe(0);
+
+			// Words ещё не умеет время: выход из игры будит сверку, суммы ждут.
+			await expect.poll(hellos).toBeGreaterThan(played);
+			await page.waitForTimeout(500);
+			const kept = await studyTime(context);
+			expect(kept?.device).toMatch(/^[0-9a-f-]{36}$/);
+			expect(kept?.days).toHaveLength(1);
+			const day = kept?.days[0];
+			expect(day).toMatchObject({
+				learningCode: "en",
+				nativeCode: "ru",
+				day: today(),
+			});
+			expect(day?.ms).toBeGreaterThan(0);
+			expect(day?.sent).toBeUndefined();
+			expect(bridge.log().some((l) => l.op === "time.put")).toBe(false);
+
+			// Words научился: возврат на вкладку — сверка — сумма дня в Inbox.
+			features(bridge.dataDir, ["keys", "time"]);
+			await returnToTab(page);
+			await expect.poll(() => timeFiles(bridge.dataDir)).toHaveLength(1);
+			const [name = ""] = timeFiles(bridge.dataDir);
+			expect(readTime(bridge.dataDir, name)).toEqual({
+				v: 1,
+				device: kept?.device,
+				items: [
+					{
+						learningCode: "en",
+						nativeCode: "ru",
+						day: today(),
+						seconds: Math.round(day?.ms ?? 0) / 1000,
+					},
+				],
+			});
+			await expect
+				.poll(async () => (await studyTime(context))?.days[0]?.sent)
+				.toBe(Math.round(day?.ms ?? 0) / 1000);
+
+			// Ничего нового: сверка идёт, время — нет, даже через минуту.
+			await studyTime(context, { triedAt: Date.now() - 120_000 });
+			const before = hellos();
+			await returnToTab(page);
+			await expect.poll(hellos).toBeGreaterThan(before);
+			await page.waitForTimeout(500);
+			expect(bridge.log().filter((l) => l.op === "time.put")).toHaveLength(1);
+		},
+		{ snapshot: bridgeSnapshot(["run"], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("М10: профиля под «Meanings in» в Words нет — время всё равно уходит; сбой моста — ждёт и уходит потом", async () => {
+	test.setTimeout(90_000);
+	const snapshot = bridgeSnapshot(["run"], "2026-11-04T10:00:00Z");
+	snapshot.profiles = [{ id: "P", learningCode: "en", nativeCode: "de" }];
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			features(bridge.dataDir, ["time"]);
+			// Посредник не может создать Inbox: на месте папки — файл.
+			const inbox = join(bridge.dataDir, "Inbox");
+			writeFileSync(inbox, "");
+			const { page } = await openPractice(context);
+			await startPractice(page);
+			await answer(page, "red cats sleep here");
+			await page.getByTestId("practice-stop").click();
+			const puts = () => bridge.log().filter((l) => l.op === "time.put").length;
+			await expect.poll(puts).toBe(1);
+			await expect
+				.poll(async () => (await studyTime(context))?.triedAt)
+				.toBeGreaterThan(0);
+			const kept = await studyTime(context);
+			expect(kept?.days[0]?.sent).toBeUndefined();
+			expect(await storedValue(context, "words-ex:bridge")).toMatchObject({
+				link: "error",
+				code: "no-profile",
+			});
+
+			// Посредник ожил; минута прошла — то же время уходит.
+			await rm(inbox);
+			await studyTime(context, { triedAt: Date.now() - 120_000 });
+			await returnToTab(page);
+			await expect.poll(() => timeFiles(bridge.dataDir)).toHaveLength(1);
+			const [name = ""] = timeFiles(bridge.dataDir);
+			expect(readTime(bridge.dataDir, name).items).toEqual([
+				expect.objectContaining({
+					day: today(),
+					seconds: Math.round(kept?.days[0]?.ms ?? 0) / 1000,
+				}),
+			]);
+		},
+		{ snapshot },
+	);
+});

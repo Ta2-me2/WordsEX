@@ -20,6 +20,8 @@ export function serveBridgeSync(
 	dictionary: Promise<unknown>,
 	/** После удачной сверки: связь есть, можно разобрать очередь отправки (М4). */
 	afterLinked?: () => void,
+	/** После каждого удачного `hello`. */
+	onHello?: (features: readonly string[] | undefined) => void,
 ): () => void {
 	const bridge = createNativeBridge(
 		sendTransport((host, message) =>
@@ -33,6 +35,7 @@ export function serveBridgeSync(
 			return isKnownSummary(value) ? value : undefined;
 		},
 		native: () => meaningsLang.peek(),
+		onHello: ({ features }) => onHello?.(features),
 		apply: async (terms, changedAt, present) => {
 			const native = meaningsLang.peek();
 			await saveKnown(db, dictionary, terms, "Words", changedAt, native);

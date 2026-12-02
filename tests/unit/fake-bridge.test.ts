@@ -190,6 +190,57 @@ it("remove: пустой список, 201 запись, нет поля, не �
 	expect(existsSync(join(dir, "Inbox"))).toBe(false);
 });
 
+const DAY = {
+	learningCode: "en",
+	nativeCode: "ru",
+	day: "2026-12-02",
+	seconds: 90.5,
+};
+
+it("time.put (М10): файл .wordstime в Inbox, как его читает Words", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const ok = await host.ask({
+		v: 1,
+		id: "1",
+		op: "time.put",
+		device: "chrome-1",
+		items: [DAY],
+	});
+	expect(ok).toMatchObject({ ok: true });
+	const files = readdirSync(join(dir, "Inbox"));
+	expect(files).toHaveLength(1);
+	expect(files[0]).toMatch(/^\d{13}-[0-9a-f-]{36}\.wordstime$/);
+	expect((ok.value as { queued: string }).queued).toBe(files[0]);
+	expect(
+		JSON.parse(readFileSync(join(dir, "Inbox", files[0] ?? ""), "utf8")),
+	).toEqual({ v: 1, device: "chrome-1", items: [DAY] });
+});
+
+it("time.put: не по контракту — bad-request, Inbox пуст", async () => {
+	const dir = tmp();
+	const host = start(dir);
+	const bad: [unknown, unknown][] = [
+		["", [DAY]],
+		[1, [DAY]],
+		["x".repeat(65), [DAY]],
+		["d", []],
+		["d", Array.from({ length: 401 }, () => DAY)],
+		["d", [{ ...DAY, day: "2026-02-30" }]],
+		["d", [{ ...DAY, day: "2026-2-2" }]],
+		["d", [{ ...DAY, seconds: -1 }]],
+		["d", [{ ...DAY, seconds: 86_401 }]],
+		["d", [{ ...DAY, seconds: "1" }]],
+		["d", [{ ...DAY, nativeCode: "" }]],
+		["d", "x"],
+	];
+	for (const [device, items] of bad)
+		expect(
+			await host.ask({ v: 1, id: "1", op: "time.put", device, items }),
+		).toMatchObject({ ok: false, code: "bad-request" });
+	expect(existsSync(join(dir, "Inbox"))).toBe(false);
+});
+
 it("connect: три запроса в одном процессе, выход по закрытию stdin", async () => {
 	const dir = tmp();
 	writeFileSync(

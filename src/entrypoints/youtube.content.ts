@@ -24,6 +24,7 @@ import {
 	createTranslatorPack,
 } from "../adapters/translators/pack";
 import { requestBridgeSync } from "../adapters/words/bridge-client";
+import { addPracticeTime } from "../adapters/words/time-client";
 import { createCollection } from "../core/collection";
 import type { Cue } from "../core/cues";
 import {
@@ -58,6 +59,7 @@ import {
 	PRACTICE_KEY,
 } from "../core/practice/settings";
 import type { Muted } from "../core/practice/sounds";
+import { keepTime } from "../core/practice/time";
 import { mountPracticePanel } from "../core/practice/ui/mount";
 import {
 	createPracticePopup,
@@ -299,6 +301,12 @@ export default defineContentScript({
 					},
 					cues: () => session.context().cues,
 				});
+				const time = keepTime({
+					runner,
+					add: addPracticeTime,
+					native: () => meaningsLang.peek(),
+					send: () => void requestBridgeSync(),
+				});
 				practicePopup ??= createPracticePopup(words, translation);
 				const panel = mountPracticePanel({
 					title: now?.title ?? "",
@@ -317,6 +325,7 @@ export default defineContentScript({
 				return {
 					...panel,
 					destroy() {
+						time.destroy();
 						progress.destroy();
 						panel.destroy();
 					},

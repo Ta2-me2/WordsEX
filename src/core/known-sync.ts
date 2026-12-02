@@ -5,7 +5,7 @@ import {
 	knownTerms,
 	SYNC_VERSION,
 } from "./known";
-import type { BridgeResult, WordsBridge } from "./ports";
+import type { BridgeHello, BridgeResult, WordsBridge } from "./ports";
 
 // Известные слова из Words через мост (этап М3, docs/BRIDGE.md): `hello` → при новом
 // `changedAt` `snapshot` → тот же `knownTerms`, что у файла. Ядро не знает о браузере.
@@ -98,6 +98,8 @@ export function createKnownSync(deps: {
 		present: ReadonlySet<string>,
 	): Promise<void>;
 	setLink(link: BridgeLink): Promise<void>;
+	/** Words ответил. Чтение слов дальше может и не выйти: времени Practice оно не нужно (М10). */
+	onHello?: (hello: BridgeHello) => void;
 	/** Язык значений (27h): сверяемся с профилем Words этого языка. Нет — русский. */
 	native?: () => "ru" | "en";
 }): { sync(): Promise<BridgeLink> } {
@@ -110,6 +112,7 @@ export function createKnownSync(deps: {
 		try {
 			const hello = await deps.bridge.hello();
 			if (!hello.ok) return finish(linkOf(hello.code, hello.error));
+			deps.onHello?.(hello.value);
 			const { features, keysChangedAt } = hello.value;
 			const linked: BridgeLink = {
 				link: "linked",

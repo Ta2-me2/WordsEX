@@ -38,6 +38,7 @@ function setup(
 		snapshot?: () => Promise<BridgeResult<KnownPack & { changedAt: string }>>;
 		summary?: KnownSummary;
 		apply?: () => Promise<void>;
+		onHello?: () => void;
 	} = {},
 ) {
 	const hello = vi.fn(
@@ -67,6 +68,7 @@ function setup(
 			present.push(terms2);
 		},
 		setLink: async (link) => void links.push(link),
+		...(over.onHello && { onHello: over.onHello }),
 	});
 	return { sync: sync.sync, hello, snapshot, applied, links, present };
 }
@@ -189,6 +191,21 @@ describe("createKnownSync", () => {
 		});
 		expect(await t.sync()).toMatchObject({ link: "error", code: "no-profile" });
 		expect(t.applied).toEqual([]);
+	});
+	it("onHello — после удачного hello, даже если слова потом не прочитались (М10)", async () => {
+		const heard: string[] = [];
+		const t = setup({
+			onHello: () => void heard.push("hello"),
+			snapshot: async () => fail("too-big"),
+		});
+		expect(await t.sync()).toMatchObject({ link: "error" });
+		expect(heard).toEqual(["hello"]);
+		const absent = setup({
+			onHello: () => void heard.push("absent"),
+			hello: async () => fail("no-host"),
+		});
+		await absent.sync();
+		expect(heard).toEqual(["hello"]);
 	});
 	it("пустая библиотека — apply с пустыми списками", async () => {
 		const t = setup({
