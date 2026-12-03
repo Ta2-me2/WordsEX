@@ -12,10 +12,16 @@ import type { Deck, Game, Turn } from "../game";
 import type { PracticeTranslation } from "../line";
 import { type Resume, resumeOf } from "../memory";
 import type { PracticeProgress } from "../progress";
-import { activeStage, HERE_MIN_MS, type PracticeRunner } from "../runner";
+import {
+	activeStage,
+	type Command,
+	HERE_MIN_MS,
+	type PracticeRunner,
+} from "../runner";
 import type { PracticeSettingsControl } from "../settings";
 import { partOf, resumeShare, shareOf } from "../share";
 import { type Muted, NO_MUTED } from "../sounds";
+import type { PracticeAi, PracticeTalk, TalkCommand } from "../talk";
 import { type Boxes, createBoxes } from "./boxes";
 import { type KeyContext, keyAction, screenOf } from "./keys";
 import { PlayScreen } from "./PlayScreen";
@@ -36,6 +42,8 @@ export interface PracticePanelDeps {
 	translation: PracticeTranslation;
 	/** Попап слов проверенной фразы; один на вкладку. */
 	popup?: PracticePopup;
+	/** ИИ для объяснения ошибок и вопросов о фразе (Д6). */
+	ai?: PracticeAi;
 	blur: Signal<boolean>;
 	onStop(): void;
 }
@@ -79,6 +87,10 @@ export interface PanelControl {
 	resume: ReadonlySignal<Resume | null>;
 	/** Без `how` — как по Return: продолжить, нечего — начать. */
 	begin(how?: "start" | "here" | "continue"): void;
+	/** Разговор о проверенной фразе. */
+	talk: PracticeTalk;
+	/** Пункт помощи или вопрос ИИ. */
+	pick(command: Command | TalkCommand): void;
 	focus(): void;
 	onKey(event: KeyboardEvent): void;
 	onMouseDown(event: MouseEvent): void;
@@ -87,6 +99,7 @@ export interface PanelControl {
 export function createPanelControl(
 	deps: PracticePanelDeps,
 	root: HTMLElement,
+	talk: PracticeTalk,
 ): PanelControl {
 	const { runner, settings, subtitles, progress } = deps;
 	const boxes = createBoxes();
@@ -176,7 +189,14 @@ export function createPanelControl(
 				game.stage.kind === "finished" && game.stage.summary.missed.length > 0,
 			nextRound: runner.nextLines.peek() > 0,
 			outro: runner.outro.peek(),
+			talk: talk.ready.peek(),
 		};
+	};
+
+	const pick = (command: Command | TalkCommand) => {
+		if (command === "explain") talk.explain();
+		else if (command === "ask") talk.on.openChat();
+		else runner.send(command);
 	};
 
 	const move = (from: number, by: 1 | -1, caret: "start" | "end") => {
@@ -194,6 +214,8 @@ export function createPanelControl(
 		here: hereMs,
 		resume,
 		begin,
+		talk,
+		pick,
 		focus,
 		onKey(event) {
 			const ctx = contextOf(event);
@@ -213,6 +235,7 @@ export function createPanelControl(
 			}
 			event.preventDefault();
 			if (action.type === "command") runner.send(action.command);
+			else if (action.type === "talk") pick(action.command);
 			else if (action.type === "begin") begin();
 			else if (action.type === "done") {
 				// Выход снимет защиту посреди этого нажатия.
@@ -243,8 +266,19 @@ export function createPanelControl(
 
 /** Панель игры под видео (F16). */
 export function Panel({ control }: { control: PanelControl }) {
-	const { deps, boxes, menu, asked, canBegin, here, resume, begin, focus } =
-		control;
+	const {
+		deps,
+		boxes,
+		menu,
+		asked,
+		canBegin,
+		here,
+		resume,
+		begin,
+		focus,
+		talk,
+		pick,
+	} = control;
 	const { title, runner, settings, progress, translation, blur, onStop } = deps;
 	const game = runner.game.value;
 	const { stage } = game;
@@ -350,12 +384,14 @@ export function Panel({ control }: { control: PanelControl }) {
 					menu={menu}
 					translation={translation}
 					popup={deps.popup}
+					talk={talk}
 					onAnswered={focus}
 					onHelp={(command) => {
 						menu.value = false;
-						runner.send(command);
-						// Пункта под фокусом больше нет.
+						// Пункта под фокусом больше нет. До `pick`: поле вопроса берёт фокус после
+						// отрисовки, и `focus` не должен его отобрать.
 						focus();
+						pick(command);
 					}}
 				/>
 			)}

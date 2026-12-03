@@ -16,48 +16,48 @@ export const POPUP_STYLE = `/* Попап — над словами (z-index): �
 .pop[data-idiom], .pop[data-phrase] { max-width: 22em; }
 /* Объяснение реплики (этап 15): по клику по слову попап шире, текст слева. */
 .pop[data-wide] { max-width: 22em; }
-.pop .explanation {
+:is(.pop, .talk) .explanation {
 	display: flex; align-items: flex-start; gap: 0.5em;
 	margin-top: 0.35em; padding-top: 0.4em; border-top: 1px solid rgba(255, 255, 255, 0.35);
 	text-align: left; font: 400 16px/1.4 system-ui, sans-serif;
 }
 /* Ответ компаньона (27c): реплика рядом с ним, появляется вместе с первыми словами. */
-.pop .thread {
+:is(.pop, .talk) .thread {
 	flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.4em;
 	max-height: 14em; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
-.pop .say { padding-top: 0.1em; animation: say-in 0.18s ease-out both; }
+:is(.pop, .talk) .say { padding-top: 0.1em; animation: say-in 0.18s ease-out both; }
 /* Компаньон думает (27c): три точки по очереди подпрыгивают рядом с ним. */
 /* По середине компаньона (34 px): точки на уровне его глаз. */
-.pop .dots { display: flex; gap: 0.3em; padding: 0.95em 0.1em 0.5em; animation: say-in 0.18s ease-out both; }
-.pop .dots i {
+:is(.pop, .talk) .dots { display: flex; gap: 0.3em; padding: 0.95em 0.1em 0.5em; animation: say-in 0.18s ease-out both; }
+:is(.pop, .talk) .dots i {
 	width: 0.38em; height: 0.38em; border-radius: 50%; background: rgba(255, 255, 255, 0.85);
 	animation: dot-bounce 1.1s ease-in-out infinite;
 }
-.pop .dots i:nth-child(2) { animation-delay: 0.15s; }
-.pop .dots i:nth-child(3) { animation-delay: 0.3s; }
+:is(.pop, .talk) .dots i:nth-child(2) { animation-delay: 0.15s; }
+:is(.pop, .talk) .dots i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes dot-bounce {
 	0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
 	30% { transform: translateY(-0.3em); opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .pop .dots i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.pop, .talk) .dots i { animation: none; } }
 /* Клик по ответу — мини-чат (27d): подсказка только при наведении, карточка не шумит. */
-.pop .say[data-askable] { cursor: pointer; margin: -0.15em -0.35em; padding: 0.25em 0.35em 0.15em; border-radius: 6px; }
-.pop .say[data-askable]:hover { background: rgba(255, 255, 255, 0.12); }
-.pop .say[data-askable]:hover::after {
+:is(.pop, .talk) .say[data-askable] { cursor: pointer; margin: -0.15em -0.35em; padding: 0.25em 0.35em 0.15em; border-radius: 6px; }
+:is(.pop, .talk) .say[data-askable]:hover { background: rgba(255, 255, 255, 0.12); }
+:is(.pop, .talk) .say[data-askable]:hover::after {
 	content: "Ask a follow-up ›"; display: block; margin-top: 0.2em; font-size: 12px; opacity: 0.75;
 }
 .pop[data-chat] { max-width: 24em; }
-.pop .q {
+:is(.pop, .talk) .q {
 	align-self: flex-end; max-width: 85%; padding: 0.2em 0.6em; border-radius: 10px 10px 2px 10px;
 	background: rgba(255, 255, 255, 0.18); font-size: 15px; animation: say-in 0.18s ease-out both;
 }
-.pop .ask {
+:is(.pop, .talk) .ask {
 	all: unset; box-sizing: border-box; width: 100%; margin-top: 0.1em; padding: 0.35em 0.6em;
 	border-radius: 8px; background: rgba(0, 0, 0, 0.24); color: #fff; cursor: text;
 	font: 400 15px/1.3 system-ui, sans-serif; user-select: text; -webkit-user-select: text;
 }
-.pop .ask::placeholder { color: rgba(255, 255, 255, 0.6); }
+:is(.pop, .talk) .ask::placeholder { color: rgba(255, 255, 255, 0.6); }
 @keyframes say-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
 /* Низ попапа (F6, этап 17): «+», после сохранения ✓ в зелёной рамке. Рамка вспыхивает один раз. */
 .pop .foot {

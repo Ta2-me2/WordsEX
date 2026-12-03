@@ -9,8 +9,9 @@ import { createPracticeSettings } from "../../src/core/practice/settings";
 import { mountPracticePanel } from "../../src/core/practice/ui/mount";
 import { clockText } from "../../src/core/practice/ui/StartScreen";
 import { spentText } from "../../src/core/practice/ui/Summary";
+import type { SceneAnswer } from "../../src/core/scene";
 import type { PackState } from "../../src/core/translate-runner";
-import type { CueTranslation } from "../../src/core/translation";
+import type { ChatRequest, CueTranslation } from "../../src/core/translation";
 
 const TRACK: Subtitles = {
 	kind: "track",
@@ -29,6 +30,8 @@ function setup(
 		row?: PracticeRow;
 		ready?: boolean;
 		pack?: PackState;
+		/** Ключ ИИ есть (Д6). */
+		ai?: boolean;
 	} = {},
 ) {
 	const { asr = false, texts = ["Red cats sleep.", "Blue dogs."] } = opts;
@@ -69,6 +72,13 @@ function setup(
 		gesture: vi.fn(),
 	};
 	const onStop = vi.fn();
+	const chat = vi.fn(
+		async (req: ChatRequest): Promise<SceneAnswer> => ({
+			kind: "text",
+			text: `Ответ: ${req.turns.at(-1)?.text ?? ""}`,
+			cached: false,
+		}),
+	);
 	const panel = mountPracticePanel({
 		title: "A clip",
 		subtitles,
@@ -105,6 +115,7 @@ function setup(
 			destroy: () => {},
 		},
 		translation,
+		...(opts.ai && { ai: { scene: { chat }, ready: signal(true) } }),
 		blur,
 		onStop,
 	});
@@ -159,6 +170,7 @@ function setup(
 		},
 		row,
 		onStop,
+		chat,
 		get,
 		active,
 		boxes,
@@ -796,6 +808,129 @@ describe("меню помощи", () => {
 		s.runner.send("check");
 		await tick();
 		expect(s.get("menu")).toBeNull();
+	});
+});
+
+describe("ИИ в игре (Д6)", () => {
+	const names = (s: ReturnType<typeof setup>) =>
+		[...s.shadow.querySelectorAll(".menu button span")].map(
+			(el) => el.textContent,
+		);
+	const footer = (s: ReturnType<typeof setup>) =>
+		[...s.shadow.querySelectorAll("footer > button, footer > .help")].length;
+	const card = (s: ReturnType<typeof setup>) =>
+		s.shadow.querySelector('[data-testid="practice-chat"]');
+	const input = (s: ReturnType<typeof setup>) =>
+		s.shadow.querySelector<HTMLInputElement>('[data-testid="chat-input"]');
+	const root = (s: ReturnType<typeof setup>) => s.shadow.querySelector(".root");
+	const marked = async (opts: Parameters<typeof setup>[0], typed: string) => {
+		const s = await play(opts);
+		await s.insert(typed);
+		await s.key("Enter");
+		return s;
+	};
+	const menu = async (s: ReturnType<typeof setup>) => {
+		s.get("help")?.click();
+		await tick();
+		return names(s);
+	};
+
+	it("без ключа — пунктов нет, ⌥↑ и ⌥↓ не перехватываются", async () => {
+		const s = await marked({}, "red dogs");
+		expect(await menu(s)).toEqual(["Slower", "Skip line"]);
+		expect(await s.key("ArrowUp", { altKey: true })).toBe(false);
+		expect(await s.key("ArrowDown", { altKey: true })).toBe(false);
+		expect(card(s)).toBeNull();
+		expect(s.chat).not.toHaveBeenCalled();
+	});
+
+	it("с ключом и ошибкой — оба пункта; всё верно — только вопрос", async () => {
+		const s = await marked({ ai: true }, "red dogs");
+		expect(footer(s)).toBe(3);
+		expect(await menu(s)).toEqual([
+			"Explain my mistakes",
+			"Ask about this line",
+			"Slower",
+			"Skip line",
+		]);
+		const right = await marked({ ai: true }, "red cats sleep");
+		expect(await menu(right)).toEqual([
+			"Ask about this line",
+			"Slower",
+			"Skip line",
+		]);
+	});
+
+	it("«Explain my mistakes» из меню — карточка, меню закрыто, фокус на панели", async () => {
+		const s = await marked({ ai: true }, "red dogs");
+		await menu(s);
+		s.get("explain")?.focus();
+		s.get("explain")?.click();
+		await tick();
+		expect(card(s)).not.toBeNull();
+		expect(s.get("menu")).toBeNull();
+		expect(s.shadow.activeElement).toBe(root(s));
+		expect(s.chat).toHaveBeenCalledTimes(1);
+		expect(s.chat.mock.calls[0]?.[0].dictation).toContain(
+			"expected “cats”, typed “dogs”",
+		);
+		await vi.waitFor(() =>
+			expect(
+				s.shadow.querySelector('[data-testid="chat-question"]')?.textContent,
+			).toBe("Explain my mistakes"),
+		);
+		expect(await menu(s)).toEqual([
+			"Ask about this line",
+			"Slower",
+			"Skip line",
+		]);
+	});
+
+	it("⌥↓ — поле вопроса; Enter спрашивает, Esc закрывает", async () => {
+		const s = await marked({ ai: true }, "red dogs");
+		expect(await s.key("ArrowDown", { altKey: true })).toBe(true);
+		await vi.waitFor(() => expect(s.shadow.activeElement).toBe(input(s)));
+		const field = input(s);
+		if (!field) throw new Error("нет поля");
+		field.value = "Why?";
+		field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+		await tick();
+		await s.key("Enter");
+		expect(s.chat).toHaveBeenCalledTimes(1);
+		expect(s.chat.mock.calls[0]?.[0].turns).toEqual([
+			{ role: "user", text: "Why?" },
+		]);
+		expect(s.runner.game.value.stage.kind).toBe("marked");
+		expect(s.panel.escape()).toBe(true);
+		await tick();
+		expect(input(s)).toBeNull();
+		expect(s.shadow.activeElement).toBe(root(s));
+		expect(s.panel.escape()).toBe(false);
+		expect(card(s)).not.toBeNull();
+	});
+
+	it("⌥↑ — объяснение; Return — следующая фраза без карточки", async () => {
+		const s = await marked({ ai: true }, "red dogs");
+		expect(await s.key("ArrowUp", { altKey: true })).toBe(true);
+		expect(s.chat).toHaveBeenCalledTimes(1);
+		expect(card(s)).not.toBeNull();
+		await s.key("Enter");
+		expect(s.runner.game.value.stage.kind).not.toBe("marked");
+		expect(card(s)).toBeNull();
+	});
+
+	it("реклама прячет карточку, потом она на месте", async () => {
+		const s = await marked({ ai: true }, "red dogs");
+		await s.key("ArrowUp", { altKey: true });
+		expect(card(s)).not.toBeNull();
+		s.runner.setAd(true);
+		await tick();
+		expect(s.get("ad")).not.toBeNull();
+		expect(card(s)).toBeNull();
+		s.runner.setAd(false);
+		await tick();
+		expect(card(s)).not.toBeNull();
+		expect(s.chat).toHaveBeenCalledTimes(1);
 	});
 });
 

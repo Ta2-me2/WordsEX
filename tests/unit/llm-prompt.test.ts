@@ -8,6 +8,7 @@ import { parseTtml } from "../../src/core/formats/ttml";
 import {
 	BATCH_SYSTEM,
 	batchText,
+	chatText,
 	explainText,
 	lookupText,
 	prepBlock,
@@ -153,6 +154,44 @@ describe("lookupText и explainText", () => {
 	it("на краю дорожки соседей меньше, пустой раздел не пишется", () => {
 		expect(explainText(around("0", 3))).toBe(
 			["Line:\nLine 0", "Context after:\nLine 1\nLine 2\nLine 3"].join("\n\n"),
+		);
+	});
+
+	const talk = [
+		{ role: "assistant" as const, text: "Объяснение." },
+		{ role: "user" as const, text: "А почему?" },
+	];
+
+	it("чат попапа: сцена, слово клика, разговор — как раньше", () => {
+		expect(chatText({ ...around("4", 1), term: "Line", turns: talk })).toBe(
+			[
+				"Context before:\nLine 3",
+				"Line:\nLine 4",
+				"Context after:\nLine 5",
+				"Clicked word: Line",
+				"Conversation:\nYou: Объяснение.\nLearner: А почему?",
+			].join("\n\n"),
+		);
+		expect(chatText({ ...around("0", 1), turns: talk })).toBe(
+			[
+				"Line:\nLine 0",
+				"Context after:\nLine 1",
+				"Conversation:\nYou: Объяснение.\nLearner: А почему?",
+			].join("\n\n"),
+		);
+	});
+
+	it("чат игры (Д6): отчёт — между сценой и разговором", () => {
+		const dictation =
+			"Dictated phrase: Line 4\nThe learner typed every word right.";
+		expect(chatText({ ...around("4", 1), dictation, turns: talk })).toBe(
+			[
+				"Context before:\nLine 3",
+				"Line:\nLine 4",
+				"Context after:\nLine 5",
+				`Dictation:\n${dictation}`,
+				"Conversation:\nYou: Объяснение.\nLearner: А почему?",
+			].join("\n\n"),
 		);
 	});
 

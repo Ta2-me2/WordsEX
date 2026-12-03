@@ -4,16 +4,19 @@ import type { PracticeTranslation } from "../line";
 import type { Hint } from "../marking";
 import type { Command, PracticeRunner } from "../runner";
 import { soundsOf } from "../sounds";
+import type { PracticeTalk, TalkCommand } from "../talk";
 import type { Boxes } from "./boxes";
 import { type HelpItem, HelpMenu } from "./HelpMenu";
 import { MarkedRow } from "./MarkedRow";
 import { Meaning } from "./Meaning";
 import type { PracticePopup } from "./popup";
+import { Talk } from "./Talk";
 import { WordBox } from "./WordBox";
 
 const onMac = () => /Mac/i.test(navigator.platform);
 const showKey = () => (onMac() ? "⌘↩" : "Ctrl+↩");
 const meaningKey = () => (onMac() ? "⌥↑" : "Alt+↑");
+const askKey = () => (onMac() ? "⌥↓" : "Alt+↓");
 
 /** Фраза: звучит проигрыш, пишется или проверена. */
 export function PlayScreen({
@@ -23,6 +26,7 @@ export function PlayScreen({
 	menu,
 	translation,
 	popup,
+	talk,
 	onHelp,
 	onAnswered,
 }: {
@@ -32,7 +36,8 @@ export function PlayScreen({
 	menu: Signal<boolean>;
 	translation: PracticeTranslation;
 	popup?: PracticePopup;
-	onHelp(command: Command): void;
+	talk: PracticeTalk;
+	onHelp(command: Command | TalkCommand): void;
 	/** Нажали кнопку вопроса о переводе: её под фокусом больше нет. */
 	onAnswered(): void;
 }) {
@@ -119,7 +124,29 @@ export function PlayScreen({
 	const phrase = deck.phrases[turn.index];
 	if (!phrase) return null;
 
-	if (stage.kind === "marked")
+	if (stage.kind === "marked") {
+		const aiItems: HelpItem[] = [
+			...(talk.explainable.value
+				? [
+						{
+							id: "explain",
+							command: "explain" as const,
+							label: t("Explain my mistakes", "Объяснить ошибки"),
+							keys: meaningKey(),
+						},
+					]
+				: []),
+			...(talk.askable.value
+				? [
+						{
+							id: "question",
+							command: "ask" as const,
+							label: t("Ask about this line", "Спросить о фразе"),
+							keys: askKey(),
+						},
+					]
+				: []),
+		];
 		return (
 			<>
 				<div class="body">
@@ -140,10 +167,15 @@ export function PlayScreen({
 							/>
 						}
 					/>
+					<Talk talk={talk} />
 				</div>
 				<footer class="quiet">
 					{again}
-					{help("⋯", [slower, skipLine], t("More", "Ещё"))}
+					{help(
+						"⋯",
+						[...aiItems, { ...slower, apart: aiItems.length > 0 }, skipLine],
+						t("More", "Ещё"),
+					)}
 					{runner.passable.value &&
 						button("right", "iWasRight", t("I was right", "Я прав"), {
 							"aria-pressed": stage.forgiven,
@@ -155,6 +187,7 @@ export function PlayScreen({
 				</footer>
 			</>
 		);
+	}
 
 	const sounds = soundsOf(phrase.words);
 	const blank = turn.asked.every((i) => !(turn.boxes[i] ?? "").trim());

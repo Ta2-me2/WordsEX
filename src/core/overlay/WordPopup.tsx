@@ -207,25 +207,28 @@ function ChatInput({
  * рядом с ним плавно, будто это он сказал. Не вышло — компаньон озадачен. Клик по любому ответу —
  * мини-чат (27d): вопросы ученика справа, ответы компаньона — тем же столбцом.
  */
-function Explanation({
+export function Explanation({
 	explain,
 	chat,
 	on,
 }: {
-	explain: ExplainView;
+	/** Нет — разговор без объяснения слова: чат игры (Д6). */
+	explain?: ExplainView;
 	chat?: ChatView;
-	on: PopupHandlers;
+	on: Pick<PopupHandlers, "openChat" | "ask" | "closeChat">;
 }) {
 	const thread = useRef<HTMLDivElement>(null);
 	const last = chat?.turns.at(-1);
 	const latest = last?.role === "assistant" ? last : explain;
 	const mood =
-		latest.state === "needs-key" || latest.state === "error"
-			? "puzzled"
-			: latest.state === "streaming" && !latest.text
-				? "thinking"
-				: "talking";
-	const busy = last?.role === "assistant" && last.state === "streaming";
+		latest === undefined
+			? "talking"
+			: latest.state === "needs-key" || latest.state === "error"
+				? "puzzled"
+				: latest.state === "streaming" && !latest.text
+					? "thinking"
+					: "talking";
+	const busy = latest?.state === "streaming";
 	// Новый вопрос или ответ — столбец прокручен вниз.
 	const tail = `${chat?.turns.length ?? 0}:${last?.text.length ?? 0}:${chat?.open}`;
 	useEffect(() => {
@@ -234,7 +237,8 @@ function Explanation({
 	}, [tail]);
 	// Разговор показывается сверху вниз (27d): реплика ждёт, пока допечатается предыдущая, — два
 	// ответа сразу компаньон не печатает. Шаг 0 — объяснение, дальше реплики чата по порядку.
-	const [step, setStep] = useState(0);
+	// Объяснения нет — разговор начинается с вопроса.
+	const [step, setStep] = useState(explain ? 0 : 1);
 	const reach = (i: number) => () => setStep((now) => Math.max(now, i + 1));
 	// Клик по любому ответу компаньона открывает поле вопроса.
 	const askable = (line: ExplainView) =>
@@ -243,18 +247,20 @@ function Explanation({
 		<div
 			class="explanation"
 			data-testid="explanation"
-			data-state={explain.state}
+			data-state={explain?.state}
 		>
 			<Companion mood={mood} />
 			<div class="thread" ref={thread}>
-				<Answer
-					line={explain}
-					testid="explanation-text"
-					active
-					onDone={reach(0)}
-					askable={askable(explain)}
-					onClick={on.openChat}
-				/>
+				{explain && (
+					<Answer
+						line={explain}
+						testid="explanation-text"
+						active
+						onDone={reach(0)}
+						askable={askable(explain)}
+						onClick={on.openChat}
+					/>
+				)}
 				{chat?.turns.map((turn, i) =>
 					turn.role === "user" ? (
 						<Question

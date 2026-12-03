@@ -132,11 +132,23 @@ Answer in Russian, briefly: one to three short sentences, under 60 words, unless
 - Put the English words you explain in **bold**. No other Markdown, no introductions, do not repeat the question.
 - Keep profanity and crude jokes as they are.`;
 
-/** Мини-чат: сцена, слово клика, разговор; последняя реплика — вопрос ученика. */
+// Чат игры (F16, Д6): слова клика нет, есть отчёт проверки; модель звука не слышит.
+export const PRACTICE_SYSTEM = `You help a Russian speaker who trains listening on an English video: a phrase sounds, and the learner types what they heard.
+You get the subtitle line with its neighbours for context, the dictated phrase (the whole line or a part of it) compared word by word with what the learner typed, and your conversation with the learner. Answer the learner's last message.
+
+Answer in Russian, briefly: one to three short sentences, under 60 words, unless the learner asks for more detail.
+- Asked to explain the mistakes, say what went wrong in the words listed: what to listen for (a linked or dropped sound, a weak form, words that sound alike) or what the spelling rule is. Speak only about the words listed and do not retell the line.
+- You cannot hear the recording: never claim how this speaker or singer pronounced a word, say how it usually sounds.
+- The lines under "Context after" have not sounded yet: never quote or retell them.
+- Put the English words you explain in **bold**. No other Markdown, no emoji, no introductions, do not repeat the question.
+- Keep profanity and crude jokes as they are.`;
+
+/** Мини-чат: сцена, слово клика или отчёт диктанта, разговор; последняя реплика — вопрос ученика. */
 export const chatText = (req: ChatRequest): string =>
 	[
 		...sceneParts(req),
 		...(req.term ? [`Clicked word: ${req.term}`] : []),
+		...(req.dictation ? [`Dictation:\n${req.dictation}`] : []),
 		`Conversation:\n${req.turns
 			.map(
 				(turn) => `${turn.role === "user" ? "Learner" : "You"}: ${turn.text}`,

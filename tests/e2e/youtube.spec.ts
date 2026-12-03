@@ -1356,8 +1356,8 @@ test("Claude: отказ модели — Chrome с подписью «отка�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("из кэша 0, переведено 0, запасной 5");
-		// Повтор той же пачки; 5 фраз пополам не делятся.
-		expect(api.batch).toBe(2);
+		// Отказ не повторяем; 5 фраз пополам не делятся.
+		expect(api.batch).toBe(1);
 		expect((await claudeCues(context))["1"]).toEqual({
 			ru: "ru: Second line.",
 			idioms: [],
@@ -1373,7 +1373,7 @@ test("Claude: отказ модели — Chrome с подписью «отка�
 		await expect
 			.poll(() => logs.join("\n"))
 			.toContain("перевод youtube:e2e:en.human: из кэша 5, переведено 0");
-		expect(api.batch).toBe(2);
+		expect(api.batch).toBe(1);
 	});
 });
 
@@ -6791,6 +6791,245 @@ test("Д5: попап субтитров после игры — как рань
 		await add(page).click();
 		await expect(added(page)).toBeVisible();
 		await expect(savedWords(page)).toHaveText(["dogs"]);
+	});
+});
+
+// Этап Д6: ИИ в игре — «Explain my mistakes» и вопрос о проверенной фразе.
+const gameChat = (page: Page) => page.getByTestId("practice-chat");
+const chatAnswer = (page: Page) => page.getByTestId("chat-answer");
+const chatInput = (page: Page) => page.getByTestId("chat-input");
+const ANSWER = { timeout: 15_000 };
+
+/** Пункты меню «⋯»; меню остаётся закрытым. */
+async function moreItems(page: Page) {
+	await page.getByTestId("practice-help").click();
+	const menu = page.getByTestId("practice-menu");
+	await expect(menu).toBeVisible();
+	const items = await menu.locator("button span").allTextContents();
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+	return items;
+}
+
+/** Запросы чата игры: текст и системный промпт. */
+const chatRequests = (api: { texts: string[]; systems: string[] }) =>
+	api.texts
+		.map((text, i) => ({ text, system: api.systems[i] ?? "" }))
+		.filter(({ text }) => text.includes("Conversation:\n"));
+
+test("Д6: без ключа ИИ в игре нет", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openPractice(context);
+		await checkRed(page, "red dogs sleep here");
+		expect(await moreItems(page)).toEqual(["Slower", "Skip line"]);
+		await page.keyboard.press("Alt+ArrowUp");
+		await page.keyboard.press("Alt+ArrowDown");
+		await page.waitForTimeout(300);
+		await expect(gameChat(page)).toHaveCount(0);
+		await expect(gameMarked(page)).toBeVisible();
+	});
+});
+
+test("Д6: Claude — объяснение ошибок и чат с одной клавиатуры", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openPractice(context);
+		await checkRed(page, "red dogs sleep here");
+		await page.keyboard.press("Alt+ArrowUp");
+		await expect(page.getByTestId("chat-question")).toHaveText(
+			"Explain my mistakes",
+		);
+		await expect(chatAnswer(page)).toContainText(
+			"Ответ: Explain my mistakes",
+			ANSWER,
+		);
+		expect(api.chat).toBe(1);
+		const [first] = chatRequests(api);
+		expect(first?.text).toContain("expected “cats”, typed “dogs”");
+		expect(first?.text).toContain("Line:\nRed cats sleep here.");
+		expect(first?.system).toContain("trains listening");
+		// Объяснение одно.
+		await page.keyboard.press("Alt+ArrowUp");
+		await page.waitForTimeout(300);
+		expect(api.chat).toBe(1);
+		await page.keyboard.press("Alt+ArrowDown");
+		await expect(chatInput(page)).toBeFocused();
+		await page.keyboard.type("k m f");
+		await page.keyboard.press("Enter");
+		await expect(chatAnswer(page).nth(1)).toContainText("Ответ: k m f", ANSWER);
+		expect(api.chat).toBe(2);
+		expect(chatRequests(api)[1]?.text).toContain(
+			"You: Ответ: Explain my mistakes",
+		);
+		await expect(gameMarked(page)).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(chatInput(page)).toHaveCount(0);
+		expect(await practiceTraces(page)).toBe(4);
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await expect(gameChat(page)).toHaveCount(0);
+		expect(await pageValue(page, "__siteKeys")).toEqual([]);
+		expect(await pageValue(page, "__siteKeyups")).toEqual([]);
+		await expect
+			.poll(
+				async () =>
+					(await readUsage(context, "youtube:e2p")).filter(
+						(row) => row.kind === "chat",
+					).length,
+			)
+			.toBe(2);
+		const rows = (await readUsage(context, "youtube:e2p")).filter(
+			(row) => row.kind === "chat",
+		);
+		for (const row of rows) expect(Number(row.tokensIn)).toBeGreaterThan(0);
+	});
+});
+
+test("Д6: Gemini — объяснение из меню", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		const { page } = await openPractice(context);
+		const clicks = await pageValue<number>(page, "__videoClicks");
+		await checkRed(page, "red dogs sleep here");
+		await page.getByTestId("practice-help").click();
+		await page.getByTestId("practice-explain").click();
+		await expect(page.getByTestId("practice-menu")).toHaveCount(0);
+		await expect(chatAnswer(page)).toContainText(
+			"Ответ: Explain my mistakes",
+			ANSWER,
+		);
+		expect(api.chat).toBe(1);
+		await expectPaused(page);
+		expect(await pageValue(page, "__videoClicks")).toBe(clicks);
+	});
+});
+
+test("Д6: фраза без ошибок и Show me — только вопрос", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openPractice(context);
+		await checkRed(page);
+		const right = await moreItems(page);
+		expect(right).not.toContain("Explain my mistakes");
+		expect(right).toContain("Ask about this line");
+		await page.keyboard.press("Alt+ArrowUp");
+		await page.waitForTimeout(300);
+		expect(api.chat).toBe(0);
+		await expect(gameChat(page)).toHaveCount(0);
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await page.keyboard.press("ControlOrMeta+Enter");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		const shown = await moreItems(page);
+		expect(shown).not.toContain("Explain my mistakes");
+		expect(shown).toContain("Ask about this line");
+		await page.keyboard.press("Alt+ArrowDown");
+		await expect(chatInput(page)).toBeFocused();
+		await page.keyboard.type("why");
+		await page.keyboard.press("Enter");
+		await expect(chatAnswer(page)).toContainText("Ответ: why", ANSWER);
+		expect(chatRequests(api)[0]?.text).toContain("asked to see the answer");
+	});
+});
+
+test("Д6: автосубтитры — «I was right» убирает Explain", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context, { idioms: () => [] });
+		// Без ответа на вопрос о цене: нарезка LLM поменяла бы строки.
+		await chooseProvider(context, id, "anthropic", TEST_KEY, { ask: true });
+		const { page } = await openFakeYoutube(context, false, ASR_PRACTICE);
+		await practiceButton(page).click();
+		await expect(practiceStatus(page)).toContainText(/\d+ lines/);
+		await page.keyboard.press("Enter");
+		await waitBox(page);
+		await typed(page, "so we went down x");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		expect(await moreItems(page)).toContain("Explain my mistakes");
+		await page.getByTestId("practice-right").click();
+		await expect(page.getByTestId("practice-verdict")).toHaveText(
+			"Counted as right",
+		);
+		expect(await moreItems(page)).not.toContain("Explain my mistakes");
+		await page.getByTestId("practice-right").click();
+		expect(await moreItems(page)).toContain("Explain my mistakes");
+	});
+});
+
+test("Д6: карточка не под кнопками", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openPractice(context);
+		const sizes = [
+			{ width: 1024, height: 700, typed: "red dogs sleep here" },
+			{ width: 800, height: 600, typed: "blue cats run" },
+		];
+		for (const [i, { typed: text, ...size }] of sizes.entries()) {
+			await page.setViewportSize(size);
+			if (i === 0) await checkRed(page, text);
+			else {
+				await page.keyboard.press("Enter");
+				await waitBox(page);
+				await typed(page, text);
+				await page.keyboard.press("Enter");
+				await expect(gameMarked(page)).toBeVisible();
+			}
+			await page.keyboard.press("Alt+ArrowUp");
+			await expect(chatAnswer(page)).toContainText("Ответ", ANSWER);
+			await page.keyboard.press("Alt+ArrowDown");
+			await expect(chatInput(page)).toBeFocused();
+			await expect
+				.poll(async () => {
+					const input = await chatInput(page).boundingBox();
+					const footer = await practicePanel(page)
+						.locator("footer")
+						.boundingBox();
+					return input && footer
+						? Math.round(input.y + input.height - footer.y)
+						: 1;
+				})
+				.toBeLessThanOrEqual(0);
+			const card = await gameChat(page).boundingBox();
+			expect(card?.x).toBeGreaterThanOrEqual(0);
+			expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThanOrEqual(
+				size.width,
+			);
+			await page.keyboard.press("Escape");
+			await expect(chatInput(page)).toHaveCount(0);
+		}
+	});
+});
+
+test("Д6: реклама посреди разговора", async () => {
+	test.setTimeout(60_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page } = await openPractice(context);
+		await checkRed(page, "red dogs sleep here");
+		await page.keyboard.press("Alt+ArrowUp");
+		await expect(chatAnswer(page)).toContainText(
+			"Ответ: Explain my mistakes",
+			ANSWER,
+		);
+		await setAd(page, true);
+		await expect(page.getByTestId("practice-ad")).toBeVisible();
+		await expect(gameChat(page)).toHaveCount(0);
+		await setAd(page, false);
+		await expect(chatAnswer(page)).toContainText("Ответ: Explain my mistakes");
+		expect(api.chat).toBe(1);
+		await expectPaused(page);
 	});
 });
 

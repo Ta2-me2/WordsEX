@@ -1,5 +1,6 @@
 import type { Game } from "../game";
 import type { Command } from "../runner";
+import type { TalkCommand } from "../talk";
 
 // Клавиши игры (F16). Esc ловит защита страницы.
 
@@ -31,6 +32,7 @@ export type KeyAction =
 	| { type: "begin" }
 	| { type: "done" }
 	| { type: "box"; to: "next" | "previous"; caret: "start" | "end" }
+	| { type: "talk"; command: TalkCommand }
 	| { type: "swallow" };
 
 export interface KeyContext {
@@ -49,6 +51,8 @@ export interface KeyContext {
 	nextRound: boolean;
 	/** Клип доигрывает под итогами. */
 	outro: boolean;
+	/** Есть ключ: вопросы ИИ. */
+	talk: boolean;
 }
 
 type Press = Pick<
@@ -127,6 +131,16 @@ export function keyAction(event: Press, ctx: KeyContext): KeyAction | null {
 		const alone = event.altKey && !event.metaKey && !event.ctrlKey;
 		if (event.key === "ArrowUp" && alone && !event.shiftKey && writing)
 			return event.repeat ? SWALLOW : command("meaning");
+		// Без перехвата ⌥↑ и ⌥↓ листают страницу.
+		if (alone && !event.shiftKey && ctx.screen === "marked" && ctx.talk) {
+			const talk =
+				event.key === "ArrowUp"
+					? "explain"
+					: event.key === "ArrowDown"
+						? "ask"
+						: null;
+			if (talk) return event.repeat ? SWALLOW : { type: "talk", command: talk };
+		}
 		if (event.key !== "Enter" || event.altKey || !writing) return null;
 		return event.repeat ? SWALLOW : command("showMe");
 	}

@@ -9,7 +9,11 @@ import {
 import { geminiInfo } from "../../src/adapters/translators/gemini";
 import type { Cue } from "../../src/core/cues";
 import type { Translator } from "../../src/core/ports";
-import type { Prep, TranslatorInfo } from "../../src/core/translation";
+import type {
+	ChatRequest,
+	Prep,
+	TranslatorInfo,
+} from "../../src/core/translation";
 
 const cues: Cue[] = [
 	{ id: "0", startMs: 0, endMs: 1, text: "Hi" },
@@ -352,6 +356,46 @@ describe("слой 2 попапа через фон", () => {
 		expect(done).toBe(false);
 		release();
 		expect(await pending).toBe("Это приветствие.");
+	});
+
+	it("чат игры (Д6): отчёт проверки доходит до фона, куски — до итога", async () => {
+		let release = () => {};
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		let got: ChatRequest | undefined;
+		const { proxy } = bridge({
+			info: CLAUDE_INFO,
+			translateBatch: none,
+			chat: async (req, _signal, onText) => {
+				got = req;
+				onText?.("Слово ");
+				onText?.("**hi**.");
+				await gate;
+				return "Слово **hi**.";
+			},
+		});
+		const deltas: string[] = [];
+		let done = false;
+		const pending = proxy
+			.chat?.(
+				{
+					...scene,
+					dictation: "Dictated phrase: Hi",
+					turns: [{ role: "user", text: "Explain my mistakes" }],
+				},
+				undefined,
+				(d) => deltas.push(d),
+			)
+			.then((text) => {
+				done = true;
+				return text;
+			});
+		await vi.waitFor(() => expect(deltas).toEqual(["Слово ", "**hi**."]));
+		expect(got?.dictation).toBe("Dictated phrase: Hi");
+		expect(done).toBe(false);
+		release();
+		expect(await pending).toBe("Слово **hi**.");
 	});
 
 	it("отмена посреди потока отменяет объяснение в фоне, куски больше не идут", async () => {

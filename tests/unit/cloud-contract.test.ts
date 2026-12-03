@@ -21,6 +21,7 @@ import {
 	forgetCompat,
 } from "../../src/adapters/translators/openai";
 import type { Cue } from "../../src/core/cues";
+import { CHAT_SYSTEM, PRACTICE_SYSTEM } from "../../src/core/llm/prompt";
 import type { OnUsage, UsageMeta } from "../../src/core/llm/translator";
 import type { TranslationStore, Translator } from "../../src/core/ports";
 import { translateTrack } from "../../src/core/translate-runner";
@@ -989,6 +990,55 @@ describe.each([claude, gemini, custom])(
 			const { translator, sent } = stand.make(() => "Объяснение.");
 			await translator.explain?.({ ...scene, prep: PREP });
 			expect(sent[0]?.text).toContain("Synopsis: Друзья в кафе.");
+		});
+
+		const DICTATION = [
+			"Dictated phrase: He ran the show.",
+			"Compared word by word:",
+			"- expected “ran”, typed “run”",
+		].join("\n");
+		const asked = {
+			...scene,
+			dictation: DICTATION,
+			turns: [{ role: "user" as const, text: "Explain my mistakes" }],
+		};
+
+		it("чат игры (Д6): свой промпт, отчёт в тексте, поток кусками; usage `chat`", async () => {
+			const { seen, onUsage } = metas();
+			const answer = "Слово **ran** — прошедшее время. Слышно «рэн».";
+			const { translator, sent } = stand.make(() => answer, onUsage);
+			const deltas: string[] = [];
+			const text = await translator.chat?.(asked, undefined, (d) =>
+				deltas.push(d),
+			);
+			expect(sent[0]?.system).toBe(PRACTICE_SYSTEM);
+			expect(sent[0]?.stream).toBe(true);
+			expect(sent[0]?.text).toContain(`Dictation:\n${DICTATION}`);
+			expect(sent[0]?.text).toContain("Line:\nHe ran the show.");
+			expect(sent[0]?.text).toContain("Learner: Explain my mistakes");
+			expect(deltas.length).toBeGreaterThan(1);
+			expect(deltas.join("")).toBe(answer);
+			expect(text).toBe(answer);
+			expect(seen).toEqual([{ kind: "chat", videoKey: "youtube:abc" }]);
+		});
+
+		it("чат попапа без отчёта — прежний промпт", async () => {
+			const { translator, sent } = stand.make(() => "Ответ.");
+			await translator.chat?.({
+				...scene,
+				term: "ran",
+				turns: [
+					{ role: "assistant", text: "Объяснение." },
+					{ role: "user", text: "А ещё?" },
+				],
+			});
+			expect(sent[0]?.system).toBe(CHAT_SYSTEM);
+			expect(sent[0]?.text).not.toContain("Dictation:");
+		});
+
+		it("чат игры: отказ модели — ошибка", async () => {
+			const { translator } = stand.make(() => ({ refusal: true }));
+			await expect(translator.chat?.(asked)).rejects.toThrow(/чат/);
 		});
 	},
 );

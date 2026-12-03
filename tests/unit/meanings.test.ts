@@ -12,6 +12,8 @@ import type { DictEntry } from "../../src/core/dictionary";
 import { MEANINGS_KEY, meaningsOf } from "../../src/core/i18n";
 import { knownTerms } from "../../src/core/known";
 import { presentTerms } from "../../src/core/known-sync";
+import { PRACTICE_SYSTEM } from "../../src/core/llm/prompt";
+import { PRACTICE_SYSTEM_EN } from "../../src/core/llm/prompt-en";
 import {
 	createLlmTranslator,
 	type LlmRequest,
@@ -107,6 +109,26 @@ describe("промпты", () => {
 		expect(sent[0]?.system).toContain("simple English");
 		expect(sent[0]?.system).not.toContain("Russian");
 		expect(sent[1]?.system).toContain("Explain in Russian");
+	});
+
+	it("чат игры (Д6): `lang: en` — свой английский промпт", async () => {
+		const sent: LlmRequest[] = [];
+		const make = (info: TranslatorInfo) =>
+			createLlmTranslator(info, async (req) => {
+				sent.push(req);
+				return { ok: true, text: "Some text." };
+			});
+		const req = {
+			cue: { id: "1", startMs: 0, endMs: 1, text: "Gonna bail." },
+			before: [],
+			after: [],
+			dictation: "Dictated phrase: Gonna bail.",
+			turns: [{ role: "user" as const, text: "Explain my mistakes" }],
+		};
+		await make({ ...CLAUDE_INFO, lang: "en" }).chat?.(req);
+		await make(CLAUDE_INFO).chat?.(req);
+		expect(sent[0]?.system).toBe(PRACTICE_SYSTEM_EN);
+		expect(sent[1]?.system).toBe(PRACTICE_SYSTEM);
 	});
 });
 

@@ -142,6 +142,17 @@ footer {
 	position: fixed; transform: translate(calc(-50% + var(--shift, 0px)), calc(-100% - 10px));
 }
 .pop::before { left: calc(50% - var(--shift, 0px)); }
+/* Разговор о фразе (Д6): лента попапа в цветах панели. */
+.talk {
+	box-sizing: border-box; width: min(560px, 100%); padding: 10px 14px; border-radius: 14px;
+	background: var(--chip);
+}
+.talk .explanation { margin: 0; padding: 0; border: 0; }
+.talk .dots i { background: currentColor; }
+.talk .q { background: var(--line); }
+.talk .say[data-askable]:hover { background: var(--chip); }
+.talk .ask { color: inherit; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.talk .ask::placeholder { color: inherit; opacity: 0.5; }
 .heard { user-select: none; -webkit-user-select: none; }
 .heard .w:hover .text, .w[data-lit] .text { background: rgba(37, 99, 235, 0.3); }
 /* Низкое окно: «Убрано здесь» и настройки — без прокрутки. */

@@ -547,9 +547,12 @@ async function fakeCloudApi(
 		chat: number;
 		/** Системные промпты всех запросов: язык значений (27h) видно по ним. */
 		readonly systems: string[];
+		/** Тексты всех запросов: отчёт проверки игры (Д6) виден по ним. */
+		readonly texts: string[];
 	};
 	// Неперечисляемое: прежние тесты сравнивают счётчики через `toEqual`.
 	Object.defineProperty(seen, "systems", { value: [], enumerable: false });
+	Object.defineProperty(seen, "texts", { value: [], enumerable: false });
 	const fail = (status: number) => {
 		const { headers, body } = wire.error(status);
 		return {
@@ -589,6 +592,7 @@ async function fakeCloudApi(
 			});
 		const { system, text: all } = wire.read(json);
 		seen.systems.push(system);
+		seen.texts.push(all);
 		// Слой 2 попапа (этап 15): форма `base-<слово>`, значение `в сцене: <слово>`, объяснение — `(<слово клика>)`
 		// и реплика, потоком в три куска.
 		const lookup = system.includes('Return "lemma"');

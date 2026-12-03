@@ -33,11 +33,13 @@ const press = (
 			missed: false,
 			nextRound: false,
 			outro: false,
+			talk: false,
 			...ctx,
 		},
 	);
 	if (!action) return null;
 	if (action.type === "command") return action.command;
+	if (action.type === "talk") return `talk/${action.command}`;
 	return action.type === "box" ? `${action.to}/${action.caret}` : action.type;
 };
 const on = (screen: Screen, extra: Partial<KeyContext> = {}) => ({
@@ -89,6 +91,33 @@ describe("keyAction", () => {
 			"Ctrl+ArrowUp",
 		])
 			expect(press(k)).toBeNull();
+	});
+
+	it("⌥↑ и ⌥↓ на проверенной — вопросы ИИ, только с ключом (Д6)", () => {
+		const marked = on("marked", { talk: true });
+		expect(press("Alt+ArrowUp", marked)).toBe("talk/explain");
+		expect(press("Alt+ArrowDown", marked)).toBe("talk/ask");
+		expect(press("Alt+Repeat+ArrowUp", marked)).toBe("swallow");
+		expect(press("Alt+Repeat+ArrowDown", marked)).toBe("swallow");
+		// Без ключа — не перехватываем: листают страницу.
+		expect(press("Alt+ArrowUp", on("marked"))).toBeNull();
+		expect(press("Alt+ArrowDown", on("marked"))).toBeNull();
+		// Пока пишут, ⌥↑ — по-прежнему What It Means.
+		expect(press("Alt+ArrowUp", { talk: true })).toBe("meaning");
+		expect(press("Alt+ArrowDown", { talk: true })).toBeNull();
+		for (const screen of ["start", "listen", "finished", "ad"] as const) {
+			expect(press("Alt+ArrowUp", on(screen, { talk: true }))).toBeNull();
+			expect(press("Alt+ArrowDown", on(screen, { talk: true }))).toBeNull();
+		}
+		for (const k of [
+			"Alt+Shift+ArrowUp",
+			"Alt+Shift+ArrowDown",
+			"Alt+Meta+ArrowUp",
+			"Alt+Meta+ArrowDown",
+			"Alt+Ctrl+ArrowUp",
+			"Alt+Ctrl+ArrowDown",
+		])
+			expect(press(k, marked)).toBeNull();
 	});
 
 	it.each([

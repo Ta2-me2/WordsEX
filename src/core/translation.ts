@@ -177,6 +177,8 @@ export interface ChatTurn {
  */
 export interface ChatRequest extends SceneRequest {
 	turns: ChatTurn[];
+	/** Отчёт проверки диктанта (F16): чат идёт о нём, слова клика нет. */
+	dictation?: string;
 }
 
 /** Значению в сцене — реплика и две соседние (F5), объяснению — ±3 (F13). */

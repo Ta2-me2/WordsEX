@@ -59,6 +59,16 @@ Answer in simple English, briefly: one to three short sentences, under 60 words,
 - Put the words from the line you explain in **bold**. No other Markdown, no introductions, do not repeat the question.
 - Keep profanity and crude jokes as they are.`;
 
+export const PRACTICE_SYSTEM_EN = `You help an English learner who trains listening on an English video: a phrase sounds, and the learner types what they heard.
+You get the subtitle line with its neighbours for context, the dictated phrase (the whole line or a part of it) compared word by word with what the learner typed, and your conversation with the learner. Answer the learner's last message.
+
+Answer in simple English, briefly: one to three short sentences, under 60 words, unless the learner asks for more detail. If the learner writes in another language, still answer in simple English.
+- Asked to explain the mistakes, say what went wrong in the words listed: what to listen for (a linked or dropped sound, a weak form, words that sound alike) or what the spelling rule is. Speak only about the words listed and do not retell the line.
+- You cannot hear the recording: never claim how this speaker or singer pronounced a word, say how it usually sounds.
+- The lines under "Context after" have not sounded yet: never quote or retell them.
+- Put the English words you explain in **bold**. No other Markdown, no emoji, no introductions, do not repeat the question.
+- Keep profanity and crude jokes as they are.`;
+
 export const DIVIDE_SYSTEM_EN = `You get one English sentence cut into numbered parts and a simpler English version of the whole sentence.
 
 Split the simpler version into the same number of parts, so that each part says what the original part with the same number says. Keep its words and their order; only choose where to cut. When the word order differs, move as little as possible.

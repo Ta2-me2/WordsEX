@@ -1,13 +1,14 @@
 import { computed, effect } from "@preact/signals";
 import { render } from "preact";
 import type { SceneContext } from "../../session";
+import { createTalk } from "../talk";
 import { createPanelControl, Panel, type PracticePanelDeps } from "./Panel";
 import { STYLE } from "./style";
 
 export interface PracticePanel {
 	host: HTMLElement;
 	focus(): void;
-	/** Esc: закрыть меню или мини-чат попапа; нечего — `false`. */
+	/** Esc: закрыть меню, мини-чат попапа или чат фразы; нечего — `false`. */
 	escape(): boolean;
 	focusBox(box: number): void;
 	destroy(): void;
@@ -32,9 +33,6 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 	paint();
 	const themes = new MutationObserver(paint);
 	themes.observe(page, { attributes: true, attributeFilter: ["dark"] });
-	const control = createPanelControl(deps, root);
-	root.addEventListener("keydown", control.onKey);
-	root.addEventListener("mousedown", control.onMouseDown);
 	const { popup, runner, subtitles } = deps;
 	// Реплики замерли вместе с фразами: соседи объяснения — из них.
 	const context = computed((): SceneContext | null => {
@@ -47,6 +45,14 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 				}
 			: null;
 	});
+	const talk = createTalk({
+		runner,
+		context,
+		...(deps.ai && { ai: deps.ai }),
+	});
+	const control = createPanelControl(deps, root, talk);
+	root.addEventListener("keydown", control.onKey);
+	root.addEventListener("mousedown", control.onMouseDown);
 	const stopPopup = effect(() => {
 		// Именно `stage`: в рекламе попапа нет.
 		const { stage } = runner.game.value;
@@ -67,10 +73,15 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 			const open = control.menu.peek();
 			control.menu.value = false;
 			if (open) return true;
-			if (!popup?.holding.peek()) return false;
-			popup.on.closeChat();
-			// Пока чат держал попап, мышь могла уйти.
-			if (!shadow.querySelector(".pop:hover")) popup.hover.leave();
+			if (popup?.holding.peek()) {
+				popup.on.closeChat();
+				// Пока чат держал попап, мышь могла уйти.
+				if (!shadow.querySelector(".pop:hover")) popup.hover.leave();
+				control.focus();
+				return true;
+			}
+			if (!talk.chat.peek()?.open) return false;
+			talk.on.closeChat();
 			control.focus();
 			return true;
 		},
@@ -78,6 +89,7 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 		destroy() {
 			themes.disconnect();
 			stopPopup();
+			talk.destroy();
 			popup?.hide();
 			render(null, root);
 			host.remove();

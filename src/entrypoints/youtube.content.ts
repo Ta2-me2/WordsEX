@@ -151,14 +151,15 @@ export default defineContentScript({
 		const look = loadSubtitleStyle(extensionSettings(), (cb) =>
 			onSettingsChange([SUBTITLE_STYLE_KEY], cb),
 		);
+		const scene = createScene({
+			translator: () => cloudOf(choice),
+			store: db,
+			lang: () => meaningsLang.peek(),
+		});
 		const words: PopupWords = {
 			lookup: db,
 			fallback: translateWord(pack),
-			scene: createScene({
-				translator: () => cloudOf(choice),
-				store: db,
-				lang: () => meaningsLang.peek(),
-			}),
+			scene,
 			collection,
 			known: known.words,
 			knownHighlight: loadKnownHighlight(extensionSettings(), (cb) =>
@@ -266,6 +267,8 @@ export default defineContentScript({
 				? now.trackKey
 				: null;
 		});
+		// ИИ в игре (Д6): без ключа пунктов нет.
+		const hasKey = computed(() => choice.value.kind === "cloud");
 		// Один на вкладку, с первого входа: снять его слушатели нельзя.
 		let practicePopup: PracticePopup | null = null;
 		const page = createPracticePage({
@@ -319,6 +322,7 @@ export default defineContentScript({
 					progress,
 					translation,
 					popup: practicePopup,
+					ai: { scene, ready: hasKey },
 					blur,
 					onStop,
 				});

@@ -10,6 +10,7 @@ import { buildDeck } from "../../src/core/practice/deck";
 import type { PracticeRow } from "../../src/core/practice/memory";
 import { createPracticeRunner } from "../../src/core/practice/runner";
 import { createPracticeSettings } from "../../src/core/practice/settings";
+import type { PracticeAi } from "../../src/core/practice/talk";
 import { mountPracticePanel } from "../../src/core/practice/ui/mount";
 import {
 	createPracticePopup,
@@ -92,7 +93,12 @@ function tab(scene = true) {
 	};
 }
 
-function enter(shared: ReturnType<typeof tab>, cues = CUES, words?: AsrWord[]) {
+function enter(
+	shared: ReturnType<typeof tab>,
+	cues = CUES,
+	words?: AsrWord[],
+	ai?: PracticeAi,
+) {
 	let now = 0;
 	let paused = true;
 	let at = 0;
@@ -146,6 +152,7 @@ function enter(shared: ReturnType<typeof tab>, cues = CUES, words?: AsrWord[]) {
 		},
 		translation: shared.translation,
 		popup: shared.popup,
+		...(ai && { ai }),
 		blur,
 		onStop: () => {},
 	});
@@ -289,6 +296,46 @@ describe("попап проверенной фразы", () => {
 		expect(s.get("chat-input")).toBeNull();
 		expect(s.get("practice-marked")).not.toBeNull();
 		expect(s.shadow.activeElement).toBe(s.shadow.querySelector(".root"));
+		expect(s.panel.escape()).toBe(false);
+	});
+
+	it("открыты оба чата: Esc закрывает сначала попап, потом чат фразы (Д6)", async () => {
+		const shared = tab();
+		const chat = vi.fn(async () => ({
+			kind: "text" as const,
+			text: "Ответ",
+			cached: false,
+		}));
+		const s = enter(shared, CUES, undefined, {
+			scene: { chat },
+			ready: signal(true),
+		});
+		await s.check(0, "red dogs sleep");
+		s.shadow.querySelector(".root")?.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "ArrowDown",
+				altKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await tick();
+		await s.hover(1);
+		await s.click(1);
+		shared.popup.on.openChat();
+		await tick();
+		const fields = (where: string) =>
+			s.shadow.querySelector(`${where} [data-testid="chat-input"]`);
+		expect(fields(".pop")).not.toBeNull();
+		expect(fields(".talk")).not.toBeNull();
+		expect(s.panel.escape()).toBe(true);
+		await tick();
+		expect(fields(".pop")).toBeNull();
+		expect(fields(".talk")).not.toBeNull();
+		expect(s.panel.escape()).toBe(true);
+		await tick();
+		expect(fields(".talk")).toBeNull();
+		expect(s.get("practice-marked")).not.toBeNull();
 		expect(s.panel.escape()).toBe(false);
 	});
 

@@ -1,9 +1,10 @@
 import type { Signal } from "@preact/signals";
 import type { Command } from "../runner";
+import type { TalkCommand } from "../talk";
 
 export interface HelpItem {
 	id: string;
-	command: Command;
+	command: Command | TalkCommand;
 	label: string;
 	keys: string;
 	title?: string;
@@ -23,7 +24,7 @@ export function HelpMenu({
 	label: string;
 	title?: string;
 	items: readonly HelpItem[];
-	onPick(command: Command): void;
+	onPick(command: Command | TalkCommand): void;
 }) {
 	return (
 		<div class="help">

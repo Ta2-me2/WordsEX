@@ -28,6 +28,7 @@ import {
 	LOOKUP_SCHEMA,
 	LOOKUP_SYSTEM,
 	lookupText,
+	PRACTICE_SYSTEM,
 	PREP_SCHEMA,
 	PREP_SYSTEM,
 	prepBlock,
@@ -40,6 +41,7 @@ import {
 	DIVIDE_SYSTEM_EN,
 	EXPLAIN_SYSTEM_EN,
 	LOOKUP_SYSTEM_EN,
+	PRACTICE_SYSTEM_EN,
 	PREP_SYSTEM_EN,
 } from "./prompt-en";
 import { translateWithSplit } from "./split";
@@ -103,6 +105,7 @@ export function createLlmTranslator(
 		lookup: en ? LOOKUP_SYSTEM_EN : LOOKUP_SYSTEM,
 		explain: en ? EXPLAIN_SYSTEM_EN : EXPLAIN_SYSTEM,
 		chat: en ? CHAT_SYSTEM_EN : CHAT_SYSTEM,
+		practice: en ? PRACTICE_SYSTEM_EN : PRACTICE_SYSTEM,
 		divide: en ? DIVIDE_SYSTEM_EN : DIVIDE_SYSTEM,
 	};
 	const parsed = async <T>(
@@ -231,11 +234,11 @@ export function createLlmTranslator(
 			if (!text) throw new Error("объяснение: пустой ответ");
 			return text;
 		},
-		// Мини-чат (27d): вопрос ученика по реплике, ответ потоком, без кэша.
+		// Мини-чат (27d): вопрос ученика по реплике, ответ потоком, без кэша. С отчётом — чат игры (Д6).
 		async chat(req, signal, onText) {
 			const answer = await ask(
 				{
-					system: P.chat,
+					system: req.dictation ? P.practice : P.chat,
 					...(req.prep && { prep: prepBlock(req.prep) }),
 					text: chatText(req),
 					maxTokens: CHAT_MAX_TOKENS,
