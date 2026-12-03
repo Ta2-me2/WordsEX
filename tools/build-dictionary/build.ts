@@ -43,7 +43,7 @@ const INFLECTION = new Set([
 	"comparative",
 	"superlative",
 ]);
-const NOT_FORM = new Set([
+export const NOT_FORM = new Set([
 	"alternative",
 	"obsolete",
 	"archaic",

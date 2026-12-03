@@ -1,0 +1,10 @@
+{"word": "Haus", "lang_code": "de", "pos": "noun", "sounds": [{"ipa": "/haʊ̯s/"}], "forms": [{"form": "Häuser", "tags": ["nominative", "plural"]}, {"form": "Hauses", "tags": ["genitive", "singular"]}, {"form": "de-ndecl", "tags": ["inflection-template"]}, {"form": "Haus", "tags": ["canonical"]}], "senses": [{"glosses": ["house"]}, {"glosses": ["building"]}]}
+{"word": "Häuser", "lang_code": "de", "pos": "noun", "senses": [{"glosses": ["plural of Haus"], "tags": ["form-of", "plural"], "form_of": [{"word": "Haus"}]}]}
+{"word": "gehen", "lang_code": "de", "pos": "verb", "senses": [{"glosses": ["to go"]}], "forms": [{"form": "ging", "tags": ["past"]}, {"form": "ist gegangen", "tags": ["perfect"]}]}
+{"word": "ging", "lang_code": "de", "pos": "verb", "senses": [{"glosses": ["past of gehen"], "form_of": [{"word": "gehen"}]}]}
+{"word": "Straße", "lang_code": "de", "pos": "noun", "senses": [{"glosses": ["street"]}]}
+{"word": "casa", "lang_code": "es", "pos": "noun", "sounds": [{"ipa": "/ˈkasa/"}], "forms": [{"form": "casas", "tags": ["plural"]}], "senses": [{"glosses": ["house"]}]}
+{"word": "homme", "lang_code": "fr", "pos": "noun", "senses": [{"glosses": ["man"]}], "forms": [{"form": "hommes", "tags": ["plural"]}]}
+{"word": "Haus", "lang_code": "la", "pos": "noun", "senses": [{"glosses": ["not a Words language"]}]}
+{"word": "house", "lang_code": "en", "pos": "noun", "sounds": [{"ipa": "/haʊs/"}], "senses": [{"glosses": ["A building."]}], "translations": [{"code": "ru", "lang_code": "ru", "sense": "building", "word": "до́м"}, {"code": "de", "lang_code": "de", "sense": "building", "word": "Haus"}, {"code": "es", "lang_code": "es", "sense": "building", "word": "casa"}, {"code": "de", "lang_code": "de", "sense": "theatre audience", "word": "Publikum"}]}
+{"word": "go", "lang_code": "en", "pos": "verb", "senses": [{"glosses": ["To move."], "translations": [{"code": "de", "lang_code": "de", "sense": "to move", "word": "gehen"}, {"code": "ru", "lang_code": "ru", "sense": "to move", "word": "Go"}]}]}
