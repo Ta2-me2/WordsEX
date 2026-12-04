@@ -534,7 +534,21 @@ button.primary,
 	text-align: left;
 }
 .row .value {
+	display: flex;
+	min-width: 0;
 	color: var(--muted);
+}
+/* Изучаемых может быть много (Я1): длинная строка — с многоточием. */
+.value-text,
+.popup-text {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.value-pair {
+	flex: none;
+	white-space: nowrap;
 }
 .disclosure {
 	margin-left: 6px;
@@ -569,9 +583,11 @@ button.primary,
 /* Всплывающая кнопка: значение и ⌃⌄, список с галочкой под ней. */
 .popup {
 	position: relative;
+	min-width: 0;
 }
 .popup-button {
 	display: flex;
+	max-width: 100%;
 	align-items: center;
 	gap: 6px;
 	padding: 2px 4px 2px 8px;
@@ -591,6 +607,8 @@ button.primary,
 	top: calc(100% + 4px);
 	z-index: 2;
 	min-width: 140px;
+	max-height: 280px;
+	overflow-y: auto;
 	padding: 5px;
 	border-radius: 9px;
 	background: var(--group);
@@ -615,6 +633,13 @@ button.primary,
 .popup-list button:hover {
 	background: var(--accent);
 	color: #fff;
+}
+.popup-list button[aria-disabled] {
+	cursor: default;
+}
+.popup-list button[aria-disabled]:hover {
+	background: none;
+	color: inherit;
 }
 .popup-list .tick {
 	width: 16px;

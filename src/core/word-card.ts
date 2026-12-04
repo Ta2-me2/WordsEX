@@ -1,6 +1,6 @@
 import { type DictEntry, dictKey } from "./dictionary";
 import { ARTICLE, functionWord } from "./function-words";
-import type { MeaningsLang } from "./i18n";
+import type { LangCode } from "./languages";
 import type { TranslatorPack } from "./ports";
 
 // Карточка слова для попапа (F5, слой 1): 1–3 русских слова — читается за полсекунды
@@ -95,7 +95,7 @@ function englishCard(word: string, entries: readonly DictEntry[]): WordCard {
 export function wordCard(
 	word: string,
 	entries: readonly DictEntry[],
-	lang: MeaningsLang = "ru",
+	lang: LangCode = "ru",
 ): WordCard {
 	if (lang === "en") return englishCard(word, entries);
 	const own = functionWord(dictKey(word));

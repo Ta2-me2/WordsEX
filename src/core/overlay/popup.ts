@@ -18,6 +18,7 @@ import { type DictEntry, dictKey } from "../dictionary";
 import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import { type KnownWord, litWords } from "../known";
+import { langOfTrackKey } from "../languages";
 import type { WordLookup } from "../ports";
 import type { Scene } from "../scene";
 import type { SceneContext } from "../session";
@@ -599,6 +600,7 @@ export function createPopup(
 				term,
 				meaning,
 				...(exampleTranslation && { exampleTranslation }),
+				learning: langOfTrackKey(ctx.trackKey) ?? "en",
 			})
 			.then(
 				async (id) => {

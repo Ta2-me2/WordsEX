@@ -37,6 +37,7 @@ export const wordRow = (patch: Partial<WordRow>): WordRow => ({
 	generalMeanings: ["значение"],
 	example: "An example.",
 	exampleTranslation: "Пример.",
+	learning: "en",
 	createdAt: 1,
 	...patch,
 });

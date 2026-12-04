@@ -1,5 +1,11 @@
 import { signal } from "@preact/signals";
 import type { SettingsStore } from "./display";
+import {
+	isLangCode,
+	LANG_CODES,
+	type LangCode,
+	MEANINGS_READY,
+} from "./languages";
 
 // Язык интерфейса (этап 27, решение пользователя 08.11.2026): по умолчанию английский, в
 // «Настройках» — переключатель на русский. Переводы слов и реплик остаются русскими: это не интерфейс.
@@ -52,23 +58,22 @@ export function loadUiLang(
 
 // Язык значений (этап 27h, «Meanings in» как в Words): на нём перевод реплик, значения в попапе,
 // объяснения и чат ИИ, значения слов в Words. Английский — для тех, кто учит без перевода:
-// реплика пересказывается простым английским. Изучаемый язык пока один — английский.
-
-export type MeaningsLang = "en" | "ru";
+// реплика пересказывается простым английским. С блоком Я — код из 31 языка Words, но пока только
+// те, для которых работает перевод (`MEANINGS_READY`, Я1).
 
 export const MEANINGS_KEY = "words-ex:meanings";
 
-export const DEFAULT_MEANINGS: MeaningsLang = "ru";
+export const DEFAULT_MEANINGS: LangCode = "ru";
 
-export const isMeaningsLang = (v: unknown): v is MeaningsLang =>
-	v === "en" || v === "ru";
+export const isMeaningsLang = (v: unknown): v is LangCode =>
+	isLangCode(v) && MEANINGS_READY.includes(v);
 
-/** Язык значений из настройки: неизвестное — по умолчанию. */
-export const meaningsOf = (v: unknown): MeaningsLang =>
+/** Язык значений из настройки: неизвестное и ещё не готовое — по умолчанию. */
+export const meaningsOf = (v: unknown): LangCode =>
 	isMeaningsLang(v) ? v : DEFAULT_MEANINGS;
 
 /** Текущий язык значений документа; читает `loadMeanings`. */
-export const meaningsLang = signal<MeaningsLang>(DEFAULT_MEANINGS);
+export const meaningsLang = signal<LangCode>(DEFAULT_MEANINGS);
 
 export function loadMeanings(
 	store: SettingsStore | null,
@@ -81,6 +86,39 @@ export function loadMeanings(
 			.catch(() => undefined)
 			.then((saved) => {
 				meaningsLang.value = meaningsOf(saved);
+			});
+	void read();
+	onChange?.(() => void read());
+}
+
+// Изучаемые языки (блок Я, Я1): несколько из 31, по умолчанию английский. Видео берёт язык звука,
+// если он среди них (Я2a); до того список только хранится.
+
+export const LEARNING_KEY = "words-ex:learning";
+
+export const DEFAULT_LEARNING: readonly LangCode[] = ["en"];
+
+/** Изучаемые из настройки: только коды Words, без повторов, в порядке каталога; пусто — английский. */
+export function learningOf(v: unknown): LangCode[] {
+	const saved = new Set(Array.isArray(v) ? v.filter(isLangCode) : []);
+	const list = LANG_CODES.filter((code) => saved.has(code));
+	return list.length ? list : [...DEFAULT_LEARNING];
+}
+
+/** Изучаемые языки документа; читает `loadLearning`. */
+export const learningLangs = signal<readonly LangCode[]>(DEFAULT_LEARNING);
+
+export function loadLearning(
+	store: SettingsStore | null,
+	onChange?: (cb: () => void) => void,
+): void {
+	if (!store) return;
+	const read = () =>
+		store
+			.get(LEARNING_KEY)
+			.catch(() => undefined)
+			.then((saved) => {
+				learningLangs.value = learningOf(saved);
 			});
 	void read();
 	onChange?.(() => void read());

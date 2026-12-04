@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Cue } from "../../src/core/cues";
-import type { MeaningsLang } from "../../src/core/i18n";
+import type { LangCode } from "../../src/core/languages";
 import { buildDeck } from "../../src/core/practice/deck";
 import { createPracticeRunner } from "../../src/core/practice/runner";
 import {
@@ -30,7 +30,7 @@ function setup(add?: (time: PracticeTime) => Promise<void>) {
 	let ms = 0;
 	let at = 0;
 	let clock = new Date(2026, 11, 2, 23, 59).getTime();
-	let native: MeaningsLang = "ru";
+	let native: LangCode = "ru";
 	const runner = createPracticeRunner({
 		player: {
 			currentMs: () => ms,
@@ -84,7 +84,7 @@ function setup(add?: (time: PracticeTime) => Promise<void>) {
 		setClock: (to: number) => {
 			clock = to;
 		},
-		setNative: (to: MeaningsLang) => {
+		setNative: (to: LangCode) => {
 			native = to;
 		},
 	};

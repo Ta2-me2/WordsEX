@@ -41,6 +41,7 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 		return deck && now.kind === "track"
 			? {
 					videoKey: now.videoKey,
+					trackKey: now.trackKey,
 					cues: [...new Set(deck.phrases.map(({ cue }) => cue))],
 				}
 			: null;

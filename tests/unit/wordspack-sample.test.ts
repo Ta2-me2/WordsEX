@@ -46,6 +46,7 @@ const word = (over: Partial<WordRow>): WordRow => ({
 	meaning: "",
 	generalMeanings: [],
 	example: "",
+	learning: "en",
 	createdAt: NOW,
 	...over,
 });

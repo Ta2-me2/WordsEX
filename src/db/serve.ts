@@ -6,6 +6,7 @@ import {
 	type KnownTerms,
 	SYNC_VERSION,
 } from "../core/known";
+import type { LangCode } from "../core/languages";
 import { fixOcr } from "../core/ocr";
 import { dictionaryReader, lookupWord } from "./dictionary";
 import {
@@ -176,7 +177,7 @@ export async function saveKnown(
 	terms: KnownTerms,
 	file: string,
 	changedAt?: string,
-	native: "ru" | "en" = "ru",
+	native: LangCode = "ru",
 ): Promise<KnownSummary> {
 	await dictionary;
 	await importKnown(db, terms);
@@ -186,7 +187,7 @@ export async function saveKnown(
 		file,
 		at: Date.now(),
 		...(changedAt && { changedAt, syncVersion: SYNC_VERSION }),
-		...(native === "en" && { native: "en" as const }),
+		...(native !== "ru" && { native }),
 	};
 	await browser.storage.local.set({ [KNOWN_KEY]: summary });
 	return summary;

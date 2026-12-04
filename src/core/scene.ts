@@ -1,6 +1,6 @@
 import type { Cue } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
-import type { MeaningsLang } from "./i18n";
+import type { LangCode } from "./languages";
 import type { LookupAnswer, Translator } from "./ports";
 import type { ChatRequest, SceneRequest } from "./translation";
 
@@ -56,7 +56,7 @@ export const lemmaOf = (word: string, entries: readonly DictEntry[]) =>
  * Ключ `lookups`: лемма и текст реплики (SPEC §5). Соседи в ключ не входят. Язык значений (27h)
  * входит, только если он не русский: прежние ключи остаются прежними.
  */
-export const lookupKey = (lemma: string, cue: Cue, lang: MeaningsLang = "ru") =>
+export const lookupKey = (lemma: string, cue: Cue, lang: LangCode = "ru") =>
 	sha256(
 		JSON.stringify([
 			SCENE_PROMPT_VERSION,
@@ -67,7 +67,7 @@ export const lookupKey = (lemma: string, cue: Cue, lang: MeaningsLang = "ru") =>
 	);
 
 /** Ключ `explanations`: текст реплики, соседей и слово клика (SPEC §5) — у каждого слова своё объяснение. */
-export const explainKey = (req: SceneRequest, lang: MeaningsLang = "ru") =>
+export const explainKey = (req: SceneRequest, lang: LangCode = "ru") =>
 	sha256(
 		JSON.stringify([
 			SCENE_PROMPT_VERSION,
@@ -114,7 +114,7 @@ export function createScene({
 	store: SceneStore;
 	now?: () => number;
 	/** Язык значений (27h): по нему — свой кэш. */
-	lang?: () => MeaningsLang;
+	lang?: () => LangCode;
 }) {
 	return {
 		async meaning(

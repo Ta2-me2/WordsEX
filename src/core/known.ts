@@ -3,6 +3,7 @@ import { type SavedWord, termLemmas } from "./collection";
 import { contraction, type DictEntry, dictKey } from "./dictionary";
 import { functionWord } from "./function-words";
 import { t } from "./i18n";
+import { type LangCode, langName } from "./languages";
 import { HEAR_SUFFIX } from "./video";
 
 // Импорт из Words (F10): слова, которые уже учатся в Words, подсвечиваются в субтитрах.
@@ -44,7 +45,7 @@ export interface KnownSummary {
 	/** Версия сверки коллекции с Words (`SYNC_VERSION`): другая — снимок берём заново. */
 	syncVersion?: number;
 	/** Язык значений профиля (27h): сменился — снимок берём заново. Нет — русский. */
-	native?: "en";
+	native?: LangCode;
 }
 
 /**
@@ -95,29 +96,39 @@ export function knownTerm(term: string): string {
 	return text;
 }
 
-/** Слова и выражения профиля en→ru, как их подсвечивать. */
+/** Профиль пары «изучаемый → значения» словами для ошибки: English → Russian, английский → русский. */
+function pairName(learning: LangCode, native: LangCode): [string, string] {
+	const ru = (code: LangCode) => langName(code, "ru").toLocaleLowerCase("ru");
+	return [
+		`${langName(learning, "en")} → ${langName(native, "en")}`,
+		`${ru(learning)} → ${ru(native)}`,
+	];
+}
+
+/** Слова и выражения профиля `learning → native` (по умолчанию en→ru), как их подсвечивать. */
 export function knownTerms(
 	pack: KnownPack,
-	options: { allowEmpty?: boolean; native?: "ru" | "en" } = {},
+	options: {
+		allowEmpty?: boolean;
+		native?: LangCode;
+		learning?: LangCode;
+	} = {},
 ): KnownTerms {
 	const native = options.native ?? "ru";
+	const learning = options.learning ?? "en";
 	const profiles = new Set(
 		pack.profiles
-			.filter((p) => p.learningCode === "en" && p.nativeCode === native)
+			.filter((p) => p.learningCode === learning && p.nativeCode === native)
 			.map((p) => p.id),
 	);
-	if (!profiles.size)
+	if (!profiles.size) {
+		const [en, ru] = pairName(learning, native);
 		throw new Error(
 			native === "ru"
-				? t(
-						"The pack has no English → Russian profile",
-						"В пакете нет профиля английский → русский",
-					)
-				: t(
-						"Words has no English → English profile",
-						"В Words нет профиля английский → английский",
-					),
+				? t(`The pack has no ${en} profile`, `В пакете нет профиля ${ru}`)
+				: t(`Words has no ${en} profile`, `В Words нет профиля ${ru}`),
 		);
+	}
 	const hear = new Set(
 		pack.decks.filter((d) => d.name.endsWith(HEAR_SUFFIX)).map((d) => d.id),
 	);

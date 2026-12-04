@@ -80,5 +80,17 @@ export function openDb(name = "words-ex"): WordsDb {
 	db.version(10).stores({ outbox: "++seq, wordId" });
 	// Этап Д4: память Practice (F16).
 	db.version(11).stores({ practice: "key, updatedAt" });
+	// Этап Я1: изучаемый язык слова (`learning`); всё сохранённое раньше — английское. У дневника
+	// язык уже есть в `trackKey`. Без индекса: слов немного, фильтр — в памяти.
+	db.version(12)
+		.stores({})
+		.upgrade((tx) =>
+			tx
+				.table("words")
+				.toCollection()
+				.modify((word: Partial<WordRow>) => {
+					word.learning ??= "en";
+				}),
+		);
 	return db;
 }

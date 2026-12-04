@@ -1,10 +1,11 @@
+import type { LangCode } from "./languages";
 import { deckPath, type VideoMeta } from "./video";
 
 // Очередь отправки в Words (этап М4, docs/BRIDGE.md): слова из «+» и отмены из ✓.
 
 export interface RemoveItem {
-	learningCode: "en";
-	nativeCode: "ru" | "en";
+	learningCode: LangCode;
+	nativeCode: LangCode;
 	deck: string;
 	term: string;
 }
@@ -29,7 +30,7 @@ export type OutboxRow =
 			/** Фразы-карточки, ещё не ушедшие, и получившие клип этим сбором. */
 			peekKeys: string[];
 			/** Язык значений на момент сбора (27h): пакет — в профиль этого языка. Нет — русский. */
-			lang?: "en";
+			lang?: LangCode;
 	  };
 
 export type AddRow = Extract<OutboxRow, { kind: "add" }>;
@@ -44,9 +45,10 @@ export function deckFullName(video: VideoMeta, hear = false): string {
 export const removeItemOf = (
 	deck: string,
 	term: string,
-	nativeCode: "ru" | "en" = "ru",
+	nativeCode: LangCode = "ru",
+	learningCode: LangCode = "en",
 ): RemoveItem => ({
-	learningCode: "en",
+	learningCode,
 	nativeCode,
 	deck,
 	term,

@@ -61,6 +61,8 @@ export interface OverlayControl {
 export interface SceneContext {
 	cues: readonly Cue[];
 	videoKey?: string;
+	/** Дорожка фраз: по ней язык слова при «+» (Я1). */
+	trackKey?: string;
 }
 
 const rawTexts = (cues: readonly Cue[]) =>
@@ -165,9 +167,14 @@ export function startSession(deps: {
 	};
 
 	let videoKey: string | undefined;
+	let trackKey: string | undefined;
 	const setCues = (next: Cue[]) => {
 		cues = next;
-		overlay.setContext?.(next.length ? { cues: next, videoKey } : null);
+		overlay.setContext?.(
+			next.length
+				? { cues: next, videoKey, ...(trackKey && { trackKey }) }
+				: null,
+		);
 	};
 
 	// Запись в дневник не держит навигацию: сбой виден только в консоли.
@@ -191,6 +198,7 @@ export function startSession(deps: {
 	source.onReset(() => {
 		heard.reset();
 		videoKey = undefined;
+		trackKey = undefined;
 		raws = new Map();
 		setCues([]);
 		asr = null;
@@ -201,6 +209,7 @@ export function startSession(deps: {
 	source.onTrack((track, videoId, missing) => {
 		// Очистка — в ядре: одна для всех платформ (F1). В кэше лежит вывод парсера до неё.
 		videoKey = track?.videoKey;
+		trackKey = track?.trackKey;
 		raws = rawTexts(track?.cues ?? []);
 		setCues(track ? cleanCues(track.cues) : []);
 		asr = track?.words ? { heuristic: cues, words: track.words } : null;

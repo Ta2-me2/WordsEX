@@ -76,6 +76,7 @@ const word = (over: Partial<WordRow> = {}): WordRow => ({
 	example: "He ran away.",
 	exampleTranslation: "Он убежал.",
 	audioKey: "a1",
+	learning: "en",
 	createdAt: NOW - 1000,
 	...over,
 });

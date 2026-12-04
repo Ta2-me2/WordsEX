@@ -30,6 +30,7 @@ const word = (over: Partial<WordRow> = {}): WordRow => ({
 	meaning: "сказать",
 	generalMeanings: [],
 	example: "Could you say that again?",
+	learning: "en",
 	createdAt: 0,
 	...over,
 });

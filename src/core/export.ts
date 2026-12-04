@@ -1,5 +1,6 @@
 import type { WordRow } from "./collection";
 import type { PeekRow } from "./diary";
+import type { LangCode } from "./languages";
 import type { WordsSink } from "./ports";
 import type { TranslationRecord } from "./translation";
 import type { VideoMeta } from "./video";
@@ -29,8 +30,10 @@ export interface ExportPack {
 	phrases: readonly ExportPhrase[];
 	/** По `audioKey`. Клипа нет — запись уходит без звука. */
 	clips: ReadonlyMap<string, ExportClip>;
-	/** Язык значений (27h): профиль Words `en → nativeCode`. Нет — русский. */
-	nativeCode?: "ru" | "en";
+	/** Язык значений (27h): профиль Words `learningCode → nativeCode`. Нет — русский. */
+	nativeCode?: LangCode;
+	/** Изучаемый язык слов пакета (Я1). Нет — английский. */
+	learningCode?: LangCode;
 }
 
 /** Готовый файл. */

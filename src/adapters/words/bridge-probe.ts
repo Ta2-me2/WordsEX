@@ -56,6 +56,7 @@ const VIDEO: VideoMeta = {
 const word = (term: string, meaning: string, startMs: number): WordRow => ({
 	id: crypto.randomUUID(),
 	videoKey: "youtube:bridge-probe",
+	learning: "en",
 	cueId: String(startMs),
 	startMs,
 	endMs: startMs + 3000,

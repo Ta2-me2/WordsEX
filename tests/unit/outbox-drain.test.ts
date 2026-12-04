@@ -31,6 +31,7 @@ const word = (id: string): WordRow => ({
 	meaning: "м",
 	generalMeanings: [],
 	example: "e",
+	learning: "en",
 	createdAt: 1,
 });
 const ITEM: RemoveItem = {

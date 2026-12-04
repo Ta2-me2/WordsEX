@@ -1,37 +1,56 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { extensionSettings } from "../../adapters/settings";
 import {
+	LEARNING_KEY,
+	learningLangs,
 	MEANINGS_KEY,
-	type MeaningsLang,
 	meaningsLang,
 	t,
 	UI_LANG_KEY,
 	type UiLang,
 	uiLang,
 } from "../../core/i18n";
+import {
+	LANG_CODES,
+	type LangCode,
+	langName,
+	MEANINGS_READY,
+	sortedCodes,
+} from "../../core/languages";
 
-// Язык (27h): строка в «Настройках» и лист поверх панели, как «Language» в Words — изучаемый
-// язык, язык интерфейса и язык значений. Изучаемый пока один: английский.
-
-const NAMES = (): Record<UiLang, string> => ({
-	en: t("English", "Английский"),
-	ru: t("Russian", "Русский"),
-});
+// Язык (27h, Я1): строка в «Настройках» и лист поверх панели, как «Language» в Words — изучаемые
+// языки (несколько из 31), язык интерфейса и язык значений.
 
 // Язык интерфейса — каждый своим именем: его ищут, когда интерфейс на незнакомом языке.
 const SELF: Record<UiLang, string> = { en: "English", ru: "Русский" };
 
-/** Всплывающая кнопка macOS: значение и стрелки ⌃⌄, по клику — список с галочкой. */
+/** Изучаемые через запятую, в порядке названий. */
+const learningText = (codes: readonly LangCode[], ui: UiLang) =>
+	sortedCodes(ui)
+		.filter((code) => codes.includes(code))
+		.map((code) => langName(code, ui))
+		.join(", ");
+
+/**
+ * Всплывающая кнопка macOS: значение и стрелки ⌃⌄, по клику — список с галочкой. `keepOpen` —
+ * список с несколькими галочками: клик ставит или снимает свою и список не закрывает.
+ */
 function PopupButton<T extends string>({
-	value,
+	text,
 	options,
-	onChange,
+	selected,
+	disabled,
+	onPick,
+	keepOpen = false,
 	testId,
 	label,
 }: {
-	value: T;
+	text: string;
 	options: { id: T; label: string }[];
-	onChange(value: T): void;
+	selected(id: T): boolean;
+	disabled?: (id: T) => boolean;
+	onPick(id: T): void;
+	keepOpen?: boolean;
 	testId: string;
 	label: string;
 }) {
@@ -57,7 +76,7 @@ function PopupButton<T extends string>({
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
-				{options.find((o) => o.id === value)?.label}
+				<span class="popup-text">{text}</span>
 				<svg class="chev" viewBox="0 0 9 13" aria-hidden="true">
 					<path
 						d="M1.5 4.5 4.5 1.5 7.5 4.5M1.5 8.5 4.5 11.5 7.5 8.5"
@@ -70,23 +89,32 @@ function PopupButton<T extends string>({
 				</svg>
 			</button>
 			{open && (
-				<div class="popup-list" role="listbox">
-					{options.map((o) => (
-						<button
-							key={o.id}
-							type="button"
-							role="option"
-							aria-selected={o.id === value}
-							data-testid={`${testId}-${o.id}`}
-							onClick={() => {
-								onChange(o.id);
-								setOpen(false);
-							}}
-						>
-							<span class="tick">{o.id === value ? "✓" : ""}</span>
-							{o.label}
-						</button>
-					))}
+				<div
+					class="popup-list"
+					role="listbox"
+					aria-multiselectable={keepOpen || undefined}
+				>
+					{options.map((o) => {
+						const off = disabled?.(o.id) ?? false;
+						return (
+							<button
+								key={o.id}
+								type="button"
+								role="option"
+								aria-selected={selected(o.id)}
+								aria-disabled={off || undefined}
+								data-testid={`${testId}-${o.id}`}
+								onClick={() => {
+									if (off) return;
+									onPick(o.id);
+									if (!keepOpen) setOpen(false);
+								}}
+							>
+								<span class="tick">{selected(o.id) ? "✓" : ""}</span>
+								{o.label}
+							</button>
+						);
+					})}
 				</div>
 			)}
 		</div>
@@ -104,15 +132,25 @@ function Sheet({ onClose }: { onClose(): void }) {
 	}, [onClose]);
 	const ui = uiLang.value;
 	const meanings = meaningsLang.value;
+	const learning = learningLangs.value;
 	const setUi = (next: UiLang) => {
 		uiLang.value = next;
 		void extensionSettings().set(UI_LANG_KEY, next);
 	};
-	const setMeanings = (next: MeaningsLang) => {
+	const setMeanings = (next: LangCode) => {
 		meaningsLang.value = next;
 		void extensionSettings().set(MEANINGS_KEY, next);
 	};
-	const names = NAMES();
+	// Последний изучаемый не снимается: без него видео не на чем смотреть.
+	const toggleLearning = (code: LangCode) => {
+		const has = learning.includes(code);
+		if (has && learning.length === 1) return;
+		const next = LANG_CODES.filter((c) =>
+			c === code ? !has : learning.includes(c),
+		);
+		learningLangs.value = next;
+		void extensionSettings().set(LEARNING_KEY, next);
+	};
 	return (
 		<div class="sheet-backdrop" data-testid="language-sheet">
 			<div
@@ -125,34 +163,46 @@ function Sheet({ onClose }: { onClose(): void }) {
 				<div class="group">
 					<div class="row">
 						<span>{t("Learning", "Изучаю")}</span>
-						<span class="value" data-testid="language-learning">
-							{names.en}
-						</span>
+						<PopupButton<LangCode>
+							label={t("Learning", "Изучаю")}
+							testId="language-learning"
+							text={learningText(learning, ui)}
+							options={sortedCodes(ui).map((id) => ({
+								id,
+								label: langName(id, ui),
+							}))}
+							selected={(id) => learning.includes(id)}
+							disabled={(id) => learning.length === 1 && learning[0] === id}
+							onPick={toggleLearning}
+							keepOpen
+						/>
 					</div>
 					<div class="row">
 						<span>{t("Interface", "Интерфейс")}</span>
 						<PopupButton<UiLang>
 							label={t("Interface", "Интерфейс")}
 							testId="language-ui"
-							value={ui}
+							text={SELF[ui]}
 							options={(["en", "ru"] as const).map((id) => ({
 								id,
 								label: SELF[id],
 							}))}
-							onChange={setUi}
+							selected={(id) => id === ui}
+							onPick={setUi}
 						/>
 					</div>
 					<div class="row">
 						<span>{t("Meanings in", "Значения на")}</span>
-						<PopupButton<MeaningsLang>
+						<PopupButton<LangCode>
 							label={t("Meanings in", "Значения на")}
 							testId="language-meanings"
-							value={meanings}
-							options={(["en", "ru"] as const).map((id) => ({
+							text={langName(meanings, ui)}
+							options={MEANINGS_READY.map((id) => ({
 								id,
-								label: names[id],
+								label: langName(id, ui),
 							}))}
-							onChange={setMeanings}
+							selected={(id) => id === meanings}
+							onPick={setMeanings}
 						/>
 					</div>
 				</div>
@@ -179,10 +229,10 @@ function Sheet({ onClose }: { onClose(): void }) {
 	);
 }
 
-/** Строка «Language: English → Russian ›» в «Настройках»; клик — лист. */
+/** Строка «Language: English, German → Russian ›» в «Настройках»; клик — лист. */
 export function LanguageRow() {
 	const [open, setOpen] = useState(false);
-	const names = NAMES();
+	const ui = uiLang.value;
 	return (
 		<>
 			<div class="group">
@@ -194,7 +244,13 @@ export function LanguageRow() {
 				>
 					<span>{t("Language", "Язык")}</span>
 					<span class="value">
-						{names.en} → {names[meaningsLang.value]}
+						{/* Многоточие — только у изучаемых: язык значений виден всегда. */}
+						<span class="value-text">
+							{learningText(learningLangs.value, ui)}
+						</span>
+						<span class="value-pair">
+							&nbsp;→ {langName(meaningsLang.value, ui)}
+						</span>
 						<span class="disclosure" aria-hidden="true">
 							›
 						</span>

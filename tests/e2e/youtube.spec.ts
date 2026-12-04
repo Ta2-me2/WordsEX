@@ -4705,6 +4705,67 @@ test("язык: лист «Language» — интерфейс и значения
 	});
 });
 
+test("Я1: изучаемые языки отмечаются и сохраняются", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: /Settings|Настройки/ }).click();
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"English → Russian",
+		);
+		await panel.getByTestId("language-row").click();
+		const sheet = panel.getByTestId("language-sheet");
+		const learning = panel.getByTestId("language-learning");
+		await expect(learning).toHaveText("English");
+		await learning.click();
+		const option = (code: string) =>
+			panel.getByTestId(`language-learning-${code}`);
+		await expect(sheet.getByRole("option")).toHaveCount(31);
+		// Единственный — не снимается.
+		await expect(option("en")).toHaveAttribute("aria-disabled", "true");
+		await option("en").click({ force: true });
+		await expect(option("en")).toHaveAttribute("aria-selected", "true");
+		// Список с галочками не закрывается от клика.
+		await option("de").click();
+		await option("es").click();
+		await expect(option("en")).not.toHaveAttribute("aria-disabled");
+		await expect(learning).toHaveText("English, German, Spanish");
+		await waitStored(panel, { "words-ex:learning": ["de", "en", "es"] });
+		await option("en").click();
+		await option("es").click();
+		await expect(option("de")).toHaveAttribute("aria-disabled", "true");
+		await option("de").click({ force: true });
+		await waitStored(panel, { "words-ex:learning": ["de"] });
+		// Клик мимо закрывает список; в «Meanings in» пока два языка.
+		await panel.getByRole("heading", { name: "Language" }).click();
+		await expect(sheet.getByRole("option")).toHaveCount(0);
+		await panel.getByTestId("language-meanings").click();
+		await expect(sheet.getByRole("option")).toHaveText([
+			/English$/,
+			/Russian$/,
+		]);
+		await panel.getByTestId("language-meanings").click();
+		await panel.getByTestId("language-done").click();
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"German → Russian",
+		);
+		// После перезагрузки — то же; по-русски названия русские.
+		await panel.reload();
+		await panel.getByRole("tab", { name: /Settings|Настройки/ }).click();
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"German → Russian",
+		);
+		await panel.getByTestId("language-row").click();
+		await panel.getByTestId("language-ui").click();
+		await panel.getByTestId("language-ui-ru").click();
+		await expect(panel.getByTestId("language-learning")).toHaveText("Немецкий");
+		await panel.getByTestId("language-done").click();
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"Немецкий → Русский",
+		);
+	});
+});
+
 test("значения по-английски: Claude пересказывает простым английским, кэш свой, объяснение по-английски", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await chooseLanguage(context, id, { meanings: "en" });

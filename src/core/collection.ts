@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import type { Cue, Token } from "./cues";
 import { contraction, type DictEntry, dictKey } from "./dictionary";
 import { meaningsLang, t } from "./i18n";
+import type { LangCode } from "./languages";
 import type { LookupAnswer, WordLookup } from "./ports";
 import { type WordCard, wordCard } from "./word-card";
 
@@ -34,7 +35,9 @@ export interface WordRow {
 	 * Язык значения (27h): `en` — значение по-английски, слово идёт в профиль Words en→en, туда
 	 * же — отмена. Нет — русский.
 	 */
-	lang?: "en";
+	lang?: LangCode;
+	/** Изучаемый язык слова — язык дорожки (Я1, схема v12): профиль Words `learning → lang`. */
+	learning: LangCode;
 }
 
 /** Сохранённое слово на вкладке: подсветка и ✓ в попапе. */
@@ -50,6 +53,8 @@ export interface NewWord {
 	term: string;
 	meaning: string;
 	exampleTranslation?: string;
+	/** Язык дорожки, с которой слово (Я1). */
+	learning: LangCode;
 }
 
 /** Хранилище слов; БД живёт в фоне. */
@@ -251,7 +256,8 @@ export function createCollection(deps: {
 					exampleTranslation: word.exampleTranslation,
 				}),
 				createdAt: (deps.now ?? Date.now)(),
-				...(meaningsLang.peek() === "en" && { lang: "en" as const }),
+				...(meaningsLang.peek() !== "ru" && { lang: meaningsLang.peek() }),
+				learning: word.learning,
 			});
 			await refresh();
 			return id;

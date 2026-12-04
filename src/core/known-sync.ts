@@ -5,6 +5,7 @@ import {
 	knownTerms,
 	SYNC_VERSION,
 } from "./known";
+import type { LangCode } from "./languages";
 import type { BridgeHello, BridgeResult, WordsBridge } from "./ports";
 
 // Известные слова из Words через мост (этап М3, docs/BRIDGE.md): `hello` → при новом
@@ -70,11 +71,12 @@ export async function readSnapshot(
 /** Все написания профиля en→`native` в снимке, в нижнем регистре: слова, выражения, фразы. */
 export function presentTerms(
 	pack: KnownPack,
-	native: "ru" | "en" = "ru",
+	native: LangCode = "ru",
+	learning: LangCode = "en",
 ): Set<string> {
 	const profiles = new Set(
 		pack.profiles
-			.filter((p) => p.learningCode === "en" && p.nativeCode === native)
+			.filter((p) => p.learningCode === learning && p.nativeCode === native)
 			.map((p) => p.id),
 	);
 	return new Set(
@@ -101,7 +103,7 @@ export function createKnownSync(deps: {
 	/** Words ответил. Чтение слов дальше может и не выйти: времени Practice оно не нужно (М10). */
 	onHello?: (hello: BridgeHello) => void;
 	/** Язык значений (27h): сверяемся с профилем Words этого языка. Нет — русский. */
-	native?: () => "ru" | "en";
+	native?: () => LangCode;
 }): { sync(): Promise<BridgeLink> } {
 	const finish = async (link: BridgeLink) => {
 		await deps.setLink(link);

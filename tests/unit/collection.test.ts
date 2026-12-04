@@ -276,6 +276,7 @@ describe("createCollection", () => {
 		const { collection } = setup();
 		const id = await collection.add({
 			videoKey: "netflix:1",
+			learning: "en",
 			cue,
 			term: "ran",
 			meaning: "бежал",
@@ -322,6 +323,7 @@ describe("createCollection", () => {
 		const { rows, collection } = setup();
 		await collection.add({
 			videoKey: "netflix:1",
+			learning: "en",
 			cue,
 			term: "ran",
 			meaning: "бежал",
@@ -350,6 +352,7 @@ describe("createCollection", () => {
 		const { rows, collection } = setup();
 		await collection.add({
 			videoKey: "v",
+			learning: "en",
 			cue,
 			term: "Tyler",
 			meaning: "Тайлер",
@@ -359,10 +362,29 @@ describe("createCollection", () => {
 		expect(rows[0]).not.toHaveProperty("exampleTranslation");
 	});
 
+	it("язык слова — с дорожки (Я1); значения по-русски — поля `lang` нет", async () => {
+		const { rows, collection } = setup();
+		await collection.add({
+			videoKey: "youtube:de",
+			learning: "de",
+			cue,
+			term: "ran",
+			meaning: "м",
+		});
+		expect(rows[0]).toMatchObject({ learning: "de" });
+		expect(rows[0]).not.toHaveProperty("lang");
+	});
+
 	it("ошибка записи — исключение, saved не меняется", async () => {
 		const { collection } = setup(true);
 		await expect(
-			collection.add({ videoKey: "v", cue, term: "ran", meaning: "м" }),
+			collection.add({
+				videoKey: "v",
+				learning: "en",
+				cue,
+				term: "ran",
+				meaning: "м",
+			}),
 		).rejects.toThrow("диск");
 		expect(collection.saved.value).toEqual([]);
 	});

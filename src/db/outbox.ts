@@ -1,6 +1,7 @@
 import type { AudioLine } from "../core/audio-plan";
 import type { ExportDraft } from "../core/export";
 import { phraseCards } from "../core/export";
+import type { LangCode } from "../core/languages";
 import type { AddRow, OutboxRow, PackRow } from "../core/outbox";
 import { draftOf, getVideo, peeksOf, wordsOf } from "./library";
 import type { WordsDb } from "./schema";
@@ -139,7 +140,7 @@ export async function enqueuePack(
 	videoKey: string,
 	lines: readonly AudioLine[],
 	/** Язык значений сейчас (27h): пакет уходит в профиль этого языка, слова — только его. */
-	lang: "ru" | "en" = "ru",
+	lang: LangCode = "ru",
 ): Promise<boolean> {
 	const words = await wordsOf(db, videoKey);
 	const peeks = await peeksOf(db, videoKey);
@@ -164,7 +165,7 @@ export async function enqueuePack(
 		videoKey,
 		wordIds,
 		peekKeys,
-		...(lang === "en" && { lang: "en" as const }),
+		...(lang !== "ru" && { lang }),
 	});
 	return true;
 }

@@ -7,6 +7,7 @@ import { type DictEntry, dictKey } from "./dictionary";
 import { videoTitle } from "./episode-status";
 import { peekTranslation, type WordsFile } from "./export";
 import { t } from "./i18n";
+import type { LangCode } from "./languages";
 import type { TranslationRecord } from "./translation";
 import {
 	coversVideo,
@@ -350,7 +351,7 @@ const SUFFIX: Record<SubtitleKind, string> = {
  * Хвост имени файла вида: `en-ru.srt`, `md`, `new-words.txt`. Значения по-английски (27h) —
  * `simple` вместо `ru`: `en-simple.srt`, `simple.txt`.
  */
-export const fileSuffix = (kind: SubtitleKind, lang: "ru" | "en" = "ru") =>
+export const fileSuffix = (kind: SubtitleKind, lang: LangCode = "ru") =>
 	lang === "en" ? SUFFIX[kind].replace(/\bru\b/, "simple") : SUFFIX[kind];
 
 /** Текст файла вида; пусто — файлу нечего содержать. */

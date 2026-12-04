@@ -1,12 +1,12 @@
-import type { MeaningsLang } from "../i18n";
+import type { LangCode } from "../languages";
 import type { PracticeRunner } from "./runner";
 
 // Время игры — в статистику Words (М10, BRIDGE.md «Время Practice»).
 
 /** Время, записанное за один местный день. */
 export interface PracticeTime {
-	learningCode: "en";
-	nativeCode: MeaningsLang;
+	learningCode: LangCode;
+	nativeCode: LangCode;
 	/** Местный день человека, `ГГГГ-ММ-ДД`. */
 	day: string;
 	ms: number;
@@ -29,7 +29,9 @@ export function keepTime(deps: {
 	runner: Pick<PracticeRunner, "listen">;
 	add(time: PracticeTime): Promise<void>;
 	/** «Meanings in» сейчас. */
-	native(): MeaningsLang;
+	native(): LangCode;
+	/** Изучаемый язык игры (Я1). Нет — английский; язык клипа подключит Я8. */
+	learning?: () => LangCode;
 	/** Повод фону отправить накопленное. */
 	send(): void;
 	now?: () => number;
@@ -47,7 +49,7 @@ export function keepTime(deps: {
 		const nativeCode = deps.native();
 		const day = localDay(now());
 		last = deps
-			.add({ learningCode: "en", nativeCode, day, ms })
+			.add({ learningCode: deps.learning?.() ?? "en", nativeCode, day, ms })
 			.catch((error: unknown) =>
 				console.warn("[Words EX] время Practice не записалось", error),
 			);

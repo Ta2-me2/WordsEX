@@ -15,6 +15,7 @@ import {
 	knownRows,
 	knownTerm,
 } from "../core/known";
+import type { LangCode } from "../core/languages";
 import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
 import {
 	applyPatch,
@@ -254,7 +255,7 @@ export function tracksOf(
 export async function translationsOf(
 	db: WordsDb,
 	trackKey: string,
-	lang?: "ru" | "en",
+	lang?: LangCode,
 ): Promise<TranslationRecord[]> {
 	const all = await db.translations
 		.where("trackKey")
@@ -367,7 +368,12 @@ export function deleteWord(
 				await db.outbox.add({
 					kind: "remove",
 					wordId: id,
-					item: removeItemOf(row.sentDeck, row.sentTerm, row.lang ?? "ru"),
+					item: removeItemOf(
+						row.sentDeck,
+						row.sentTerm,
+						row.lang ?? "ru",
+						row.learning,
+					),
 				});
 				// Снимок Words мог уже принести это слово в `known` (после перезагрузки): гасим и его,
 				// иначе оно горит зелёным до следующей сверки.
@@ -403,7 +409,7 @@ export async function forgetGoneFromWords(
 	present: ReadonlySet<string>,
 	changedAt: number,
 	/** Профиль снимка (27h): сверяем только слова, ушедшие в профиль этого языка. */
-	native: "ru" | "en" = "ru",
+	native: LangCode = "ru",
 ): Promise<number> {
 	const queued = new Set(
 		(await db.outbox.toArray()).flatMap((task) =>
@@ -459,7 +465,7 @@ export async function draftOf(
 	words: WordRow[],
 	peeks: PeekRow[],
 	/** Язык значений пакета (27h): перевод фраз — на нём. */
-	lang: "ru" | "en" = "ru",
+	lang: LangCode = "ru",
 ): Promise<ExportDraft> {
 	const records = new Map<string, TranslationRecord[]>();
 	for (const trackKey of new Set(peeks.map((peek) => peek.trackKey)))
@@ -586,7 +592,7 @@ export async function collectSubtitles(
 	db: WordsDb,
 	videoKey: string,
 	/** Язык значений (27h): строка «перевода» в файлах — на нём. */
-	lang: "ru" | "en" = "ru",
+	lang: LangCode = "ru",
 ): Promise<SubtitlesDraft | null> {
 	const video = await getVideo(db, videoKey);
 	if (!video) return null;

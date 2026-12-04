@@ -59,6 +59,7 @@ const packBase64 = () =>
 				{
 					id: "1",
 					videoKey: "k",
+					learning: "en",
 					cueId: "1",
 					startMs: 0,
 					endMs: 1,

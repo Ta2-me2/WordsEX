@@ -38,6 +38,7 @@ afterEach(() => db.delete());
 const word = (id: string, over: Partial<WordRow> = {}): WordRow => ({
 	id,
 	videoKey: "youtube:v",
+	learning: "en",
 	cueId: "1",
 	startMs: 0,
 	endMs: 1000,

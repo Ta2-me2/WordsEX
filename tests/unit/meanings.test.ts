@@ -233,6 +233,7 @@ describe("Words: очередь по языку слова", () => {
 		meaning: "m",
 		generalMeanings: [],
 		example: "x",
+		learning: "en",
 		createdAt: 1,
 		...over,
 	});

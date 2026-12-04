@@ -345,7 +345,7 @@ README.txt   что это за файл
   - дневник;
   - «Собрать аудио» — собирает клипы и сразу отправляет пакет в Words (кнопки «Экспорт в Words» нет с этапа 27g); «Экспорт субтитров» — формат, язык, имя файла и одна кнопка «Скачать»;
   - «Слова» и «Не расслышал» свёрнуты по умолчанию, раскрытые остаются раскрытыми.
-- **Язык** (этапы 27e, 27h): строка «Language ›» в «Настройках» открывает лист, как в Words: изучаемый язык (пока английский; с блоком Я — несколько из 31 языка Words, F17), язык интерфейса (English / Русский, по умолчанию English, меняет панель, оверлей и кнопку сразу) и язык значений «Meanings in» (Russian по умолчанию / English; с блоком Я — любой из 31). Язык значений — у перевода реплик, попапа, объяснений и чата, значений слов в Words и «перевода» в экспорте. English — реплика пересказывается простым английским (нужен ключ Gemini или Claude), попап — английские определения, слова — в профиль Words `en → en`.
+- **Язык** (этапы 27e, 27h): строка «Language ›» в «Настройках» открывает лист, как в Words: изучаемые языки (с Я1 — несколько из 31 языка Words, список с галочками, по умолчанию английский, последний не снимается; F17), язык интерфейса (English / Русский, по умолчанию English, меняет панель, оверлей и кнопку сразу) и язык значений «Meanings in» (Russian по умолчанию / English; с блоком Я — любой из 31, но лист предлагает только языки, для которых уже работает перевод: на Я1 — English и Russian, DECISIONS п. 273). Язык значений — у перевода реплик, попапа, объяснений и чата, значений слов в Words и «перевода» в экспорте. English — реплика пересказывается простым английским (нужен ключ Gemini или Claude), попап — английские определения, слова — в профиль Words `en → en`.
 - **«Настройки»:**
   - язык интерфейса;
   - галочка «Спрашивать перед платным переводом» (этап 8, по умолчанию вкл.);
@@ -500,7 +500,7 @@ README.txt   что это за файл
 ### Хранилища
 | Где | Что |
 |---|---|
-| `chrome.storage.local` | Настройки, в том числе игры Practice (`words-ex:practice`), и API-ключи (не шифруются: ключ свой, машина своя) с отметками: когда правили, чей хост, удалён ли (`<ключ>-at`, М9); время Practice по дням для Words (`words-ex:study-time`, М10) |
+| `chrome.storage.local` | Настройки, в том числе игры Practice (`words-ex:practice`), и API-ключи (не шифруются: ключ свой, машина своя) с отметками: когда правили, чей хост, удалён ли (`<ключ>-at`, М9); время Practice по дням для Words (`words-ex:study-time`, М10); изучаемые языки (`words-ex:learning`, Я1) |
 | `chrome.storage.session` | Временное состояние вкладки (статус захвата звука и т.п.) |
 | IndexedDB (Dexie) | Всё остальное, схема ниже. Разрешение `unlimitedStorage`. БД живёт в фоне: IndexedDB контент-скрипта — это IndexedDB сайта (DECISIONS п. 42) |
 | Статический файл в расширении | Словарь EN→RU |
@@ -513,8 +513,8 @@ README.txt   что это за файл
 | `translations` | `trackKey:provider:model:promptVersion` | `trackKey`, `provider`, `model`, `promptVersion`, `glossary?`, `characters?` (пол персонажей), `synopsis?` (с этапа 7), `byCue: { [cueId]: { ru, idioms[], fallback? } }` (`fallback` — причина: отказ, невалидный ответ, лимит, сеть), `batches: {range, status}[]` |
 | `lookups` | `hash(lemma|expr, cueText)` | `lemma`, `meaningInContext`, `model`, `createdAt` |
 | `explanations` | `hash(cueText + context + clicked word)` | `text`, `model`, `createdAt` — ключи обеих таблиц: SHA-256 с версией промпта слоя 2 (с этапа 15a, схема v5, DECISIONS п. 135) |
-| `words` | `uuid` | `videoKey`, `cueId`, `startMs`, `endMs`, `term`, `lemmas[]`, `meaning`, `generalMeanings`, `ipa`, `example`, `exampleTranslation`, `audioKey?`, `createdAt`, `exportedAt?`, `sentTerm?`, `sentDeck?` (с М4a: с каким написанием и в какую колоду слово ушло в Words) |
-| `peeks` | `videoKey:cueId`, индекс по `videoKey` | `videoKey`, `cueId`, `trackKey` (по нему экспорт найдёт перевод), `text`, `startMs`, `endMs`, `count`, `firstAt`, `lastAt`, `audioKey?`, `selected`, `exportedAt?` (с этапа 18, схема v7, DECISIONS п. 153) |
+| `words` | `uuid` | `videoKey`, `cueId`, `startMs`, `endMs`, `term`, `lemmas[]`, `meaning`, `generalMeanings`, `ipa`, `example`, `exampleTranslation`, `audioKey?`, `createdAt`, `exportedAt?`, `sentTerm?`, `sentDeck?` (с М4a: с каким написанием и в какую колоду слово ушло в Words), `lang?` (язык значения, нет — русский, 27h), `learning` (изучаемый язык — язык дорожки; с Я1, схема v12, старые — `en`, DECISIONS п. 273) |
+| `peeks` | `videoKey:cueId`, индекс по `videoKey` | `videoKey`, `cueId`, `trackKey` (по нему экспорт найдёт перевод, в нём же язык записи — Я1), `text`, `startMs`, `endMs`, `count`, `firstAt`, `lastAt`, `audioKey?`, `selected`, `exportedAt?` (с этапа 18, схема v7, DECISIONS п. 153) |
 | `audio` | `id` (uuid) | `bytes` (`Uint8Array`), `ext` (`m4a` \| `wav`), `seconds?`, `createdAt` (с этапа 23, схема v8, DECISIONS п. 164) |
 | `usage` | автоинкремент | `videoKey`, `kind` (`prepare` \| `batch` \| `lookup` \| `explain`), `provider`, `model`, `tokensIn` (весь вход: обычный, чтение и запись кэша промпта), `tokensOut`, `costUsd`, `at` — одна строка на каждый реальный запрос, включая повторы и половинки пачки; попадание в кэш не пишется (с этапа 8b, схема v3) |
 | `outbox` | `seq` (авто) | очередь отправки в Words (с М4a, схема v10): `kind` (`add` \| `remove`), `wordId`, у `add` — `readyAt`, `sending?`; у `remove` — `item` (`learningCode`, `nativeCode`, `deck`, `term`) |
