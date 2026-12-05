@@ -1,4 +1,7 @@
 // Спайк Я0: что player response YouTube знает о языке звука. Чистая логика, без сети.
+// С Я2a язык звука — то, что звучит (DECISIONS п. 264), как `speechLangOf` в
+// `src/adapters/platforms/youtube/audio.ts`: Node без сборки не грузит модули `src/`, правило
+// повторено здесь.
 
 /** Дорожка субтитров из `captionTracks`. */
 export interface YtCaptionTrack {
@@ -48,9 +51,11 @@ export interface YtSummary {
 	human: string[];
 	asr: string[];
 	audio: AudioSummary[];
-	/** Язык звука и откуда он взят; `null` — не узнать. */
+	/** Язык звука до запуска и откуда он взят; `null` — не узнать. */
 	speech: string | null;
-	speechBy: "original-audio" | "asr" | null;
+	speechBy: "default-audio" | "asr" | null;
+	/** Язык оригинальной озвучки — только для подсказки «переключите озвучку». */
+	original: string | null;
 	/** Есть ли дорожка от людей на языке звука. */
 	humanOnSpeech: boolean;
 }
@@ -94,15 +99,20 @@ export function summarizeYoutube(response: YtResponse): YtSummary {
 		seen.add(format.audioTrack.id);
 		audio.push(audioOf(format.audioTrack));
 	}
-	// Оригинал: подписан «original», иначе по суффиксу. Флаг «по умолчанию» идёт за языком зрителя.
+	// Оригинал: подписан «original», иначе по суффиксу. Только для подсказки.
 	const original =
-		audio.find((a) => a.namedOriginal) ??
-		audio.find((a) => a.role === "original");
+		audio.length > 1
+			? (audio.find((a) => a.namedOriginal) ??
+				audio.find((a) => a.role === "original") ??
+				null)
+			: null;
+	// Звучит озвучка «по умолчанию» (она идёт за языком зрителя, п. 263): её плеер и включит.
+	const byDefault = audio.length > 1 ? audio.find((a) => a.isDefault) : null;
 	let speech: string | null = null;
 	let speechBy: YtSummary["speechBy"] = null;
-	if (audio.length > 1 && original) {
-		speech = original.lang;
-		speechBy = "original-audio";
+	if (audio.length > 1) {
+		speech = byDefault?.lang ?? null;
+		speechBy = byDefault ? "default-audio" : null;
 	} else if (asr.length === 1) {
 		speech = asr[0] ?? null;
 		speechBy = "asr";
@@ -115,6 +125,7 @@ export function summarizeYoutube(response: YtResponse): YtSummary {
 		audio,
 		speech,
 		speechBy,
+		original: original?.lang ?? null,
 		humanOnSpeech: speech !== null && human.includes(speech),
 	};
 }

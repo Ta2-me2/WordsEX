@@ -1,0 +1,33 @@
+{
+	"videoDetails": {
+		"videoId": "mECAxJYzj0Y"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "ko"
+				},
+				{
+					"languageCode": "es"
+				},
+				{
+					"languageCode": "es",
+					"kind": "asr"
+				}
+			]
+		}
+	},
+	"streamingData": {
+		"adaptiveFormats": []
+	},
+	"audioTrack": {
+		"id": "und",
+		"Yb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

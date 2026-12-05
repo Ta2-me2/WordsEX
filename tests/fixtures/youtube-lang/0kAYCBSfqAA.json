@@ -1,0 +1,42 @@
+{
+	"videoDetails": {
+		"videoId": "0kAYCBSfqAA"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "de",
+					"kind": "asr"
+				}
+			]
+		}
+	},
+	"streamingData": {
+		"adaptiveFormats": [
+			{
+				"audioTrack": {
+					"id": "en-US.10",
+					"displayName": "English (US)",
+					"audioIsDefault": true
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "de-DE.4",
+					"displayName": "German (DE) original",
+					"audioIsDefault": false
+				}
+			}
+		]
+	},
+	"audioTrack": {
+		"id": "251;ChQKBWFjb250EgtkdWJiZWQtYXV0bwoNCgRsYW5nEgVlbi1VUw",
+		"Yb": {
+			"name": "English (US)",
+			"id": "en-US.10",
+			"isDefault": true,
+			"isAutoDubbed": true
+		}
+	}
+}

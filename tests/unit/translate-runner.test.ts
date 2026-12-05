@@ -486,6 +486,40 @@ function cloudTranslator(fail?: Error) {
 	return { translator, calls };
 }
 
+describe("createTranslation: дорожка не на английском (Я2a)", () => {
+	it("немецкая дорожка — ни Chrome, ни облако, ничего в кэш; статус «позже»", async () => {
+		const { pack, calls } = fakePack("available");
+		const cloud = cloudTranslator();
+		const { store, rows } = memoryStore();
+		const choice = signal<TranslatorChoice>({
+			kind: "cloud",
+			translator: cloud.translator,
+		});
+		const t = createTranslation({ pack, store, choice });
+		t.setTrack({ trackKey: "youtube:abc:de.human", cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "later", lang: "de" });
+		expect(calls).toHaveLength(0);
+		expect(cloud.calls).toHaveLength(0);
+		expect(rows.size).toBe(0);
+		t.gesture();
+		t.answer(true);
+		await flush();
+		expect(cloud.calls).toHaveLength(0);
+	});
+
+	it("после немецкой английская дорожка переводится как раньше", async () => {
+		const { pack, calls } = fakePack("available");
+		const t = createTranslation({ pack, store: memoryStore().store });
+		t.setTrack({ trackKey: "youtube:abc:de.asr", cues: cuesOf(3) });
+		await flush();
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(calls).toHaveLength(1);
+	});
+});
+
 describe("createTranslation: переводчик из настроек", () => {
 	it("настройки ещё читаются — ничего не переводим, статус «проверяем»", async () => {
 		const { pack, calls } = fakePack("available");

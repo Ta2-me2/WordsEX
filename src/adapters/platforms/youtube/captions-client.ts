@@ -10,14 +10,8 @@ export function watchCaptions(
 	const last = signal<Captions | null>(null);
 	onBridge<BridgeMessage>((msg) => {
 		if (msg.type !== "captions") return;
-		const { videoId, kind, speechLang, title, durationMs } = msg;
-		last.value = {
-			videoId,
-			kind,
-			...(speechLang && { speechLang }),
-			title,
-			durationMs,
-		};
+		const { source: _source, type: _type, ...captions } = msg;
+		last.value = captions;
 	});
 	effect(() => {
 		// Контент-скрипт стартует позже MAIN: первое сообщение могло пройти мимо.

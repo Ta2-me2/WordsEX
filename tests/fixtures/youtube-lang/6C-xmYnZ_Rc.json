@@ -1,0 +1,260 @@
+{
+	"videoDetails": {
+		"videoId": "6C-xmYnZ_Rc"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "ar"
+				},
+				{
+					"languageCode": "bn"
+				},
+				{
+					"languageCode": "zh-Hans"
+				},
+				{
+					"languageCode": "zh-Hant"
+				},
+				{
+					"languageCode": "en"
+				},
+				{
+					"languageCode": "en",
+					"kind": "asr"
+				},
+				{
+					"languageCode": "fr"
+				},
+				{
+					"languageCode": "de"
+				},
+				{
+					"languageCode": "hi"
+				},
+				{
+					"languageCode": "id"
+				},
+				{
+					"languageCode": "it"
+				},
+				{
+					"languageCode": "ja"
+				},
+				{
+					"languageCode": "ko"
+				},
+				{
+					"languageCode": "ml"
+				},
+				{
+					"languageCode": "mr"
+				},
+				{
+					"languageCode": "fa"
+				},
+				{
+					"languageCode": "pl"
+				},
+				{
+					"languageCode": "pt"
+				},
+				{
+					"languageCode": "pa"
+				},
+				{
+					"languageCode": "ru"
+				},
+				{
+					"languageCode": "es"
+				},
+				{
+					"languageCode": "ta"
+				},
+				{
+					"languageCode": "te"
+				},
+				{
+					"languageCode": "th"
+				},
+				{
+					"languageCode": "tr"
+				},
+				{
+					"languageCode": "uz"
+				},
+				{
+					"languageCode": "vi"
+				}
+			]
+		}
+	},
+	"streamingData": {
+		"adaptiveFormats": [
+			{
+				"audioTrack": {
+					"id": "ar.3",
+					"displayName": "Arabic",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "bn.3",
+					"displayName": "Bangla",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "de.3",
+					"displayName": "German",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "es.3",
+					"displayName": "Spanish",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "fr.3",
+					"displayName": "French",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "hi.3",
+					"displayName": "Hindi",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "id.3",
+					"displayName": "Indonesian",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "it.3",
+					"displayName": "Italian",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "ja.3",
+					"displayName": "Japanese",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "ko.3",
+					"displayName": "Korean",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "pl.3",
+					"displayName": "Polish",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "pt.3",
+					"displayName": "Portuguese",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "ru.3",
+					"displayName": "Russian",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "ta.3",
+					"displayName": "Tamil",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "te.3",
+					"displayName": "Telugu",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "th.3",
+					"displayName": "Thai",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "tr.3",
+					"displayName": "Turkish",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "uz.3",
+					"displayName": "Uzbek",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "vi.3",
+					"displayName": "Vietnamese",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "zh-Hans.3",
+					"displayName": "Chinese (Simplified)",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "zh-Hant.3",
+					"displayName": "Chinese (Traditional)",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "en.4",
+					"displayName": "English original",
+					"audioIsDefault": true
+				}
+			}
+		]
+	},
+	"audioTrack": {
+		"id": "und",
+		"Yb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

@@ -40,7 +40,7 @@ describe("язык звука YouTube (спайк Я0)", () => {
 		expect(s.humanOnSpeech).toBe(true);
 	});
 
-	it("автодубляж: оригинал по «original» и суффиксу .4, а не по флагу «по умолчанию»", () => {
+	it("автодубляж: звучит озвучка «по умолчанию», оригинал — по «original» и .4 (Я2a, п. 264)", () => {
 		const s = summarizeYoutube(
 			response(
 				[{ languageCode: "de", kind: "asr" }],
@@ -50,8 +50,9 @@ describe("язык звука YouTube (спайк Я0)", () => {
 				],
 			),
 		);
-		expect(s.speech).toBe("de");
-		expect(s.speechBy).toBe("original-audio");
+		expect(s.speech).toBe("en");
+		expect(s.speechBy).toBe("default-audio");
+		expect(s.original).toBe("de");
 		expect(s.audio.map((a) => [a.id, a.role, a.isDefault])).toEqual([
 			["en-US.10", "auto-dubbed", true],
 			["de-DE.4", "original", false],
@@ -71,7 +72,8 @@ describe("язык звука YouTube (спайк Я0)", () => {
 		);
 		expect(s.audio[0]?.role).toBe("dubbed");
 		expect(s.speech).toBe("en");
-		expect(s.speechBy).toBe("original-audio");
+		expect(s.speechBy).toBe("default-audio");
+		expect(s.original).toBe("en");
 	});
 
 	it("нет ASR и одной озвучки — язык звука не узнать", () => {

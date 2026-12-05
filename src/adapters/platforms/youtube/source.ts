@@ -11,13 +11,16 @@ import {
 import { createCachedSource } from "../cache";
 import type { Captions } from "./captions";
 import { parseAsrJson3, parseJson3 } from "./json3";
+import type { LangPrefs } from "./tracks";
 
 export type BridgeMessage =
 	| CommonMessage
 	| TrackMessage<{ json: unknown }>
 	/** Субтитры видео для кнопки Practice (F16); ничего не грузит. */
 	| ({ source: typeof BRIDGE; type: "captions" } & Captions)
-	| { source: typeof BRIDGE; type: "captions-ask" };
+	| { source: typeof BRIDGE; type: "captions-ask" }
+	/** Изучаемые языки и выбор в панели для видео (F17): шлёт контент-скрипт, MAIN выбирает дорожку. */
+	| ({ source: typeof BRIDGE; type: "langs"; videoId: string } & LangPrefs);
 
 // MAIN-скрипт ловит `pot` и качает json3, сюда он приходит через postMessage.
 // Автосубтитры — поток слов и его эвристическая нарезка (F1).

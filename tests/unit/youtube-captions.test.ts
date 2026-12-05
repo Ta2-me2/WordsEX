@@ -52,13 +52,36 @@ describe("captionsOf", () => {
 		expect(kind({ isLiveContent: true })).toBe("human");
 	});
 
-	it("язык речи — по автосубтитрам, английские важнее первых", () => {
+	it("язык речи — единственная ASR; ASR на двух языках — не знаем (п. 263)", () => {
 		const lang = (tracks: ReturnType<typeof track>[]) =>
 			captionsOf(response(tracks), "abc")?.speechLang;
 		expect(lang([track("en"), asr("ko")])).toBe("ko");
-		expect(lang([asr("ko"), asr("en-US")])).toBe("en-US");
+		expect(lang([asr("en"), asr("en-US")])).toBe("en");
+		expect(lang([asr("ko"), asr("en-US")])).toBeUndefined();
 		expect(captionsOf(response([track("en")]), "abc")).not.toHaveProperty(
 			"speechLang",
+		);
+	});
+
+	it("звучит не изучаемый язык — дорожки нет, хоть английская и есть (Я2a, п. 262)", () => {
+		expect(captionsOf(response([track("en"), asr("ko")]), "abc")).toMatchObject(
+			{
+				kind: null,
+				speechLang: "ko",
+				reason: "not-mine",
+				options: ["en", "ko"],
+			},
+		);
+	});
+
+	it("язык дорожки и выбор в панели", () => {
+		const de = { learning: ["en" as const], chosen: "de" as const };
+		expect(
+			captionsOf(response([track("en"), track("de")]), "abc", null, de),
+		).toMatchObject({ kind: "human", lang: "de", reason: "chosen" });
+		expect(captionsOf(response([track("en")]), "abc")?.lang).toBe("en");
+		expect(captionsOf(response([track("de")]), "abc")).not.toHaveProperty(
+			"lang",
 		);
 	});
 

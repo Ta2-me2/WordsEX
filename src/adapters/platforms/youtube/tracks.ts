@@ -1,3 +1,9 @@
+import { type LangCode, langOfCode } from "../../../core/languages";
+import {
+	type LangTrack,
+	pickTrack,
+	type TrackPick,
+} from "../../../core/track-pick";
 import { trackIdOf } from "../../../core/video";
 
 export interface CaptionTrack {
@@ -6,18 +12,35 @@ export interface CaptionTrack {
 	kind?: string;
 }
 
-const isEnglish = (track: CaptionTrack) => /^en(-|$)/i.test(track.languageCode);
+/** Что знает пользователь: изучаемые языки и выбор в панели для этого видео (F17). */
+export interface LangPrefs {
+	learning: readonly LangCode[];
+	/** «Авто» — `null`. */
+	chosen: LangCode | null;
+}
 
-/** Английская дорожка (F1): написанная людьми, иначе автосубтитры (`kind: "asr"`), иначе `null`. */
-export function pickEnglish(
+export const ENGLISH_PREFS: LangPrefs = { learning: ["en"], chosen: null };
+
+/**
+ * Дорожка видео по языку (F1, F17): язык из панели → язык звука среди изучаемых → от людей →
+ * автосубтитры. Дорожки не на языках Words не участвуют.
+ */
+export function pickYoutubeTrack(
 	tracks: readonly CaptionTrack[] | undefined,
-): CaptionTrack | null {
-	const english = tracks?.filter(isEnglish) ?? [];
-	return (
-		english.find((track) => track.kind !== "asr") ??
-		english.find((track) => track.kind === "asr") ??
-		null
-	);
+	speech: LangCode | null,
+	prefs: LangPrefs,
+): TrackPick<CaptionTrack> {
+	const candidates: LangTrack<CaptionTrack>[] = [];
+	for (const track of tracks ?? []) {
+		const lang = langOfCode(track.languageCode);
+		if (lang)
+			candidates.push({
+				lang,
+				kind: track.kind === "asr" ? "asr" : "human",
+				ref: track,
+			});
+	}
+	return pickTrack({ tracks: candidates, speech, ...prefs });
 }
 
 /** Свой id дорожки (DECISIONS п. 44): `en.human` или `en.asr`. */

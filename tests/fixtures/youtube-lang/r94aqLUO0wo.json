@@ -1,0 +1,39 @@
+{
+	"videoDetails": {
+		"videoId": "r94aqLUO0wo"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "zh-Hans"
+				},
+				{
+					"languageCode": "en",
+					"kind": "asr"
+				},
+				{
+					"languageCode": "de"
+				},
+				{
+					"languageCode": "ru"
+				},
+				{
+					"languageCode": "uk"
+				}
+			]
+		}
+	},
+	"streamingData": {
+		"adaptiveFormats": []
+	},
+	"audioTrack": {
+		"id": "und",
+		"Yb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

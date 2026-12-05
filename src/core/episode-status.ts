@@ -1,5 +1,7 @@
 import { effect, type ReadonlySignal } from "@preact/signals";
 import { plural, t, uiLang } from "./i18n";
+import { type LangCode, langName } from "./languages";
+import type { PickReason } from "./track-pick";
 import type { PackState, TranslationControl } from "./translate-runner";
 import { costText } from "./translation";
 import type { UsageTotal } from "./usage";
@@ -13,10 +15,27 @@ export type Subtitles =
 	| { kind: "broken" }
 	| { kind: "track"; videoKey: string; trackKey: string; cues: number };
 
+/** Язык видео (F17, Я2a): что выбрано, из чего выбирать и почему. */
+export interface EpisodeLang {
+	/** Видео, к которому относится выбор: на нём запоминается язык из панели. */
+	videoKey: string;
+	/** Язык дорожки по выбору; дорожки нет — `null`. */
+	current: LangCode | null;
+	/** Языки дорожек видео: изучаемые сверху. */
+	options: LangCode[];
+	/** Выбор в панели; «Авто» — `null`. */
+	chosen: LangCode | null;
+	reason: PickReason;
+	/** Оригинальная озвучка на изучаемом языке, а звучит другая: подсказка переключить. */
+	original?: LangCode;
+}
+
 /** Что видно на вкладке для панели «Серия» (F12): субтитры и прогресс перевода. */
 export interface EpisodeStatus {
 	enabled: boolean;
 	subtitles: Subtitles;
+	/** Язык видео; площадка его ещё не знает (Я2b) — поля нет. */
+	lang?: EpisodeLang;
 	translation: PackState;
 	translated: number;
 	/** Из них переведено запасным Chrome (F4). */
@@ -29,14 +48,17 @@ export function watchEpisode(
 		enabled: ReadonlySignal<boolean>;
 		subtitles: ReadonlySignal<Subtitles>;
 		translation: Pick<TranslationControl, "status" | "translations">;
+		lang?: ReadonlySignal<EpisodeLang | null>;
 	},
 	send: (status: EpisodeStatus) => void,
 ) {
 	let last = "";
 	effect(() => {
+		const lang = deps.lang?.value;
 		const status: EpisodeStatus = {
 			enabled: deps.enabled.value,
 			subtitles: deps.subtitles.value,
+			...(lang && { lang }),
 			translation: deps.translation.status.value,
 			translated: deps.translation.translations.value.size,
 			fallback: [...deps.translation.translations.value.values()].filter(
@@ -50,9 +72,23 @@ export function watchEpisode(
 	});
 }
 
+/** У видео есть субтитры, но не на изучаемых языках (F17): их можно выбрать в панели. */
+const otherLangsOnly = (lang: EpisodeLang | undefined | null) =>
+	!!lang?.options.length &&
+	(lang.reason === "not-mine" || lang.reason === "no-tracks");
+
 /** Почему субтитров нет (F1): текст для панели и плеера; есть дорожка или ещё ищем — `null`. */
-export function missingText(subtitles: Subtitles): string | null {
-	if (subtitles.kind === "none") return t("no subtitles", "субтитров нет");
+export function missingText(
+	subtitles: Subtitles,
+	lang?: EpisodeLang | null,
+): string | null {
+	if (subtitles.kind === "none")
+		return otherLangsOnly(lang)
+			? t(
+					"no subtitles in your languages — pick the video language in the Words EX panel",
+					"нет субтитров на ваших языках — выберите язык видео в панели Words EX",
+				)
+			: t("no subtitles", "субтитров нет");
 	if (subtitles.kind === "broken")
 		return t(
 			"subtitles unavailable, update the extension",
@@ -70,9 +106,22 @@ export function subtitlesText(status: EpisodeStatus): string {
 	const { subtitles } = status;
 	if (subtitles.kind === "waiting")
 		return t("looking for subtitles…", "ищем субтитры…");
-	if (subtitles.kind !== "track") return missingText(subtitles) ?? "";
+	if (subtitles.kind !== "track")
+		return missingText(subtitles, status.lang) ?? "";
 	const [, track = ""] = /:([^:]+)$/.exec(subtitles.trackKey) ?? [];
 	return `${subtitles.cues} ${phrases(subtitles.cues)}, ${track}`;
+}
+
+/** Подсказка об оригинальной озвучке на изучаемом языке (п. 264); не нужна — `null`. */
+export function originalText(
+	lang: EpisodeLang | undefined | null,
+): string | null {
+	if (!lang?.original) return null;
+	const name = langName(lang.original, uiLang.value);
+	return t(
+		`Original audio is available (${name}) — switch to it in the player settings`,
+		`Есть оригинальная озвучка (${name}) — переключите её в настройках плеера`,
+	);
 }
 
 /** Прогресс перевода (F4): кто переводит и сколько готово, или почему не переводит. */
@@ -126,6 +175,13 @@ export function translationText(status: EpisodeStatus): string | null {
 				`the ${state.vendor ?? "provider"} key didn’t work`,
 				`ключ ${state.vendor ?? "провайдера"} не подошёл`,
 			);
+		case "later": {
+			const name = langName(state.lang, uiLang.value);
+			return t(
+				`${name}: translation will come in a later version`,
+				`${name}: перевод появится в следующих версиях`,
+			);
+		}
 	}
 }
 

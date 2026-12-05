@@ -120,6 +120,22 @@ export async function storePower(
 	}, power);
 }
 
+/** Настройки в хранилище расширения до открытия страницы: изучаемые языки и т. п. */
+export async function storeSettings(
+	context: BrowserContext,
+	values: Record<string, unknown>,
+) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	await worker.evaluate((v) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: { storage: { local: { set(v: object): Promise<void> } } };
+		};
+		return chrome.storage.local.set(v);
+	}, values);
+}
+
 /**
  * Настройки применяются сразу (27g): ждём, пока значения дойдут до `chrome.storage.local`.
  * Значение `true` у ключа — «есть непустое».
@@ -829,11 +845,14 @@ export async function openEpisodePanel(
 					};
 				};
 				const all = await chrome.storage.session.get(null);
-				const found = Object.entries(all).find(
-					([, status]) =>
-						(status as { subtitles?: { videoKey?: string } }).subtitles
-							?.videoKey === key,
-				);
+				// Своей дорожки может и не быть (Я2a): тогда видео узнаётся по языку видео.
+				const found = Object.entries(all).find(([, status]) => {
+					const s = status as {
+						subtitles?: { videoKey?: string };
+						lang?: { videoKey?: string };
+					};
+					return s.subtitles?.videoKey === key || s.lang?.videoKey === key;
+				});
 				return found?.[0].split(":").at(-1) ?? "";
 			}, videoKey);
 			return tabId;

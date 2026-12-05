@@ -286,7 +286,8 @@ describe("стартовый экран", () => {
 	});
 
 	it("предупреждения — только к месту", () => {
-		const plain = setup({ speechLang: "en-US" });
+		// Язык звука приходит, только если он не язык субтитров (Я2a).
+		const plain = setup({});
 		expect(plain.get("warn-asr")).toBeNull();
 		expect(plain.get("warn-lang")).toBeNull();
 		const odd = setup({ asr: true, speechLang: "ko" });

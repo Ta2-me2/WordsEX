@@ -3,7 +3,8 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import LOGO from "../../assets/logo-96.png?inline";
 import { type AudioPrompt, leftText } from "../audio-prompt";
-import { plural, t } from "../i18n";
+import { plural, t, uiLang } from "../i18n";
+import { langName } from "../languages";
 import type { PowerState } from "../power-state";
 import type { PackState, TranslationControl } from "../translate-runner";
 import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
@@ -137,6 +138,13 @@ export function packText(state: PackState): string {
 			);
 		case "confirm":
 			return confirmText(state);
+		case "later": {
+			const name = langName(state.lang, uiLang.value);
+			return t(
+				`${name}: translation will come in a later version`,
+				`${name}: перевод появится в следующих версиях`,
+			);
+		}
 	}
 }
 

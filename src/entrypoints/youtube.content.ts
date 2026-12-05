@@ -2,13 +2,23 @@ import { computed, effect, signal } from "@preact/signals";
 import { defineContentScript } from "#imports";
 import { attachAudioPrompt } from "../adapters/audio/audio-prompt-page";
 import { attachAudioCollect } from "../adapters/audio/collect-page";
+import { BRIDGE, postBridge } from "../adapters/platforms/bridge";
+import {
+	chosenLang,
+	VIDEO_LANGS_KEY,
+	type VideoLangs,
+	videoLangsOf,
+} from "../adapters/platforms/video-langs";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
 import { watchCaptions } from "../adapters/platforms/youtube/captions-client";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
 import { createYoutubePlayer } from "../adapters/platforms/youtube/player";
 import { mountPracticeButton } from "../adapters/platforms/youtube/practice-button";
 import { createPracticePage } from "../adapters/platforms/youtube/practice-page";
-import { createYoutubeSource } from "../adapters/platforms/youtube/source";
+import {
+	type BridgeMessage,
+	createYoutubeSource,
+} from "../adapters/platforms/youtube/source";
 import { listenReplay } from "../adapters/replay";
 import {
 	extensionSettings,
@@ -37,8 +47,15 @@ import {
 	loadHoverPause,
 	loadKnownHighlight,
 } from "../core/display";
-import { missingText, watchEpisode } from "../core/episode-status";
 import {
+	type EpisodeLang,
+	missingText,
+	originalText,
+	watchEpisode,
+} from "../core/episode-status";
+import {
+	LEARNING_KEY,
+	learningOf,
 	loadMeanings,
 	loadUiLang,
 	MEANINGS_KEY,
@@ -47,6 +64,7 @@ import {
 	UI_LANG_KEY,
 } from "../core/i18n";
 import { createKnown } from "../core/known";
+import type { LangCode } from "../core/languages";
 import { mountOverlay } from "../core/overlay/mount";
 import type { PopupWords } from "../core/overlay/popup";
 import { mountPowerButton } from "../core/overlay/power";
@@ -106,6 +124,46 @@ export default defineContentScript({
 			store: powerStore(),
 			session: pageSessionStorage(),
 			videoId,
+		});
+		// Язык видео (F17, Я2a): изучаемые и выбор в панели уходят в MAIN — он выбирает дорожку.
+		const learning = signal<readonly LangCode[] | null>(null);
+		const videoLangs = signal<VideoLangs | null>(null);
+		const readLangs = () => {
+			const settings = extensionSettings();
+			void settings
+				.get(LEARNING_KEY)
+				.catch(() => undefined)
+				.then((v) => {
+					learning.value = learningOf(v);
+				});
+			void settings
+				.get(VIDEO_LANGS_KEY)
+				.catch(() => undefined)
+				.then((v) => {
+					videoLangs.value = videoLangsOf(v);
+				});
+		};
+		readLangs();
+		onSettingsChange([LEARNING_KEY, VIDEO_LANGS_KEY], readLangs);
+		const chosen = computed(() => {
+			const id = videoId.value;
+			const all = videoLangs.value;
+			return id !== null && all
+				? chosenLang(all, videoKey("youtube", id))
+				: null;
+		});
+		effect(() => {
+			const id = videoId.value;
+			const langs = learning.value;
+			const pick = chosen.value;
+			if (id === null || !langs || !videoLangs.value) return;
+			postBridge<BridgeMessage>({
+				source: BRIDGE,
+				type: "langs",
+				videoId: id,
+				learning: langs,
+				chosen: pick,
+			});
 		});
 		const db = createDbClient();
 		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
@@ -225,16 +283,48 @@ export default defineContentScript({
 		context = session.context;
 		const { subtitles, replay } = session;
 		listenReplay(replay);
+		// Practice (F16): кнопка не зависит от кнопки Words EX, нужна только дорожка.
+		const captions = watchCaptions(videoId);
+		// Язык видео для панели (F17): из того же выбора, что у MAIN.
+		const lang = computed((): EpisodeLang | null => {
+			const now = captions.value;
+			const langs = learning.value;
+			if (!now || !langs) return null;
+			const original =
+				now.original &&
+				now.speechLang &&
+				now.original !== now.speechLang &&
+				now.original !== now.lang &&
+				langs.includes(now.original)
+					? now.original
+					: undefined;
+			return {
+				videoKey: videoKey("youtube", now.videoId),
+				current: now.lang ?? null,
+				options: now.options,
+				chosen: chosen.value,
+				reason: now.reason,
+				...(original && { original }),
+			};
+		});
 		// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели.
 		effect(() => {
 			const text =
 				tab.enabled.value && !practice.value
-					? missingText(subtitles.value)
+					? missingText(subtitles.value, lang.value)
 					: null;
 			if (text) notice(`Words EX: ${text}`);
 		});
-		// Practice (F16): кнопка не зависит от кнопки Words EX, нужна только английская дорожка.
-		const captions = watchCaptions(videoId);
+		// Оригинал на изучаемом языке, а звучит дубляж (п. 264): подсказать переключить озвучку.
+		let hinted: string | null = null;
+		effect(() => {
+			const text =
+				tab.enabled.value && !practice.value ? originalText(lang.value) : null;
+			const key = text && `${lang.value?.videoKey}:${text}`;
+			if (!text || key === hinted) return;
+			hinted = key;
+			notice(`Words EX: ${text}`);
+		});
 		const practiceSettings = createPracticeSettings(extensionSettings(), (cb) =>
 			onSettingsChange([PRACTICE_KEY], cb),
 		);
@@ -315,7 +405,10 @@ export default defineContentScript({
 					title: now?.title ?? "",
 					subtitles,
 					asr: now?.kind === "asr",
-					...(now?.speechLang && { speechLang: now.speechLang }),
+					// Поют на другом языке, чем субтитры (S1): только если язык выбран в панели.
+					...(now?.speechLang &&
+						now.lang &&
+						now.speechLang !== now.lang && { speechLang: now.speechLang }),
 					deck: practiceDeck,
 					settings: practiceSettings,
 					runner,
@@ -346,7 +439,7 @@ export default defineContentScript({
 			},
 		});
 		watchEpisode(
-			{ enabled: tab.enabled, subtitles, translation },
+			{ enabled: tab.enabled, subtitles, translation, lang },
 			sendTabStatus,
 		);
 	},

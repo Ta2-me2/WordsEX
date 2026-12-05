@@ -1,0 +1,95 @@
+{
+	"videoDetails": {
+		"videoId": "AqKoKnW6QA4"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "ar"
+				},
+				{
+					"languageCode": "zh"
+				},
+				{
+					"languageCode": "nl"
+				},
+				{
+					"languageCode": "en"
+				},
+				{
+					"languageCode": "fr"
+				},
+				{
+					"languageCode": "de"
+				},
+				{
+					"languageCode": "el"
+				},
+				{
+					"languageCode": "hi"
+				},
+				{
+					"languageCode": "it"
+				},
+				{
+					"languageCode": "ja"
+				},
+				{
+					"languageCode": "ko"
+				},
+				{
+					"languageCode": "pl"
+				},
+				{
+					"languageCode": "pt"
+				},
+				{
+					"languageCode": "ru"
+				},
+				{
+					"languageCode": "es"
+				},
+				{
+					"languageCode": "th"
+				},
+				{
+					"languageCode": "tr"
+				},
+				{
+					"languageCode": "uk"
+				},
+				{
+					"languageCode": "vi"
+				}
+			]
+		}
+	},
+	"streamingData": {
+		"adaptiveFormats": [
+			{
+				"audioTrack": {
+					"id": "de.3",
+					"displayName": "German",
+					"audioIsDefault": false
+				}
+			},
+			{
+				"audioTrack": {
+					"id": "en-US.4",
+					"displayName": "English (US) original",
+					"audioIsDefault": true
+				}
+			}
+		]
+	},
+	"audioTrack": {
+		"id": "und",
+		"Yb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

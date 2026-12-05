@@ -35,7 +35,7 @@ const learningText = (codes: readonly LangCode[], ui: UiLang) =>
  * Всплывающая кнопка macOS: значение и стрелки ⌃⌄, по клику — список с галочкой. `keepOpen` —
  * список с несколькими галочками: клик ставит или снимает свою и список не закрывает.
  */
-function PopupButton<T extends string>({
+export function PopupButton<T extends string>({
 	text,
 	options,
 	selected,

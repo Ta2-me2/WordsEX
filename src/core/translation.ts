@@ -346,7 +346,9 @@ export type PackKind =
 	| "ready"
 	| "needs-key"
 	| "bad-key"
-	| "confirm";
+	| "confirm"
+	/** Дорожка не на английском: перевод с её языка — с Я3–Я4a. */
+	| "later";
 
 export interface TranslationView {
 	text: string;
@@ -445,6 +447,8 @@ function noteFor(pack: PackKind, vendor = "provider", setup?: boolean): string {
 			return `The ${vendor} key didn't work — check it in Words EX settings`;
 		case "confirm":
 			return "Answer the Words EX question about translation";
+		case "later":
+			return "Translation from this language will come in a later version";
 		default:
 			return "Translating…";
 	}

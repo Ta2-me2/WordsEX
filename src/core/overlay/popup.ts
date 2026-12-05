@@ -15,10 +15,10 @@ import {
 } from "../collection";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
-import { meaningsLang } from "../i18n";
+import { meaningsLang, t, uiLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import { type KnownWord, litWords } from "../known";
-import { langOfTrackKey } from "../languages";
+import { type LangCode, langName, langOfTrackKey } from "../languages";
 import type { WordLookup } from "../ports";
 import type { Scene } from "../scene";
 import type { SceneContext } from "../session";
@@ -121,6 +121,20 @@ export function createPopup(
 	const flashed = signal<ReadonlySet<number>>(NO_TOKENS);
 	// Статьи словосочетаний — по фразе на вкладку; `null` — ещё ищется.
 	const phrases = signal(new Map<string, DictEntry[] | null>());
+	// Дорожка не на английском (Я2a): словарь её языка — с Я5, английский тут обманет
+	// (немецкое «was» — не «был»). Попап — только пометка, без «+» и объяснений.
+	const foreign = computed((): LangCode | null => {
+		const lang = langOfTrackKey(context.value?.trackKey);
+		return lang && lang !== "en" ? lang : null;
+	});
+	const laterCard = (word: string, lang: LangCode) => ({
+		kind: "note" as const,
+		word,
+		note: t(
+			`${langName(lang, uiLang.value)} dictionary will come in a later version`,
+			`Словарь: ${langName(lang, uiLang.value).toLowerCase()} — в следующих версиях`,
+		),
+	});
 	let cueId: string | null = null;
 	let closing: ReturnType<typeof setTimeout> | undefined;
 	let switching: ReturnType<typeof setTimeout> | undefined;
@@ -147,6 +161,10 @@ export function createPopup(
 		expanded.value = false;
 		flashed.value = NO_TOKENS;
 		if (!cue) return;
+		if (foreign.peek()) {
+			articles.value = {};
+			return;
+		}
 		const id = cue.id;
 		words.lookup
 			.lookupWords(tokenize(cue.text).map((token) => token.text))
@@ -188,6 +206,14 @@ export function createPopup(
 		if (sel && cue) {
 			// Выделенное мышью словосочетание (F5): словарь, нет статьи — Chrome. Идиом тут нет.
 			const phrase = phraseOf(cue, sel.from, sel.to);
+			const lang = foreign.value;
+			if (lang)
+				return {
+					left: sel.left,
+					top: sel.top,
+					phrase: true,
+					card: laterCard(phrase, lang),
+				};
 			const found = phrases.value.get(dictKey(phrase));
 			const explain = expanded.value ? explainOf(explainId(cue, phrase)) : {};
 			const at = { left: sel.left, top: sel.top, phrase: true };
@@ -216,6 +242,13 @@ export function createPopup(
 		if (!hover || !cue) return null;
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
+		const lang = foreign.value;
+		if (lang)
+			return {
+				left: hover.left,
+				top: hover.top,
+				card: laterCard(token.text, lang),
+			};
 		const hit = idiomAt(idioms.value, hover.i);
 		const idiom = hit && {
 			text: idiomText(cue.text, hit.idiom),
@@ -319,7 +352,7 @@ export function createPopup(
 	const explainTerm = (term: string | undefined) => {
 		const scene = words.scene;
 		const cue = shown.peek();
-		if (!scene || !cue || !term) return;
+		if (!scene || !cue || !term || foreign.peek()) return;
 		expanded.value = true;
 		const id = explainId(cue, term);
 		const old = explanations.peek().get(id);

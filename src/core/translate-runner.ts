@@ -13,6 +13,7 @@ import {
 	wordRange,
 } from "./asr";
 import type { Cue } from "./cues";
+import { type LangCode, langOfTrackKey } from "./languages";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
 import { classify, type RetryOptions, sleep, withRetry } from "./retry";
 import {
@@ -379,7 +380,7 @@ export type PackState =
 	| {
 			kind: Exclude<
 				PackKind,
-				"downloading" | "ready" | "confirm" | "needs-key" | "bad-key"
+				"downloading" | "ready" | "confirm" | "needs-key" | "bad-key" | "later"
 			>;
 	  }
 	| {
@@ -389,6 +390,11 @@ export type PackState =
 			setup?: true;
 	  }
 	| { kind: "downloading"; progress: number }
+	/**
+	 * Дорожка не на английском (Я2a): перевод с этого языка придёт с Я3–Я4a. До того не
+	 * переводим вовсе — плохой перевод лёг бы в кэш дорожки.
+	 */
+	| { kind: "later"; lang: LangCode }
 	| { kind: "ready"; by?: string; name?: string }
 	| {
 			kind: "confirm";
@@ -431,6 +437,12 @@ export interface TranslationControl {
 	 * Ответ — клик, то есть жест: при «нет» пакет Chrome качается сразу.
 	 */
 	answer(yes: boolean): void;
+}
+
+/** Язык дорожки, перевод с которого ещё не готов (Я2a): всё, кроме английского. */
+function laterLang(trackKey: string | undefined): LangCode | null {
+	const lang = langOfTrackKey(trackKey);
+	return lang && lang !== "en" ? lang : null;
 }
 
 // Чей ключ — только если провайдер его назвал.
@@ -586,7 +598,9 @@ export function createTranslation(deps: {
 	const refresh = () => {
 		let next: Translator | null = null;
 		usingPack = false;
-		if (choice.kind === "loading") status.value = { kind: "checking" };
+		const later = laterLang(wanted?.trackKey);
+		if (later) status.value = { kind: "later", lang: later };
+		else if (choice.kind === "loading") status.value = { kind: "checking" };
 		else if (choice.kind === "pack") {
 			next = packTranslator;
 			usingPack = true;

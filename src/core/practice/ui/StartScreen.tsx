@@ -165,11 +165,11 @@ export function StartScreen({
 						)}
 					</p>
 				)}
-				{speechLang && !/^en(-|$)/i.test(speechLang) && (
+				{speechLang && (
 					<p class="warn" data-testid="practice-warn-lang">
 						{t(
-							"They may not be singing in English",
-							"Похоже, поют не по-английски",
+							"They may not be singing in the subtitles’ language",
+							"Похоже, поют не на языке субтитров",
 						)}
 					</p>
 				)}

@@ -1,0 +1,41 @@
+{
+	"videoDetails": {
+		"videoId": "7agOsCw71b4"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "en"
+				},
+				{
+					"languageCode": "fr"
+				},
+				{
+					"languageCode": "de"
+				},
+				{
+					"languageCode": "it"
+				},
+				{
+					"languageCode": "pt"
+				},
+				{
+					"languageCode": "es"
+				}
+			]
+		}
+	},
+	"streamingData": {
+		"adaptiveFormats": []
+	},
+	"audioTrack": {
+		"id": "und",
+		"Yb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+	ENGLISH_PREFS,
 	json3Url,
-	pickEnglish,
+	pickYoutubeTrack,
 } from "../../src/adapters/platforms/youtube/tracks";
 
 const t = (languageCode: string, kind?: string) => ({
@@ -10,7 +11,11 @@ const t = (languageCode: string, kind?: string) => ({
 	kind,
 });
 
-describe("pickEnglish", () => {
+// Прежние случаи `pickEnglish` (до Я2a) при изучаемом одном английском — те же ответы.
+const pickEnglish = (tracks: ReturnType<typeof t>[] | undefined) =>
+	pickYoutubeTrack(tracks, null, ENGLISH_PREFS).track;
+
+describe("pickYoutubeTrack: только английский — как прежний pickEnglish", () => {
 	it("берёт английскую дорожку от людей", () => {
 		const human = t("en");
 		expect(pickEnglish([t("ru"), human])).toBe(human);
@@ -38,6 +43,22 @@ describe("pickEnglish", () => {
 	it("нет английского или нет списка → null", () => {
 		expect(pickEnglish([t("de")])).toBeNull();
 		expect(pickEnglish(undefined)).toBeNull();
+	});
+});
+
+describe("pickYoutubeTrack: другие языки (Я2a)", () => {
+	it("коды площадки сводятся к языкам Words: de-DE, iw; чужие (bn) не участвуют", () => {
+		const de = t("de-DE");
+		const he = t("iw");
+		const p = pickYoutubeTrack([t("bn"), he, de], "de", {
+			learning: ["de", "he"],
+			chosen: null,
+		});
+		expect(p.track).toBe(de);
+		expect(p.options).toEqual(["de", "he"]);
+		expect(
+			pickYoutubeTrack([he], null, { learning: ["en"], chosen: "he" }).track,
+		).toBe(he);
 	});
 });
 

@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import {
 	costLine,
+	type EpisodeLang,
 	type EpisodeStatus,
 	missingText,
+	originalText,
 	type Subtitles,
 	subtitlesText,
 	translationText,
@@ -234,5 +236,78 @@ describe("missingText", () => {
 		expect(
 			translationText(status({ subtitles: { kind: "broken" } })),
 		).toBeNull();
+	});
+});
+
+describe("язык видео (Я2a)", () => {
+	const lang = (over: Partial<EpisodeLang> = {}): EpisodeLang => ({
+		videoKey: "youtube:abc",
+		current: null,
+		options: ["de"],
+		chosen: null,
+		reason: "not-mine",
+		...over,
+	});
+
+	it("звучит не мой язык, а субтитры на других есть — выбрать в панели", () => {
+		const text =
+			"нет субтитров на ваших языках — выберите язык видео в панели Words EX";
+		expect(missingText({ kind: "none" }, lang())).toBe(text);
+		expect(missingText({ kind: "none" }, lang({ reason: "no-tracks" }))).toBe(
+			text,
+		);
+		expect(
+			subtitlesText(status({ subtitles: { kind: "none" }, lang: lang() })),
+		).toBe(text);
+	});
+
+	it("субтитров нет вовсе — как раньше", () => {
+		expect(missingText({ kind: "none" }, lang({ options: [] }))).toBe(
+			"субтитров нет",
+		);
+		expect(missingText({ kind: "none" })).toBe("субтитров нет");
+	});
+
+	it("подсказка об оригинале — только когда он есть", () => {
+		expect(originalText(lang())).toBeNull();
+		expect(originalText(lang({ original: "de" }))).toBe(
+			"Есть оригинальная озвучка (Немецкий) — переключите её в настройках плеера",
+		);
+	});
+
+	it("перевод с немецкого — позже", () => {
+		expect(
+			translationText(
+				status({
+					subtitles: { ...track, trackKey: "youtube:abc:de.human" },
+					translation: { kind: "later", lang: "de" },
+				}),
+			),
+		).toBe("Немецкий: перевод появится в следующих версиях");
+	});
+
+	it("статус несёт язык видео", () => {
+		const sent: EpisodeStatus[] = [];
+		const l = signal<EpisodeLang | null>(
+			lang({ current: "de", reason: "speech" }),
+		);
+		watchEpisode(
+			{
+				enabled: signal(true),
+				subtitles: signal<Subtitles>(track),
+				translation: {
+					status: signal<PackState>({ kind: "ready" }),
+					translations: signal(new Map<string, CueTranslation>()),
+				},
+				lang: l,
+			},
+			(s) => sent.push(s),
+		);
+		expect(sent.at(-1)?.lang).toMatchObject({
+			current: "de",
+			reason: "speech",
+		});
+		l.value = lang({ current: "en", chosen: "en", reason: "chosen" });
+		expect(sent.at(-1)?.lang).toMatchObject({ chosen: "en" });
 	});
 });

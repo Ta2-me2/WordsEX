@@ -78,17 +78,32 @@
 	window.ytcfg = { get: (k) => (k === "INNERTUBE_CLIENT_VERSION" ? "2.20261105.00.00" : undefined) };
 	// `slow=1`: первые 500 мс плеер отдаёт ответ прежнего видео, как после SPA-перехода (Д2).
 	const slowUntil = new URLSearchParams(location.search).get("slow") === "1" ? performance.now() + 500 : 0;
+	// Блок Я (Я2a): `e2ya-de` — немецкий ролик (люди + ASR, звук по ASR), `e2ya-mix` — дорожки en и de
+	// без ASR (звук не узнать), `e2ya-dub` — две озвучки: автодубляж en (по умолчанию) и оригинал de.
+	const T = (lang, kind) => ({ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=" + lang + (kind ? "&kind=" + kind : ""), languageCode: lang, ...(kind && { kind }) });
+	const langTracks = () => videoId === "e2ya-de" ? [T("de"), T("de", "asr")] : videoId === "e2ya-mix" || videoId === "e2ya-dub" ? [T("en"), T("de")] : null;
+	const audioFormats = () => videoId === "e2ya-dub" ? [
+		{ audioTrack: { id: "en-US.10", displayName: "English (US)", audioIsDefault: true } },
+		{ audioTrack: { id: "de-DE.4", displayName: "German (DE) original", audioIsDefault: false } },
+	] : [];
+	// Озвучка, как у плеера: до `__setAudio` — `und`, потом — внутренний объект с минифицированным полем.
+	let audio = null;
+	window.__setAudio = (lang) => { audio = lang; };
+	player.getAudioTrack = () => audio
+		? { id: "251;e2e", Yb: { name: audio, id: audio === "de" ? "de-DE.4" : "en-US.10", isDefault: audio !== "de", isAutoDubbed: audio !== "de" } }
+		: { id: "und", Yb: { name: "Default", id: "und", isDefault: true, isAutoDubbed: false } };
 	player.getPlayerResponse = () => ({
+		streamingData: { adaptiveFormats: audioFormats() },
 		videoDetails: { ...(videoId === "e2live" && { isLive: true }), videoId: performance.now() < slowUntil ? "previous" : videoId, title: `E2E video ${videoId}${videoId === "e2p" ? " (Lyrics)" : ""}`, author: "E2E channel", lengthSeconds: "20" },
 		// `e2asr` — только автосубтитры на английском, дорожка от людей — не английская (этап 11).
-		captions: { playerCaptionsTracklistRenderer: { captionTracks: videoId === "e2none" ? [] : videoId === "e2de" ? [
+		captions: { playerCaptionsTracklistRenderer: { captionTracks: langTracks() ?? (videoId === "e2none" ? [] : videoId === "e2de" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
 		] : videoId === "e2asr" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en&kind=asr", languageCode: "en", kind: "asr" },
 		] : [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en", languageCode: "en" },
-		] } },
+		]) } },
 	});
 	// Как настоящий плеер: сам запрашивает timedtext с pot.
 	window.__ccToggles = 0;

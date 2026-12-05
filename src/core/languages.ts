@@ -79,10 +79,23 @@ const RTL: ReadonlySet<LangCode> = new Set(["ar", "he"]);
 /** Пишется справа налево. Из 31 — только арабский и иврит. */
 export const isRtl = (code: LangCode): boolean => RTL.has(code);
 
+// Старые и чужие коды тех же языков: YouTube отдаёт иврит как `iw`, Chrome норвежский — `no`.
+const ALIASES: Readonly<Record<string, LangCode>> = {
+	iw: "he",
+	in: "id",
+	no: "nb",
+	nn: "nb",
+};
+
+/** Код площадки → язык Words: `de-DE` → `de`, `zh-Hans` → `zh`, `iw` → `he`; не из Words — `null`. */
+export function langOfCode(code: string | undefined): LangCode | null {
+	const base = code?.trim().toLowerCase().split(/[-_]/)[0] ?? "";
+	const lang = ALIASES[base] ?? base;
+	return isLangCode(lang) ? lang : null;
+}
+
 /** Язык дорожки по `trackKey` (`youtube:abc:de.human`, `en-us.asr` → `en`); не из Words — `null`. */
 export function langOfTrackKey(key: string | undefined): LangCode | null {
 	if (!key) return null;
-	const parsed = parseTrackId(key.slice(key.lastIndexOf(":") + 1));
-	const base = parsed?.lang.toLowerCase().split("-")[0];
-	return isLangCode(base) ? base : null;
+	return langOfCode(parseTrackId(key.slice(key.lastIndexOf(":") + 1))?.lang);
 }

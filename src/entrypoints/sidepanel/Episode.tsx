@@ -1,19 +1,24 @@
 import { useEffect, useState } from "preact/hooks";
 import { browser } from "#imports";
+import { createVideoLangStore } from "../../adapters/platforms/video-langs";
 import { tabStatusKey } from "../../adapters/tab-status";
 import {
 	costLine,
+	type EpisodeLang,
 	type EpisodeStatus,
+	originalText,
 	subtitlesText,
 	translationText,
 	videoTitle,
 } from "../../core/episode-status";
-import { t } from "../../core/i18n";
+import { t, uiLang } from "../../core/i18n";
+import { type LangCode, langName } from "../../core/languages";
 import type { UsageTotal } from "../../core/usage";
 import { createDbClient } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
 import { ExportSubtitles } from "./ExportSubtitles";
+import { PopupButton } from "./LanguageSheet";
 import { Peeks } from "./Peeks";
 import { AutoFindAsk } from "./Sites";
 import { WebNames } from "./WebNames";
@@ -140,6 +145,12 @@ export function Episode() {
 						<dd data-testid="episode-subtitles">{subtitlesText(status)}</dd>
 					</>
 				)}
+				{live && status.lang && (
+					<VideoLang
+						lang={status.lang}
+						onPicked={() => setTick((n) => n + 1)}
+					/>
+				)}
 				{translation && (
 					<>
 						<dt>{t("Translation", "Перевод")}</dt>
@@ -179,6 +190,59 @@ export function Episode() {
 				!web && <Hint />
 			)}
 		</section>
+	);
+}
+
+const videoLangs = createVideoLangStore(browser.storage.local);
+
+const AUTO = "auto";
+
+/**
+ * «Язык видео» (F17, Я2a): язык дорожки и выбор для этого видео — «Авто» или язык одной из
+ * дорожек. Выбор запоминается по `videoKey`; вкладка видит его через `storage.local`.
+ */
+function VideoLang({
+	lang,
+	onPicked,
+}: {
+	lang: EpisodeLang;
+	onPicked(): void;
+}) {
+	const ui = uiLang.value;
+	const name = (code: LangCode) => langName(code, ui);
+	const current = lang.current ? name(lang.current) : t("none", "нет");
+	const text = lang.chosen
+		? current
+		: t(`Auto (${current})`, `Авто (${current})`);
+	const pick = (id: LangCode | typeof AUTO) =>
+		void videoLangs.set(lang.videoKey, id === AUTO ? null : id).then(onPicked);
+	const hint = originalText(lang);
+	return (
+		<>
+			<dt>{t("Video language", "Язык видео")}</dt>
+			<dd>
+				{lang.options.length ? (
+					<PopupButton<LangCode | typeof AUTO>
+						label={t("Video language", "Язык видео")}
+						testId="video-lang"
+						text={text}
+						options={[
+							{ id: AUTO, label: t("Auto", "Авто") },
+							...lang.options.map((id) => ({ id, label: name(id) })),
+						]}
+						selected={(id) => (id === AUTO ? !lang.chosen : id === lang.chosen)}
+						onPick={pick}
+					/>
+				) : (
+					<span data-testid="video-lang">{current}</span>
+				)}
+				{hint && (
+					<p class="footnote" data-testid="video-lang-original">
+						{hint}
+					</p>
+				)}
+			</dd>
+		</>
 	);
 }
 

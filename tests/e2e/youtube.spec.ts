@@ -37,6 +37,7 @@ import {
 	setPower,
 	spyDownloads,
 	storePower,
+	storeSettings,
 	TAB_SHARE,
 	translatedLines,
 	translatorStatus,
@@ -85,6 +86,16 @@ async function openFakeYoutube(
 			// Сбой pot (этап 26): пустое тело вместо субтитров.
 			if (v === "e2pot" || v === "e2dead")
 				return route.fulfill({ contentType: "application/json", body: "" });
+			// Блок Я (Я2a): немецкие реплики по `lang=de`.
+			if (v?.startsWith("e2ya-"))
+				return route.fulfill({
+					contentType: "application/json",
+					body: fixture(
+						url.searchParams.get("lang") === "de"
+							? "e2e-cues-de.json3"
+							: "e2e-cues.json3",
+					),
+				});
 			if (v === "e2song")
 				return route.fulfill({
 					contentType: "application/json",
@@ -7274,4 +7285,159 @@ test("М10: профиля под «Meanings in» в Words нет — время
 		},
 		{ snapshot },
 	);
+});
+
+// Блок Я, этап Я2a: язык видео на YouTube и в панели (F17). Двойники `e2ya-*` — в youtube-page.html.
+const LEARNING = "words-ex:learning";
+const videoLang = (panel: Page) => panel.getByTestId("video-lang");
+const pickVideoLang = async (panel: Page, code: string) => {
+	await videoLang(panel).click();
+	await panel.getByTestId(`video-lang-${code}`).click();
+};
+const deReady = (id: string) => `5 фраз для ${id} (youtube:${id}:de.human)`;
+const enReady = (id: string) => `5 фраз для ${id} (youtube:${id}:en.human)`;
+
+async function peekCue(page: Page, text: string) {
+	await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+	await setTime(page, 2500);
+	await page.keyboard.press("ArrowLeft");
+	await expect(cueText(page)).toHaveText(text);
+}
+
+test("Я2a: немецкий ролик сам открывается с немецкими субтитрами", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await peekCue(page, "Erste Zeile.");
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
+			"5 lines, de.human",
+		);
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		// Английские ролики — как раньше: тот же профиль, обычное видео.
+		await page.evaluate(() =>
+			(window as unknown as { __navigate(id: string): void }).__navigate("e2e"),
+		);
+		await expect.poll(() => logs.join("\n")).toContain(enReady("e2e"));
+		await peekCue(page, "First line.");
+	});
+});
+
+test("Я2a: язык меняется в панели и помнится после перезагрузки; «Авто» возвращает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		// Дорожки en и de, звук не узнать: первый изучаемый по каталогу — немецкий.
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-mix",
+			ready: deReady("e2ya-mix"),
+		});
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-mix");
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		await pickVideoLang(panel, "en");
+		await expect(videoLang(panel)).toHaveText("English");
+		logs.length = 0;
+		await expect.poll(() => logs.join("\n")).toContain(enReady("e2ya-mix"));
+		await peekCue(page, "First line.");
+		await waitStored(panel, {
+			"words-ex:video-langs": {
+				"youtube:e2ya-mix": { lang: "en", at: expect.any(Number) },
+			},
+		});
+
+		logs.length = 0;
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain(enReady("e2ya-mix"));
+		await peekCue(page, "First line.");
+		await expect(videoLang(panel)).toHaveText("English");
+		await videoLang(panel).click();
+		await expect(panel.getByTestId("video-lang-en")).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await panel.getByTestId("video-lang-auto").click();
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		await expect.poll(() => logs.join("\n")).toContain(deReady("e2ya-mix"));
+		await peekCue(page, "Erste Zeile.");
+	});
+});
+
+test("Я2a: смена озвучки посреди видео — дорожка на новом языке; подсказка об оригинале", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-dub",
+			ready: enReady("e2ya-dub"),
+		});
+		// Звучит автодубляж на английском, оригинал — немецкий: подсказка в панели.
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-dub");
+		await expect(videoLang(panel)).toHaveText("Auto (English)");
+		await expect(panel.getByTestId("video-lang-original")).toHaveText(
+			"Original audio is available (German) — switch to it in the player settings",
+		);
+		logs.length = 0;
+		await page.evaluate(() =>
+			(window as unknown as { __setAudio(l: string): void }).__setAudio("de"),
+		);
+		await expect.poll(() => logs.join("\n")).toContain(deReady("e2ya-dub"));
+		await peekCue(page, "Erste Zeile.");
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		await expect(panel.getByTestId("video-lang-original")).toHaveCount(0);
+	});
+});
+
+test("Я2a: звучит не изучаемый язык — «нет субтитров на ваших языках», выбор в панели открывает их", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: "нет подходящих субтитров для e2ya-de",
+		});
+		await expect(
+			page.locator("#words-ex-controls").getByTestId("flash"),
+		).toHaveText(
+			"Words EX: no subtitles in your languages — pick the video language in the Words EX panel",
+		);
+		await expect(practiceButton(page)).toHaveCount(0);
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
+			"no subtitles in your languages — pick the video language in the Words EX panel",
+		);
+		await expect(videoLang(panel)).toHaveText("Auto (none)");
+		await pickVideoLang(panel, "de");
+		await expect.poll(() => logs.join("\n")).toContain(deReady("e2ya-de"));
+		await peekCue(page, "Erste Zeile.");
+		await expect(practiceButton(page)).toBeVisible();
+	});
+});
+
+test("Я2a: на немецкой дорожке перевод и словарь — позже: ни перевода в кэше, ни английского словаря, ни «+»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"German: translation will come in a later version",
+		);
+		await setTime(page, 8500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Was ist das?");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText(
+			"Translation from this language will come in a later version",
+		);
+		await word(page, "Was").hover();
+		await expect(popup(page)).toContainText(
+			"German dictionary will come in a later version",
+		);
+		await expect(popup(page).getByTestId("word-add")).toHaveCount(0);
+		const rows = await readAll(context, "translations");
+		expect(
+			rows.filter((r) => String(r.key).startsWith("youtube:e2ya-de")),
+		).toEqual([]);
+	});
 });
