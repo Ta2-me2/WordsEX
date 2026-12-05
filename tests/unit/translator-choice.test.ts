@@ -16,6 +16,7 @@ import { CLAUDE_INFO } from "../../src/adapters/translators/anthropic";
 import { chooseTranslator } from "../../src/adapters/translators/choice";
 import { geminiInfo } from "../../src/adapters/translators/gemini";
 import { customInfo } from "../../src/adapters/translators/openai";
+import { MEANINGS_KEY } from "../../src/core/i18n";
 import type { Translator } from "../../src/core/ports";
 import type { TranslatorInfo } from "../../src/core/translation";
 
@@ -33,15 +34,38 @@ const infoOf = (values: Record<string, unknown>) => {
 	return choice.kind === "cloud" ? choice.translator.info : null;
 };
 
+const PACK_RU = { kind: "pack", to: "ru" };
+
 describe("chooseTranslator", () => {
+	// Я3: пару Chrome решает runner по языку дорожки — немецкий ролик Chrome переводит и на английский.
+	it("Chrome несёт язык значений; значения по-английски — тоже Chrome, а не «нужен ключ»", () => {
+		expect(choose({ [MEANINGS_KEY]: "en" })).toEqual({
+			kind: "pack",
+			to: "en",
+		});
+		expect(choose({ [MEANINGS_KEY]: "ru" })).toEqual(PACK_RU);
+		// Ещё не готовый язык значений (Я4a) — по умолчанию русский.
+		expect(choose({ [MEANINGS_KEY]: "de" })).toEqual(PACK_RU);
+	});
+
+	it("облачный со значениями по-английски — `lang: en` в info, как в 27h", () => {
+		expect(
+			infoOf({
+				[PROVIDER_KEY]: "anthropic",
+				[ANTHROPIC_KEY]: "k",
+				[MEANINGS_KEY]: "en",
+			}),
+		).toEqual({ ...CLAUDE_INFO, lang: "en" });
+	});
+
 	it("по умолчанию и с мусором в настройке — Chrome", () => {
-		expect(choose({ [ANTHROPIC_KEY]: "sk-ant-x" })).toEqual({ kind: "pack" });
-		expect(choose({ [PROVIDER_KEY]: "openai", [ANTHROPIC_KEY]: "k" })).toEqual({
-			kind: "pack",
-		});
-		expect(choose({ [PROVIDER_KEY]: "chrome", [GEMINI_KEY]: "k" })).toEqual({
-			kind: "pack",
-		});
+		expect(choose({ [ANTHROPIC_KEY]: "sk-ant-x" })).toEqual(PACK_RU);
+		expect(choose({ [PROVIDER_KEY]: "openai", [ANTHROPIC_KEY]: "k" })).toEqual(
+			PACK_RU,
+		);
+		expect(choose({ [PROVIDER_KEY]: "chrome", [GEMINI_KEY]: "k" })).toEqual(
+			PACK_RU,
+		);
 	});
 
 	it("облачный без ключа или с пустым — «нужен ключ» своего провайдера", () => {
@@ -114,7 +138,7 @@ describe("chooseTranslator", () => {
 	});
 
 	it("без настроек — Chrome без ключа, рекомендуемый Gemini сам не включается", () => {
-		expect(choose({})).toEqual({ kind: "pack" });
+		expect(choose({})).toEqual(PACK_RU);
 		expect(RECOMMENDED_PROVIDER).toBe("gemini");
 		expect(DEFAULT_PROVIDER).toBe("chrome");
 	});

@@ -13,7 +13,12 @@ import {
 	wordRange,
 } from "./asr";
 import type { Cue } from "./cues";
-import { type LangCode, langOfTrackKey } from "./languages";
+import {
+	type LangCode,
+	type LangPair,
+	langOfTrackKey,
+	pairKey,
+} from "./languages";
 import type { TranslationStore, Translator, TranslatorPack } from "./ports";
 import { classify, type RetryOptions, sleep, withRetry } from "./retry";
 import {
@@ -29,7 +34,6 @@ import {
 	isRetryable,
 	missingCues,
 	neighborsOf,
-	type PackKind,
 	type Prep,
 	queueOrder,
 	type TranslationHead,
@@ -374,43 +378,48 @@ async function prepared(
 
 /**
  * Что с переводчиком: проверяем, нужен жест или ключ, качается, готов, ждёт ответа
- * о платном переводе. `by` — облачный провайдер.
+ * о платном переводе. `by` — облачный провайдер. `pair` — пара Chrome (Я3).
  */
 export type PackState =
-	| {
-			kind: Exclude<
-				PackKind,
-				"downloading" | "ready" | "confirm" | "needs-key" | "bad-key" | "later"
-			>;
-	  }
+	| { kind: "checking" | "unavailable" }
 	| {
 			kind: "needs-key" | "bad-key";
 			vendor?: string;
 			/** Провайдер не настроен (Custom API без адреса или модели, 27i): «настройте», а не «ключ». */
 			setup?: true;
+			/** Chrome эту пару не переводит (Я3): «Chrome не переводит с X на Y — нужен ключ». */
+			pair?: LangPair;
 	  }
-	| { kind: "downloading"; progress: number }
+	| { kind: "needs-download"; pair?: LangPair; mb?: number }
+	| { kind: "downloading"; progress: number; pair?: LangPair }
 	/**
-	 * Дорожка не на английском (Я2a): перевод с этого языка придёт с Я3–Я4a. До того не
-	 * переводим вовсе — плохой перевод лёг бы в кэш дорожки.
+	 * Облачный выбран, дорожка не на английском, а Chrome эту пару не переводит: облачный перевод
+	 * с этого языка — с Я4a. Не переводим вовсе — плохой перевод лёг бы в кэш дорожки.
 	 */
 	| { kind: "later"; lang: LangCode }
-	| { kind: "ready"; by?: string; name?: string }
+	| {
+			kind: "ready";
+			by?: string;
+			name?: string;
+			/** Облачный выбран, но с этого языка переводит Chrome, облачный — с Я4a. */
+			cloudLater?: { lang: LangCode; by: string };
+	  }
 	| {
 			kind: "confirm";
 			by: string;
 			cost: CostEstimate;
-			/** Значения по-английски (27h): бесплатного Chrome нет — только «да» или выключить. */
+			/** Язык значений = язык дорожки (`en → en`, 27h): бесплатного Chrome нет — только «да» или выключить. */
 			noFree?: true;
 	  };
 
 /**
  * Переводчик из настроек (F12): ещё читаем; Chrome без ключа; Claude без ключа; Claude.
  * `confirm` — спрашивать перед платным переводом новой дорожки (F4 «Подтверждение»).
+ * `to` у Chrome — язык значений (Я3), по умолчанию русский; у облачного — `info.lang`.
  */
 export type TranslatorChoice =
 	| { kind: "loading" }
-	| { kind: "pack" }
+	| { kind: "pack"; to?: LangCode }
 	| { kind: "needs-key"; vendor?: string; setup?: true }
 	| { kind: "cloud"; translator: Translator; confirm?: boolean };
 
@@ -439,11 +448,18 @@ export interface TranslationControl {
 	answer(yes: boolean): void;
 }
 
-/** Язык дорожки, перевод с которого ещё не готов (Я2a): всё, кроме английского. */
-function laterLang(trackKey: string | undefined): LangCode | null {
-	const lang = langOfTrackKey(trackKey);
-	return lang && lang !== "en" ? lang : null;
+/** Язык значений выбора: у Chrome — `to`, у облачного — `info.lang`; по умолчанию русский. */
+function meaningsOf(choice: TranslatorChoice): LangCode {
+	if (choice.kind === "pack") return choice.to ?? "ru";
+	if (choice.kind === "cloud") return choice.translator.info.lang ?? "ru";
+	return "ru";
 }
+
+/** Пакет Chrome одной пары: что с ним на вкладке. */
+type Pack =
+	| { kind: "checking" | "unavailable" | "unsupported" | "ready" }
+	| { kind: "needs-download"; mb?: number }
+	| { kind: "downloading"; progress: number };
 
 // Чей ключ — только если провайдер его назвал.
 const vendorOf = (vendor: string | undefined) => (vendor ? { vendor } : {});
@@ -478,7 +494,9 @@ export function createTranslation(deps: {
 	const progress = computed(() =>
 		total.value ? Math.min(1, translations.value.size / total.value) : null,
 	);
-	let packState: PackState = { kind: "checking" };
+	// Пакет Chrome текущей пары (Я3): пара — язык дорожки и язык значений; сменилась — проверяем заново.
+	let packFor: string | null = null;
+	let packState: Pack = { kind: "checking" };
 	let packTranslator: Translator | null = null;
 	let choice: TranslatorChoice = deps.choice?.peek() ?? { kind: "pack" };
 	let badKey = false;
@@ -491,7 +509,8 @@ export function createTranslation(deps: {
 		words?: readonly AsrWord[];
 	} | null = null;
 	let job: { trackKey: string; abort: AbortController } | null = null;
-	let installing = false;
+	// Пара, для которой идёт скачивание: ответ другой пары не трогает состояние.
+	let installing: string | null = null;
 	// Ответ держится для одной дорожки: следующая серия спрашивает заново.
 	let gate: { trackKey: string; state: Gate } | null = null;
 
@@ -524,12 +543,10 @@ export function createTranslation(deps: {
 				position: deps.position,
 				retry: deps.retry,
 				batchSize: deps.batchSize,
-				// Запасной — Chrome, если пакет готов; берём на каждой пачке: пакет могли докачать.
-				// По-английски Chrome не переводит (27h): запасного нет.
+				// Запасной — Chrome той же пары, если пакет готов; берём на каждой пачке: пакет могли
+				// докачать. Язык значений = язык дорожки (`en → en`, 27h) — Chrome не переводит, запасного нет.
 				fallback:
-					usingPack || cloud?.info.lang === "en"
-						? undefined
-						: () => packTranslator,
+					usingPack || same(pairOf()) ? undefined : () => packTranslator,
 				onCues: (byCue) => {
 					const next = new Map(translations.peek());
 					for (const [id, t] of Object.entries(byCue)) next.set(id, t);
@@ -594,17 +611,97 @@ export function createTranslation(deps: {
 		return gate.state;
 	};
 
+	const pairOf = (): LangPair => ({
+		from: langOfTrackKey(wanted?.trackKey) ?? "en",
+		to: meaningsOf(choice),
+	});
+	const same = (pair: LangPair) => pair.from === pair.to;
+
+	const setPack = (key: string, state: Pack, t?: Translator) => {
+		if (packFor !== key) return;
+		packState = state;
+		if (t) packTranslator = t;
+		refresh();
+	};
+
+	// Доступность пакета пары: один раз на пару, опоздавший ответ прежней пары выбрасываем.
+	const watchPack = (pair: LangPair) => {
+		const key = pairKey(pair);
+		if (packFor === key) return;
+		packFor = key;
+		packTranslator = null;
+		// Язык значений = язык дорожки: переводить Chrome нечего, спрашивать незачем.
+		if (same(pair)) {
+			packState = { kind: "unsupported" };
+			return;
+		}
+		packState = { kind: "checking" };
+		pack.availability(pair).then(async (availability) => {
+			if (packFor !== key) return;
+			console.info(`[Words EX] переводчик ${key}: ${availability}`);
+			if (availability === "available") {
+				try {
+					setPack(key, { kind: "ready" }, await pack.open(pair));
+				} catch (error) {
+					console.warn("[Words EX] переводчик не открылся", error);
+					setPack(key, { kind: "unavailable" });
+				}
+			} else if (
+				availability === "unavailable" ||
+				availability === "unsupported"
+			)
+				setPack(key, { kind: availability });
+			// «Качается» в другой вкладке — эта всё равно ждёт своего жеста: без него `create` не пустят.
+			else {
+				setPack(key, { kind: "needs-download" });
+				pack.downloadMb?.(pair).then(
+					(mb) => {
+						if (packState.kind === "needs-download")
+							setPack(key, { kind: "needs-download", mb });
+					},
+					() => {},
+				);
+			}
+		});
+	};
+
+	// Что показать о пакете Chrome пары.
+	const packStatus = (pair: LangPair): PackState => {
+		switch (packState.kind) {
+			case "checking":
+			case "unavailable":
+			case "ready":
+				return { kind: packState.kind };
+			// Как `en → en` до Я3 — ключ рекомендуемого Gemini; другая пара — с её названием.
+			case "unsupported":
+				return {
+					kind: "needs-key",
+					vendor: "Gemini",
+					...(!same(pair) && { pair }),
+				};
+			case "needs-download":
+				return {
+					kind: "needs-download",
+					pair,
+					...(packState.mb !== undefined && { mb: packState.mb }),
+				};
+			case "downloading":
+				return { kind: "downloading", progress: packState.progress, pair };
+		}
+	};
+
 	// Кто переводит сейчас и что показать в меню. Сменился переводчик — другой кэш: переводим заново.
 	const refresh = () => {
 		let next: Translator | null = null;
 		usingPack = false;
-		const later = laterLang(wanted?.trackKey);
-		if (later) status.value = { kind: "later", lang: later };
-		else if (choice.kind === "loading") status.value = { kind: "checking" };
+		const pair = pairOf();
+		if (choice.kind === "pack" || choice.kind === "cloud") watchPack(pair);
+		const ready = packState.kind === "ready" ? packTranslator : null;
+		if (choice.kind === "loading") status.value = { kind: "checking" };
 		else if (choice.kind === "pack") {
-			next = packTranslator;
+			next = ready;
 			usingPack = true;
-			status.value = packState;
+			status.value = packStatus(pair);
 		} else if (choice.kind === "needs-key")
 			status.value = {
 				kind: "needs-key",
@@ -616,7 +713,22 @@ export function createTranslation(deps: {
 				kind: "bad-key",
 				...vendorOf(choice.translator.info.vendor),
 			};
-		else {
+		else if (pair.from !== "en") {
+			// Облачный с этого языка — с Я4a (решение пользователя 05.12.2026): пока переводит
+			// Chrome той же пары, у него свой ключ кэша. Chrome не может — «позже».
+			const cloud = choice.translator;
+			const by = cloud.info.label ?? cloud.info.provider;
+			if (packState.kind === "unsupported" || packState.kind === "unavailable")
+				status.value = { kind: "later", lang: pair.from };
+			else {
+				next = ready;
+				usingPack = true;
+				status.value =
+					packState.kind === "ready"
+						? { kind: "ready", cloudLater: { lang: pair.from, by } }
+						: packStatus(pair);
+			}
+		} else {
 			const cloud = choice.translator;
 			const by = cloud.info.label ?? cloud.info.provider;
 			const state = gateFor(cloud, choice.confirm ?? false);
@@ -627,16 +739,16 @@ export function createTranslation(deps: {
 					by,
 					...(cloud.info.name && { name: cloud.info.name }),
 				};
-			} else if (state === "no" && cloud.info.lang !== "en") {
-				next = packTranslator;
+			} else if (state === "no" && !same(pair)) {
+				next = ready;
 				usingPack = true;
-				status.value = packState;
+				status.value = packStatus(pair);
 			} else if (state === "ask" || state === "no")
 				status.value = {
 					kind: "confirm",
 					by,
 					cost: estimateCost(cueUnits(wanted?.cues ?? []), cloud.info.price),
-					...(cloud.info.lang === "en" && { noFree: true as const }),
+					...(same(pair) && { noFree: true as const }),
 				};
 			else status.value = { kind: "checking" };
 		}
@@ -648,51 +760,34 @@ export function createTranslation(deps: {
 		start();
 	};
 
-	const setPack = (state: PackState, t?: Translator) => {
-		packState = state;
-		if (t) packTranslator = t;
-		refresh();
-	};
-
 	// Пакет Chrome качается по клику, когда переводит Chrome, и когда переводит облачный —
 	// для запасного перевода (решение 26.10.2026). Без ключа и до ответа о цене — не качаем.
 	const gesture = () => {
 		if (!usingPack && !translator) return;
-		if (packState.kind !== "needs-download" || installing) return;
-		installing = true;
-		setPack({ kind: "downloading", progress: 0 });
+		if (packState.kind !== "needs-download" || installing === packFor) return;
+		const key = packFor;
+		if (!key) return;
+		const pair = pairOf();
+		installing = key;
+		setPack(key, { kind: "downloading", progress: 0 });
 		pack
-			.install((loaded) => {
-				setPack({ kind: "downloading", progress: loaded });
+			.install(pair, (loaded) => {
+				setPack(key, { kind: "downloading", progress: loaded });
 			})
 			.then(
 				(t) => {
-					console.info("[Words EX] переводчик: пакет скачан");
-					setPack({ kind: "ready" }, t);
+					console.info(`[Words EX] переводчик ${key}: пакет скачан`);
+					setPack(key, { kind: "ready" }, t);
 				},
 				(error: unknown) => {
 					console.warn("[Words EX] пакет перевода не скачался", error);
-					setPack({ kind: "needs-download" });
+					setPack(key, { kind: "needs-download" });
 				},
 			)
 			.finally(() => {
-				installing = false;
+				if (installing === key) installing = null;
 			});
 	};
-
-	pack.availability().then(async (availability) => {
-		console.info(`[Words EX] переводчик: ${availability}`);
-		if (availability === "available") {
-			try {
-				setPack({ kind: "ready" }, await pack.open());
-			} catch (error) {
-				console.warn("[Words EX] переводчик не открылся", error);
-				setPack({ kind: "unavailable" });
-			}
-		} else if (availability === "unavailable") setPack({ kind: "unavailable" });
-		// «Качается» в другой вкладке — эта всё равно ждёт своего жеста: без него `create` не пустят.
-		else setPack({ kind: "needs-download" });
-	});
 
 	if (deps.choice)
 		effect(() => {

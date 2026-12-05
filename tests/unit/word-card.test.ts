@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	bundleReader,
 	type DictBundle,
@@ -160,29 +160,46 @@ describe("статьи реплики одним запросом к фону", 
 });
 
 describe("строка переводчика для слова без статьи", () => {
+	const EN_RU = { from: "en", to: "ru" } as const;
 	const pack = (
 		availability: "available" | "downloadable",
 	): TranslatorPack => ({
 		availability: async () => availability,
 		install: () => Promise.reject(new Error("без жеста")),
-		open: async () => ({
+		open: async (pair) => ({
 			info: {
 				provider: "chrome",
-				model: "en-ru",
+				model: `${pair.from}-${pair.to}`,
 				promptVersion: 1,
 				kind: "local",
 			},
 			translateBatch: async (cues) => ({
-				items: cues.map((cue) => ({ id: cue.id, ru: `ru: ${cue.text}` })),
+				items: cues.map((cue) => ({
+					id: cue.id,
+					ru: `${pair.to}: ${cue.text}`,
+				})),
 			}),
 		}),
 	});
 
 	it("пакет скачан — переводит слово", async () => {
-		expect(await translateWord(pack("available"))("Tyler")).toBe("ru: Tyler");
+		expect(await translateWord(pack("available"))("Tyler", EN_RU)).toBe(
+			"ru: Tyler",
+		);
 	});
 
 	it("пакета нет — null, скачивание не начинается", async () => {
-		expect(await translateWord(pack("downloadable"))("Tyler")).toBeNull();
+		expect(
+			await translateWord(pack("downloadable"))("Tyler", EN_RU),
+		).toBeNull();
+	});
+
+	it("по паре дорожки и значений (Я3): немецкое слово — de→en", async () => {
+		const p = pack("available");
+		const open = vi.spyOn(p, "open");
+		expect(await translateWord(p)("Haus", { from: "de", to: "en" })).toBe(
+			"en: Haus",
+		);
+		expect(open).toHaveBeenCalledWith({ from: "de", to: "en" });
 	});
 });

@@ -41,7 +41,8 @@ export const TRANSLATOR_SETTINGS = [
  * Перед платным переводом спрашиваем, пока настройка не выключена явно; бесплатный тариф
  * Gemini не спрашивает — платить не за что.
  *
- * Значения по-английски (27h) Chrome не даст — он переводит только en→ru: тогда «нужен ключ»
+ * Chrome переводит пару «язык дорожки → язык значений» (Я3): `to` — язык значений. Пару, которую
+ * Chrome не переводит (`en → en`, ka, kk), решает runner — он знает язык дорожки: «нужен ключ»
  * рекомендуемого Gemini, без тихого перехода на облако, которое не выбирали.
  */
 export function chooseTranslator(
@@ -50,8 +51,8 @@ export function chooseTranslator(
 ): TranslatorChoice {
 	const ask = values[PAID_CONFIRM_KEY] !== false;
 	const provider = values[PROVIDER_KEY];
-	const english = meaningsOf(values[MEANINGS_KEY]) === "en";
-	const lang = english ? ({ lang: "en" } as const) : {};
+	const meanings = meaningsOf(values[MEANINGS_KEY]);
+	const lang = meanings === "en" ? ({ lang: "en" } as const) : {};
 	if (provider === "anthropic")
 		return withKey(
 			values[ANTHROPIC_KEY],
@@ -74,8 +75,7 @@ export function chooseTranslator(
 		);
 	}
 	if (provider === "custom") return chooseCustom(values, ask, lang, cloud);
-	if (english) return { kind: "needs-key", vendor: "Gemini" };
-	return { kind: "pack" };
+	return { kind: "pack", to: meanings };
 }
 
 /**

@@ -1,3 +1,10 @@
+import {
+	chromeCode,
+	chromeNever,
+	type LangPair,
+	PACK_MB,
+	pairKey,
+} from "../../core/languages";
 import type {
 	PackAvailability,
 	Translator,
@@ -26,24 +33,53 @@ interface TranslatorApi {
 
 type Languages = { sourceLanguage: string; targetLanguage: string };
 
-const LANGUAGES: Languages = { sourceLanguage: "en", targetLanguage: "ru" };
+const languages = (pair: LangPair): Languages => ({
+	sourceLanguage: chromeCode(pair.from),
+	targetLanguage: chromeCode(pair.to),
+});
 
-/** Модель — пара языков; версия растёт, если меняется очистка или разбиение строк. */
-export const CHROME_INFO: TranslatorInfo = {
+/**
+ * Модель — пара языков (Я3); версия растёт, если меняется очистка или разбиение строк.
+ * У `en → ru` ключ кэша прежний: `…:chrome:en-ru:1`.
+ */
+export const chromeInfo = (pair: LangPair): TranslatorInfo => ({
 	provider: "chrome",
-	model: "en-ru",
+	model: pairKey(pair),
 	promptVersion: 1,
 	kind: "local",
-};
+});
+
+export const CHROME_INFO: TranslatorInfo = chromeInfo({ from: "en", to: "ru" });
+
+/**
+ * Сколько МБ докачать для пары: пакеты идут через английский (Я0a). Пара без английского — две
+ * ноги, `X → en` и `en → Y`; уже скачанная нога не в счёт. Общую библиотеку (21 МБ) не называем:
+ * скачана ли она, не узнать.
+ */
+export async function packMb(
+	pair: LangPair,
+	availability: (pair: LangPair) => Promise<PackAvailability>,
+): Promise<number> {
+	const legs =
+		pair.from === "en" || pair.to === "en"
+			? [pair]
+			: [
+					{ from: pair.from, to: "en" as const },
+					{ from: "en" as const, to: pair.to },
+				];
+	const states = await Promise.all(legs.map(availability));
+	return states.filter((s) => s !== "available").length * PACK_MB;
+}
 
 // Глобал `Translator` есть и в изолированном мире контент-скрипта; в service worker его нет (F14).
 const api = () =>
 	(globalThis as { Translator?: TranslatorApi }).Translator ?? null;
 
 // По строкам: строки диалога — разные реплики, а перенос строки переводчик может съесть.
-function wrap(native: NativeTranslator): Translator {
+function wrap(native: NativeTranslator, pair: LangPair): Translator {
+	const info = chromeInfo(pair);
 	return {
-		info: CHROME_INFO,
+		info,
 		async translateBatch(cues, signal) {
 			const out: { id: string; ru: string }[] = [];
 			for (const cue of cues) {
@@ -57,37 +93,47 @@ function wrap(native: NativeTranslator): Translator {
 	};
 }
 
-/** Встроенный переводчик Chrome en→ru: один экземпляр на вкладку. */
+/** Встроенный переводчик Chrome: один экземпляр на пару и вкладку. */
 export function createChromePack(): TranslatorPack {
-	let ready: Promise<Translator> | null = null;
-	const create = (monitor?: (m: CreateMonitor) => void) => {
+	const ready = new Map<string, Promise<Translator>>();
+	const create = (pair: LangPair, monitor?: (m: CreateMonitor) => void) => {
 		const translator = api();
 		if (!translator)
 			return Promise.reject(new Error("Translator API недоступен"));
-		const created = translator.create({ ...LANGUAGES, monitor }).then(wrap);
+		const key = pairKey(pair);
+		const created = translator
+			.create({ ...languages(pair), monitor })
+			.then((native) => wrap(native, pair));
 		// Не вышло (нет жеста, сеть) — следующий вызов пробует заново.
 		created.catch(() => {
-			if (ready === created) ready = null;
+			if (ready.get(key) === created) ready.delete(key);
 		});
-		ready = created;
+		ready.set(key, created);
 		return created;
 	};
+	const availability = async (pair: LangPair): Promise<PackAvailability> => {
+		const translator = api();
+		if (!translator) return "unavailable";
+		if (chromeNever(pair)) return "unsupported";
+		try {
+			const state = await translator.availability(languages(pair));
+			// Переводчик в браузере есть, а пары нет.
+			return state === "unavailable" ? "unsupported" : state;
+		} catch (error) {
+			// Например, Permissions-Policy сайта запрещает переводчик.
+			console.warn("[Words EX] Translator API отказал", error);
+			return "unavailable";
+		}
+	};
 	return {
-		async availability() {
-			try {
-				return (await api()?.availability(LANGUAGES)) ?? "unavailable";
-			} catch (error) {
-				// Например, Permissions-Policy сайта запрещает переводчик.
-				console.warn("[Words EX] Translator API отказал", error);
-				return "unavailable";
-			}
-		},
+		availability,
 		// `create` — сразу, без await до него: скачивание требует жеста пользователя.
-		install: (onProgress) =>
-			ready ??
-			create((m) =>
+		install: (pair, onProgress) =>
+			ready.get(pairKey(pair)) ??
+			create(pair, (m) =>
 				m.addEventListener("downloadprogress", (e) => onProgress(e.loaded)),
 			),
-		open: () => ready ?? create(),
+		open: (pair) => ready.get(pairKey(pair)) ?? create(pair),
+		downloadMb: (pair) => packMb(pair, availability),
 	};
 }

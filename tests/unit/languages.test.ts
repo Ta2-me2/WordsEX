@@ -5,6 +5,8 @@ import { learningOf, meaningsOf } from "../../src/core/i18n";
 import { knownTerms } from "../../src/core/known";
 import { presentTerms } from "../../src/core/known-sync";
 import {
+	chromeCode,
+	chromeNever,
 	isLangCode,
 	isRtl,
 	LANG_CODES,
@@ -213,5 +215,20 @@ describe("отмена в Words — в профиль языка слова", ()
 		expect((await db.outbox.toArray())[0]).toMatchObject({
 			item: { learningCode: "en", nativeCode: "ru", term: "run" },
 		});
+	});
+});
+
+describe("языки для Chrome Translator (Я3)", () => {
+	it("норвежский уходит кодом no, остальные — как в Words", () => {
+		expect(chromeCode("nb")).toBe("no");
+		expect(chromeCode("de")).toBe("de");
+		expect(chromeCode("he")).toBe("he");
+	});
+
+	it("грузинский и казахский в любой стороне пары Chrome не переводит", () => {
+		expect(chromeNever({ from: "ka", to: "ru" })).toBe(true);
+		expect(chromeNever({ from: "en", to: "kk" })).toBe(true);
+		expect(chromeNever({ from: "de", to: "ru" })).toBe(false);
+		expect(chromeNever({ from: "nb", to: "en" })).toBe(false);
 	});
 });

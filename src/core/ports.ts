@@ -3,6 +3,7 @@ import type { Cue } from "./cues";
 import type { DictEntry } from "./dictionary";
 import type { ExportPack, WordsFile } from "./export";
 import type { KnownPack } from "./known";
+import type { LangPair } from "./languages";
 import type { RemoveItem } from "./outbox";
 import type {
 	BatchContext,
@@ -137,20 +138,30 @@ export interface Translator {
 	): Promise<string>;
 }
 
-/** Состояние встроенного переводчика: языковой пакет скачивается только по жесту (F14). */
+/**
+ * Состояние встроенного переводчика: языковой пакет скачивается только по жесту (F14).
+ * `unavailable` — переводчика в браузере нет; `unsupported` — переводчик есть, а пару он
+ * не переводит (грузинский, казахский; Я3).
+ */
 export type PackAvailability =
 	| "unavailable"
+	| "unsupported"
 	| "downloadable"
 	| "downloading"
 	| "available";
 
-/** Переводчик без ключа с языковым пакетом на устройстве (Chrome Translator API). */
+/** Переводчик без ключа с языковыми пакетами на устройстве (Chrome Translator API), по паре (Я3). */
 export interface TranslatorPack {
-	availability(): Promise<PackAvailability>;
+	availability(pair: LangPair): Promise<PackAvailability>;
 	/** Скачать пакет. Звать синхронно из обработчика клика: без жеста Chrome не качает. Прогресс — 0…1. */
-	install(onProgress: (loaded: number) => void): Promise<Translator>;
+	install(
+		pair: LangPair,
+		onProgress: (loaded: number) => void,
+	): Promise<Translator>;
 	/** Переводчик со скачанным пакетом. */
-	open(): Promise<Translator>;
+	open(pair: LangPair): Promise<Translator>;
+	/** Сколько МБ докачать для пары: пакеты «язык ↔ английский», пара без английского — два. */
+	downloadMb?(pair: LangPair): Promise<number>;
 }
 
 /** Кэш переводов (SPEC §5, `translations`). Пачки сливаются в одну запись в фоне. */

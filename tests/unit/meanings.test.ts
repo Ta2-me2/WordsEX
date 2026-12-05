@@ -47,7 +47,8 @@ describe("выбор переводчика", () => {
 		expect(meaningsOf("en")).toBe("en");
 	});
 
-	it("английские значения: облачному — `lang: en`, Chrome — «нужен ключ» Gemini", () => {
+	// Я3: «нужен ключ» Gemini при Chrome решает runner по языку дорожки (en → en), см. translate-runner.
+	it("английские значения: облачному — `lang: en`, Chrome — пара в `to`", () => {
 		const claude = choose({
 			[PROVIDER_KEY]: "anthropic",
 			[ANTHROPIC_KEY]: "k",
@@ -63,7 +64,7 @@ describe("выбор переводчика", () => {
 				[GEMINI_KEY]: "k",
 				[MEANINGS_KEY]: "en",
 			}),
-		).toEqual({ kind: "needs-key", vendor: "Gemini" });
+		).toEqual({ kind: "pack", to: "en" });
 		// Русские — как раньше, без поля `lang`.
 		const ru = choose({ [PROVIDER_KEY]: "anthropic", [ANTHROPIC_KEY]: "k" });
 		expect(ru.kind === "cloud" && "lang" in ru.translator.info).toBe(false);

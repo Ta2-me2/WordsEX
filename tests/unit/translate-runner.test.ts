@@ -1,6 +1,8 @@
 import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { chromeInfo } from "../../src/adapters/translators/chrome";
 import type { Cue } from "../../src/core/cues";
+import { type LangPair, pairKey } from "../../src/core/languages";
 import type {
 	PackAvailability,
 	TranslationStore,
@@ -382,7 +384,7 @@ function fakePack(availability: PackAvailability) {
 	const pack: TranslatorPack = {
 		availability: async () => availability,
 		open: async () => translator,
-		install: vi.fn((onProgress: (p: number) => void) => {
+		install: vi.fn((_pair: LangPair, onProgress: (p: number) => void) => {
 			progress.push(onProgress);
 			return new Promise<Translator>((resolve) => {
 				finish = () => resolve(translator);
@@ -417,14 +419,21 @@ describe("createTranslation", () => {
 		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
 		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
 		await flush();
-		expect(t.status.value).toEqual({ kind: "needs-download" });
+		expect(t.status.value).toEqual({
+			kind: "needs-download",
+			pair: { from: "en", to: "ru" },
+		});
 		expect(p.pack.install).not.toHaveBeenCalled();
 
 		t.gesture();
 		t.gesture();
 		expect(p.pack.install).toHaveBeenCalledTimes(1);
 		p.progress(0.4);
-		expect(t.status.value).toEqual({ kind: "downloading", progress: 0.4 });
+		expect(t.status.value).toEqual({
+			kind: "downloading",
+			progress: 0.4,
+			pair: { from: "en", to: "ru" },
+		});
 		expect(p.calls).toHaveLength(0);
 
 		p.finish();
@@ -486,37 +495,246 @@ function cloudTranslator(fail?: Error) {
 	return { translator, calls };
 }
 
-describe("createTranslation: дорожка не на английском (Я2a)", () => {
-	it("немецкая дорожка — ни Chrome, ни облако, ничего в кэш; статус «позже»", async () => {
-		const { pack, calls } = fakePack("available");
+// Пакет Chrome по парам (Я3): доступность — по `pairKey`, по умолчанию available; перевод — `<to> …`,
+// ключ кэша — как у настоящего.
+function pairPack(states: Record<string, PackAvailability> = {}, mb?: number) {
+	const asked: string[] = [];
+	const calls: string[] = [];
+	const finishers: (() => void)[] = [];
+	const translator = (pair: LangPair): Translator => ({
+		info: chromeInfo(pair),
+		translateBatch: async (cues) => {
+			calls.push(pairKey(pair));
+			return {
+				items: cues.map((c) => ({ id: c.id, ru: `${pair.to} ${c.text}` })),
+			};
+		},
+	});
+	const pack: TranslatorPack = {
+		availability: vi.fn(async (pair: LangPair) => {
+			asked.push(pairKey(pair));
+			return states[pairKey(pair)] ?? "available";
+		}),
+		open: async (pair) => translator(pair),
+		install: vi.fn(
+			(pair: LangPair, _onProgress: (p: number) => void) =>
+				new Promise<Translator>((resolve) => {
+					finishers.push(() => resolve(translator(pair)));
+				}),
+		),
+		...(mb !== undefined && { downloadMb: async () => mb }),
+	};
+	return {
+		pack,
+		asked,
+		calls,
+		finish: () => {
+			for (const f of finishers.splice(0)) f();
+		},
+	};
+}
+
+const DE = "youtube:abc:de.human";
+
+describe("createTranslation: Chrome на любой паре (Я3)", () => {
+	it("немецкая дорожка, значения по-русски — Chrome de→ru, кэш под его ключом", async () => {
+		const p = pairPack();
+		const { store, rows } = memoryStore();
+		const t = createTranslation({ pack: p.pack, store });
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(p.calls).toEqual(["de-ru"]);
+		expect(t.translations.value.get("0")?.ru).toBe("ru line 0");
+		expect([...rows.keys()]).toEqual([`${DE}:chrome:de-ru:1`]);
+	});
+
+	it("значения по-английски — Chrome de→en", async () => {
+		const p = pairPack();
+		const { store, rows } = memoryStore();
+		const choice = signal<TranslatorChoice>({ kind: "pack", to: "en" });
+		const t = createTranslation({ pack: p.pack, store, choice });
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(t.translations.value.get("0")?.ru).toBe("en line 0");
+		expect([...rows.keys()]).toEqual([`${DE}:chrome:de-en:1`]);
+	});
+
+	it("английская дорожка, значения по-английски — «нужен ключ» Gemini, Chrome не спрашиваем", async () => {
+		const p = pairPack();
+		const choice = signal<TranslatorChoice>({ kind: "pack", to: "en" });
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice,
+		});
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "needs-key", vendor: "Gemini" });
+		expect(p.asked).toEqual([]);
+		expect(p.calls).toEqual([]);
+	});
+
+	it("пару Chrome не переводит — «нужен ключ» с её названием, в кэш ничего", async () => {
+		const p = pairPack({ "ka-ru": "unsupported" });
+		const { store, rows } = memoryStore();
+		const t = createTranslation({ pack: p.pack, store });
+		t.setTrack({ trackKey: "youtube:abc:ka.human", cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({
+			kind: "needs-key",
+			vendor: "Gemini",
+			pair: { from: "ka", to: "ru" },
+		});
+		t.gesture();
+		expect(p.pack.install).not.toHaveBeenCalled();
+		expect(rows.size).toBe(0);
+	});
+
+	it("пакет пары надо скачать — статус называет пару и размер; жест качает именно её", async () => {
+		const p = pairPack({ "de-ru": "downloadable" }, 160);
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({
+			kind: "needs-download",
+			pair: { from: "de", to: "ru" },
+			mb: 160,
+		});
+		t.gesture();
+		expect(p.pack.install).toHaveBeenCalledWith(
+			{ from: "de", to: "ru" },
+			expect.any(Function),
+		);
+		expect(t.status.value).toEqual({
+			kind: "downloading",
+			progress: 0,
+			pair: { from: "de", to: "ru" },
+		});
+		p.finish();
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(p.calls).toEqual(["de-ru"]);
+	});
+
+	it("сменилось видео (en → de) — пакет новой пары проверяется заново, перевод — им", async () => {
+		const p = pairPack();
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+		await flush();
+		expect(p.asked).toEqual(["en-ru", "de-ru"]);
+		expect(p.calls).toEqual(["en-ru", "de-ru"]);
+		expect(t.translations.value.get("0")?.ru).toBe("ru line 0");
+	});
+
+	it("опоздавший ответ прежней пары статус не меняет", async () => {
+		let answer: (a: PackAvailability) => void = () => {};
+		const p = pairPack();
+		p.pack.availability = vi.fn((pair: LangPair) =>
+			pairKey(pair) === "en-ru"
+				? new Promise<PackAvailability>((r) => {
+						answer = r;
+					})
+				: Promise.resolve<PackAvailability>("available"),
+		);
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		answer("unsupported");
+		await flush();
+		expect(t.status.value).toEqual({ kind: "ready" });
+		expect(p.calls).toEqual(["de-ru"]);
+	});
+
+	it("облачный с ключом, немецкая дорожка — переводит Chrome, облако не зовём, в меню — облачный позже", async () => {
+		const p = pairPack();
 		const cloud = cloudTranslator();
 		const { store, rows } = memoryStore();
 		const choice = signal<TranslatorChoice>({
 			kind: "cloud",
 			translator: cloud.translator,
+			confirm: true,
 		});
-		const t = createTranslation({ pack, store, choice });
-		t.setTrack({ trackKey: "youtube:abc:de.human", cues: cuesOf(3) });
+		const t = createTranslation({ pack: p.pack, store, choice });
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
 		await flush();
-		expect(t.status.value).toEqual({ kind: "later", lang: "de" });
-		expect(calls).toHaveLength(0);
+		expect(t.status.value).toEqual({
+			kind: "ready",
+			cloudLater: { lang: "de", by: "Claude" },
+		});
+		expect(p.calls).toEqual(["de-ru"]);
 		expect(cloud.calls).toHaveLength(0);
-		expect(rows.size).toBe(0);
-		t.gesture();
-		t.answer(true);
+		expect([...rows.keys()]).toEqual([`${DE}:chrome:de-ru:1`]);
+	});
+
+	it("облачный, пакета нет — плашка скачивания, а не вопрос о цене", async () => {
+		const p = pairPack({ "de-ru": "downloadable" });
+		const cloud = cloudTranslator();
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({
+				kind: "cloud",
+				translator: cloud.translator,
+				confirm: true,
+			}),
+		});
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
 		await flush();
+		expect(t.status.value).toEqual({
+			kind: "needs-download",
+			pair: { from: "de", to: "ru" },
+		});
+		t.gesture();
+		p.finish();
+		await flush();
+		expect(p.calls).toEqual(["de-ru"]);
 		expect(cloud.calls).toHaveLength(0);
 	});
 
-	it("после немецкой английская дорожка переводится как раньше", async () => {
-		const { pack, calls } = fakePack("available");
-		const t = createTranslation({ pack, store: memoryStore().store });
-		t.setTrack({ trackKey: "youtube:abc:de.asr", cues: cuesOf(3) });
+	it("облачный, а Chrome пару не переводит — «позже», ничего в кэш", async () => {
+		const p = pairPack({ "ka-ru": "unsupported" });
+		const cloud = cloudTranslator();
+		const { store, rows } = memoryStore();
+		const t = createTranslation({
+			pack: p.pack,
+			store,
+			choice: signal<TranslatorChoice>({
+				kind: "cloud",
+				translator: cloud.translator,
+			}),
+		});
+		t.setTrack({ trackKey: "youtube:abc:ka.human", cues: cuesOf(3) });
 		await flush();
+		expect(t.status.value).toEqual({ kind: "later", lang: "ka" });
+		t.answer(true);
+		await flush();
+		expect(cloud.calls).toHaveLength(0);
+		expect(rows.size).toBe(0);
+	});
+
+	it("облачный на английской дорожке — как раньше; запасной — Chrome en→ru", async () => {
+		const p = pairPack();
+		const cloud = cloudTranslator(new Error("boom"));
+		const t = createTranslation({
+			pack: p.pack,
+			store: memoryStore().store,
+			choice: signal<TranslatorChoice>({
+				kind: "cloud",
+				translator: cloud.translator,
+			}),
+			retry: { sleep: async () => {} },
+		});
 		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
-		await flush();
-		expect(t.status.value).toEqual({ kind: "ready" });
-		expect(calls).toHaveLength(1);
+		await vi.waitFor(() => expect(t.translations.value.size).toBe(3));
+		expect(t.status.value).toEqual({ kind: "ready", by: "Claude" });
+		expect(p.calls).toEqual(["en-ru"]);
 	});
 });
 

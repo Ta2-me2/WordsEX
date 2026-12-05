@@ -1309,7 +1309,7 @@ async function peekCue(page: Page, text: string) {
 	await expect(cueText(page)).toHaveText(text);
 }
 
-test("Я2b: звучит немецкий оригинал — немецкие CC сами; перевод — позже", async () => {
+test("Я2b, Я3: звучит немецкий оригинал — немецкие CC сами; переводит Chrome de→ru", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await storeSettings(context, { [LEARNING]: ["de", "en"] });
 		const { page } = await openFakeNetflix(context, true, {
@@ -1327,8 +1327,14 @@ test("Я2b: звучит немецкий оригинал — немецкие 
 		);
 		await expect(videoLang(panel)).toHaveText("Auto (German)");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"German: translation will come in a later version",
+			"Chrome: 5 of 5 — done",
 		);
+		const row = await readDb(
+			context,
+			"translations",
+			"netflix:1004:de.cc:chrome:de-ru:1",
+		);
+		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
 	});
 });
 

@@ -3,8 +3,8 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import LOGO from "../../assets/logo-96.png?inline";
 import { type AudioPrompt, leftText } from "../audio-prompt";
-import { plural, t, uiLang } from "../i18n";
-import { langName } from "../languages";
+import { mbText, plural, t, uiLang } from "../i18n";
+import { type LangPair, langName, PACK_MB, pairName } from "../languages";
 import type { PowerState } from "../power-state";
 import type { PackState, TranslationControl } from "../translate-runner";
 import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
@@ -97,6 +97,12 @@ ${CONFIRM_STYLE}`;
 
 type TranslationUi = Pick<TranslationControl, "status" | "gesture" | "answer">;
 
+/** «Перевод German → Russian» в плашке скачивания; пары нет — как до Я3. */
+function downloadTitle(state: { pair?: LangPair }): string {
+	const pair = state.pair ? pairName(state.pair, uiLang.value) : "en→ru";
+	return t(`Translation ${pair}`, `Перевод ${pair}`);
+}
+
 // Что с переводчиком (F14): языковой пакет Chrome или ключ облачного провайдера.
 export function packText(state: PackState): string {
 	switch (state.kind) {
@@ -108,6 +114,13 @@ export function packText(state: PackState): string {
 				"Перевод недоступен в этом браузере",
 			);
 		case "needs-download":
+			if (state.pair) {
+				const pair = pairName(state.pair, uiLang.value);
+				return t(
+					`Translation ${pair}: language pack needed${mbText(state.mb)}`,
+					`Перевод ${pair}: нужен языковой пакет${mbText(state.mb)}`,
+				);
+			}
 			return t(
 				"Translation: language pack needed",
 				"Перевод: нужен языковой пакет",
@@ -118,10 +131,25 @@ export function packText(state: PackState): string {
 				`Перевод: скачивается ${Math.round(state.progress * 100)} %`,
 			);
 		case "ready":
+			if (state.cloudLater) {
+				const { by, lang } = state.cloudLater;
+				const name = langName(lang, uiLang.value);
+				return t(
+					`Translation: Chrome (${by} from ${name} will come in a later version)`,
+					`Перевод: Chrome (${by} для языка «${name}» — в следующих версиях)`,
+				);
+			}
 			return state.by
 				? t(`Translation: ${state.by}`, `Перевод: ${state.by}`)
 				: t("Translation ready", "Перевод готов");
 		case "needs-key":
+			if (state.pair) {
+				const pair = pairName(state.pair, uiLang.value);
+				return t(
+					`Translation: Chrome doesn’t translate ${pair} — ${state.vendor ?? "provider"} key needed in Settings`,
+					`Перевод: Chrome не переводит ${pair} — нужен ключ ${state.vendor ?? "провайдера"} в настройках`,
+				);
+			}
 			if (state.setup)
 				return t(
 					`Translation: set up ${state.vendor ?? "the provider"} in Settings`,
@@ -367,7 +395,7 @@ function Bars({
 	if (state.kind === "downloading")
 		return (
 			<div class="ask" data-testid="download">
-				<span>{t("Translation en→ru", "Перевод en→ru")}</span>
+				<span>{downloadTitle(state)}</span>
 				<span class="progress">
 					{t(
 						`Downloading ${Math.round(state.progress * 100)}%`,
@@ -379,10 +407,11 @@ function Bars({
 	if (state.kind !== "needs-download") return null;
 	return (
 		<div class="ask" data-testid="download">
-			<span>
+			<span data-testid="download-text">
+				{downloadTitle(state)}
 				{t(
-					"Translation en→ru: Chrome language pack needed",
-					"Перевод en→ru: нужен языковой пакет Chrome",
+					`: Chrome language ${(state.mb ?? 0) > PACK_MB ? "packs" : "pack"} needed${mbText(state.mb)}`,
+					`: ${(state.mb ?? 0) > PACK_MB ? "нужны языковые пакеты" : "нужен языковой пакет"} Chrome${mbText(state.mb)}`,
 				)}
 			</span>
 			<div class="buttons">

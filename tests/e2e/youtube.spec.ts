@@ -726,7 +726,7 @@ test("перевод: пакет не скачан — включение кно
 		const { page, logs } = await openFakeYoutube(context, false);
 		await expect
 			.poll(() => logs.join("\n"))
-			.toContain("переводчик: downloadable");
+			.toContain("переводчик en-ru: downloadable");
 
 		// Клик по кнопке — жест: включает и сразу качает пакет, прогресс — плашкой и в подсказке.
 		await page.locator("#words-ex-button").click();
@@ -7412,7 +7412,17 @@ test("Я2a: звучит не изучаемый язык — «нет субт�
 	});
 });
 
-test("Я2a: на немецкой дорожке перевод и словарь — позже: ни перевода в кэше, ни английского словаря, ни «+»", async () => {
+// Я3: Chrome переводит пару «язык дорожки → язык значений». Подделка переводит строку в `<to>: строка`.
+const DE_TRACK = "youtube:e2ya-de:de.human";
+
+async function peekGerman(page: Page) {
+	await setTime(page, 8500);
+	await page.keyboard.press("ArrowLeft");
+	await expect(cueText(page)).toHaveText("Was ist das?");
+	await page.keyboard.press("ArrowUp");
+}
+
+test("Я3: немецкий ролик без ключа переводится на русский; попап — строка Chrome без «+»", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await storeSettings(context, { [LEARNING]: ["de"] });
 		const { page } = await openFakeYoutube(context, true, {
@@ -7421,23 +7431,129 @@ test("Я2a: на немецкой дорожке перевод и словар�
 		});
 		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"German: translation will come in a later version",
+			"Chrome: 5 of 5 — done",
 		);
-		await setTime(page, 8500);
-		await page.keyboard.press("ArrowLeft");
-		await expect(cueText(page)).toHaveText("Was ist das?");
-		await page.keyboard.press("ArrowUp");
-		await expect(ruText(page)).toHaveText(
-			"Translation from this language will come in a later version",
+		await peekGerman(page);
+		await expect(ruText(page)).toHaveText("ru: Was ist das?");
+		const row = await readDb(
+			context,
+			"translations",
+			`${DE_TRACK}:chrome:de-ru:1`,
 		);
+		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
+		// Словаря немецкого ещё нет (Я6): строка от Chrome той же пары, без «+» и английского словаря.
 		await word(page, "Was").hover();
-		await expect(popup(page)).toContainText(
-			"German dictionary will come in a later version",
-		);
+		await expect(popup(page)).toContainText("ru: Was");
+		await expect(popup(page)).not.toContainText("dictionary will come");
 		await expect(popup(page).getByTestId("word-add")).toHaveCount(0);
+	});
+});
+
+test("Я3: значения по-английски — немецкий ролик переводится de→en", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, {
+			[LEARNING]: ["de"],
+			"words-ex:meanings": "en",
+		});
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Chrome: 5 of 5 — done",
+		);
+		await peekGerman(page);
+		await expect(ruText(page)).toHaveText("en: Was ist das?");
+		const row = await readDb(
+			context,
+			"translations",
+			`${DE_TRACK}:chrome:de-en:1`,
+		);
+		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
+		await word(page, "Was").hover();
+		await expect(popup(page)).toContainText("en: Was");
+	});
+});
+
+test("Я3: пакета нет — плашка называет пару и размер; «Download» качает, потом перевод", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		await fakeTranslator(context, "downloadable");
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect(page.getByTestId("download-text")).toHaveText(
+			"Translation German → Russian: Chrome language packs needed, ~160 MB",
+		);
+		expect(await translatedLines(page)).toBe(0);
+		await page.getByTestId("download-start").click();
+		await expect(page.getByTestId("download")).toContainText(
+			"Translation German → Russian",
+		);
+		await expect.poll(() => translatedLines(page)).toBe(5);
+		await peekGerman(page);
+		await expect(ruText(page)).toHaveText("ru: Was ist das?");
+	});
+});
+
+test("Я3: Chrome не переводит пару — честно «нужен ключ», в кэше ничего", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		await context.addInitScript(() =>
+			localStorage.setItem("words-ex:fake-translator-de-ru", "unsupported"),
+		);
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect
+			.poll(() => translatorStatus(page))
+			.toBe(
+				"Translation: Chrome doesn’t translate German → Russian — Gemini key needed in Settings",
+			);
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Chrome doesn’t translate German → Russian — Gemini key needed in the Settings tab",
+		);
+		expect(await translatedLines(page)).toBe(0);
 		const rows = await readAll(context, "translations");
 		expect(
 			rows.filter((r) => String(r.key).startsWith("youtube:e2ya-de")),
 		).toEqual([]);
+	});
+});
+
+test("Я3: ключ Gemini, немецкий ролик — переводит Chrome, облачный для немецкого позже", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect
+			.poll(() => translatorStatus(page))
+			.toBe(
+				"Translation: Chrome (Gemini 3.5 Flash-Lite from German will come in a later version)",
+			);
+		await expect.poll(() => translatedLines(page)).toBe(5);
+		await peekGerman(page);
+		await expect(ruText(page)).toHaveText("ru: Was ist das?");
+		expect(api).toEqual({
+			prepare: 0,
+			batch: 0,
+			lookup: 0,
+			explain: 0,
+			chat: 0,
+		});
+		const rows = await readAll(context, "translations");
+		expect(
+			rows
+				.map((r) => String(r.key))
+				.filter((k) => k.startsWith("youtube:e2ya-de")),
+		).toEqual([`${DE_TRACK}:chrome:de-ru:1`]);
 	});
 });

@@ -1,6 +1,6 @@
 import { effect, type ReadonlySignal } from "@preact/signals";
-import { plural, t, uiLang } from "./i18n";
-import { type LangCode, langName } from "./languages";
+import { mbText, plural, t, uiLang } from "./i18n";
+import { type LangCode, langName, pairName } from "./languages";
 import type { PickReason } from "./track-pick";
 import type { PackState, TranslationControl } from "./translate-runner";
 import { costText } from "./translation";
@@ -139,7 +139,14 @@ export function translationText(status: EpisodeStatus): string | null {
 					)
 				: "";
 			const of = t("of", "из");
-			return `${state.by ?? "Chrome"}: ${translated} ${of} ${subtitles.cues}${done}${spare}`;
+			// Облачный выбран, а с этого языка пока переводит Chrome (Я3).
+			const later = state.cloudLater
+				? t(
+						` (${state.cloudLater.by} from ${langName(state.cloudLater.lang, uiLang.value)} will come in a later version)`,
+						` (${state.cloudLater.by} для языка «${langName(state.cloudLater.lang, uiLang.value)}» — в следующих версиях)`,
+					)
+				: "";
+			return `${state.by ?? "Chrome"}: ${translated} ${of} ${subtitles.cues}${done}${spare}${later}`;
 		}
 		case "confirm":
 			return t(
@@ -153,14 +160,25 @@ export function translationText(status: EpisodeStatus): string | null {
 				`downloading the language pack, ${Math.round(state.progress * 100)}%`,
 				`качается языковой пакет, ${Math.round(state.progress * 100)} %`,
 			);
-		case "needs-download":
+		case "needs-download": {
+			const pair = state.pair
+				? ` (${pairName(state.pair, uiLang.value)}${mbText(state.mb)})`
+				: "";
 			return t(
-				"language pack needed — press the Words EX button in the player",
-				"нужен языковой пакет — нажмите кнопку Words EX в плеере",
+				`language pack needed${pair} — press the Words EX button in the player`,
+				`нужен языковой пакет${pair} — нажмите кнопку Words EX в плеере`,
 			);
+		}
 		case "unavailable":
 			return t("unavailable in this browser", "недоступен в этом браузере");
 		case "needs-key":
+			if (state.pair) {
+				const pair = pairName(state.pair, uiLang.value);
+				return t(
+					`Chrome doesn’t translate ${pair} — ${state.vendor ?? "provider"} key needed in the Settings tab`,
+					`Chrome не переводит ${pair} — нужен ключ ${state.vendor ?? "провайдера"} во вкладке «Настройки»`,
+				);
+			}
 			if (state.setup)
 				return t(
 					`set up ${state.vendor ?? "the provider"} in the Settings tab`,

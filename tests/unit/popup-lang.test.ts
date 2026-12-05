@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals";
 import { describe, expect, it, vi } from "vitest";
 import type { Cue } from "../../src/core/cues";
-import { uiLang } from "../../src/core/i18n";
+import { meaningsLang, uiLang } from "../../src/core/i18n";
 import { createPopup, type PopupWords } from "../../src/core/overlay/popup";
 import type { SceneContext } from "../../src/core/session";
 
@@ -60,24 +60,33 @@ function setup(trackKey: string) {
 	return { popup, word, lookupWords, fallback, explain };
 }
 
-describe("попап на неанглийской дорожке (Я2a)", () => {
-	it("немецкая дорожка: английский словарь не спрашивается, пометка вместо перевода, без «+»", async () => {
+describe("попап на неанглийской дорожке (Я2a, Я3)", () => {
+	it("немецкая дорожка: английский словарь не спрашивается, строка от Chrome de→ru, без «+»", async () => {
 		uiLang.value = "en";
+		meaningsLang.value = "ru";
 		const s = setup("youtube:abc:de.human");
 		await tick();
 		s.popup.hover.enter(0, s.word);
 		await tick();
 		expect(s.lookupWords).not.toHaveBeenCalled();
-		expect(s.popup.view.value?.card).toEqual({
-			kind: "note",
-			word: "Was",
-			note: "German dictionary will come in a later version",
-		});
+		expect(s.fallback).toHaveBeenCalledWith("Was", { from: "de", to: "ru" });
+		expect(s.popup.view.value?.card).toEqual({ kind: "unknown", word: "Was" });
+		expect(s.popup.view.value?.fallback).toBe("строка");
 		expect(s.popup.view.value).not.toHaveProperty("save");
-		expect(s.fallback).not.toHaveBeenCalled();
 		s.popup.hover.click(0, s.word);
 		await tick();
 		expect(s.explain).not.toHaveBeenCalled();
+	});
+
+	it("значения по-английски — та же строка, но от пары de→en", async () => {
+		meaningsLang.value = "en";
+		const s = setup("youtube:abc:de.human");
+		await tick();
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.fallback).toHaveBeenCalledWith("Was", { from: "de", to: "en" });
+		expect(s.popup.view.value?.fallback).toBe("строка");
+		meaningsLang.value = "ru";
 	});
 
 	it("английская дорожка — словарь как раньше", async () => {

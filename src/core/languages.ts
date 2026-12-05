@@ -99,3 +99,29 @@ export function langOfTrackKey(key: string | undefined): LangCode | null {
 	if (!key) return null;
 	return langOfCode(parseTrackId(key.slice(key.lastIndexOf(":") + 1))?.lang);
 }
+
+/** Пара перевода (Я3): язык дорожки → язык значений. */
+export interface LangPair {
+	from: LangCode;
+	to: LangCode;
+}
+
+export const pairKey = (pair: LangPair): string => `${pair.from}-${pair.to}`;
+
+/** Код для Chrome Translator: норвежский Chrome знает как `no`, остальные — как в Words (п. 265). */
+export const chromeCode = (code: LangCode): string =>
+	code === "nb" ? "no" : code;
+
+// Грузинского и казахского у Chrome нет ни в одной паре (Я0a, п. 265).
+const CHROME_NEVER: ReadonlySet<LangCode> = new Set(["ka", "kk"]);
+
+/** Пакет «язык ↔ английский» в профиле Chrome — 77–80 МБ (Я0a, п. 265). */
+export const PACK_MB = 80;
+
+/** Chrome эту пару не переводит, `availability()` спрашивать незачем. */
+export const chromeNever = (pair: LangPair): boolean =>
+	CHROME_NEVER.has(pair.from) || CHROME_NEVER.has(pair.to);
+
+/** «German → Russian» — пара на языке интерфейса. */
+export const pairName = (pair: LangPair, ui: UiLang): string =>
+	`${langName(pair.from, ui)} → ${langName(pair.to, ui)}`;

@@ -15,10 +15,15 @@ import {
 } from "../collection";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
-import { meaningsLang, t, uiLang } from "../i18n";
+import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import { type KnownWord, litWords } from "../known";
-import { type LangCode, langName, langOfTrackKey } from "../languages";
+import {
+	type LangCode,
+	type LangPair,
+	langOfTrackKey,
+	pairKey,
+} from "../languages";
 import type { WordLookup } from "../ports";
 import type { Scene } from "../scene";
 import type { SceneContext } from "../session";
@@ -37,7 +42,8 @@ import type { ChatLine, ChatView, ExplainView, PopupView } from "./WordPopup";
 /** Попап слова (F5): словарь фона, перевод слова без статьи и объяснение реплики. */
 export interface PopupWords {
 	lookup: WordLookup;
-	fallback?: (word: string) => Promise<string | null>;
+	/** Перевод слова без статьи — Chrome по паре «язык дорожки → язык значений» (Я3). */
+	fallback?: (word: string, pair: LangPair) => Promise<string | null>;
 	/** Объяснение реплики по клику по слову (F13); нет — только словарь. */
 	scene?: Scene;
 	/** Коллекция слов (F6): подсветка сохранённого, кнопка «+» и ✓. */
@@ -97,7 +103,7 @@ export function createPopup(
 ) {
 	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
 	const articles = signal<Record<string, DictEntry[]> | null>(null);
-	// Строки переводчика для слов без статьи — на всю вкладку: имена повторяются.
+	// Строки переводчика для слов без статьи — на всю вкладку: имена повторяются. Ключ — пара и слово.
 	const fallbacks = signal(new Map<string, string | null>());
 	// Объяснения по реплике и слову клика; раскрыто — пока попап открыт на том же слове.
 	const explanations = signal(new Map<string, ExplainView>());
@@ -121,20 +127,25 @@ export function createPopup(
 	const flashed = signal<ReadonlySet<number>>(NO_TOKENS);
 	// Статьи словосочетаний — по фразе на вкладку; `null` — ещё ищется.
 	const phrases = signal(new Map<string, DictEntry[] | null>());
-	// Дорожка не на английском (Я2a): словарь её языка — с Я5, английский тут обманет
-	// (немецкое «was» — не «был»). Попап — только пометка, без «+» и объяснений.
+	// Дорожка не на английском (Я2a): словарь её языка — с Я6, английский тут обманет
+	// (немецкое «was» — не «был»). До него попап — строка от Chrome по паре (Я3), без «+» и объяснений.
 	const foreign = computed((): LangCode | null => {
 		const lang = langOfTrackKey(context.value?.trackKey);
 		return lang && lang !== "en" ? lang : null;
 	});
-	const laterCard = (word: string, lang: LangCode) => ({
-		kind: "note" as const,
-		word,
-		note: t(
-			`${langName(lang, uiLang.value)} dictionary will come in a later version`,
-			`Словарь: ${langName(lang, uiLang.value).toLowerCase()} — в следующих версиях`,
-		),
+	const pairOf = (): LangPair => ({
+		from: foreign.peek() ?? "en",
+		to: meaningsLang.peek(),
 	});
+	const fallbackKey = (word: string, pair: LangPair) =>
+		`${pairKey(pair)}:${dictKey(word)}`;
+	// Строка переводчика: язык значений = язык дорожки (`en → en`, 27h) — спросить некого, «нет в словаре».
+	const fallbackOf = (word: string): string | null | undefined => {
+		const pair = { from: foreign.value ?? "en", to: meaningsLang.value };
+		return pair.from === pair.to
+			? null
+			: fallbacks.value.get(fallbackKey(word, pair));
+	};
 	let cueId: string | null = null;
 	let closing: ReturnType<typeof setTimeout> | undefined;
 	let switching: ReturnType<typeof setTimeout> | undefined;
@@ -206,13 +217,13 @@ export function createPopup(
 		if (sel && cue) {
 			// Выделенное мышью словосочетание (F5): словарь, нет статьи — Chrome. Идиом тут нет.
 			const phrase = phraseOf(cue, sel.from, sel.to);
-			const lang = foreign.value;
-			if (lang)
+			if (foreign.value)
 				return {
 					left: sel.left,
 					top: sel.top,
 					phrase: true,
-					card: laterCard(phrase, lang),
+					card: { kind: "unknown", word: phrase },
+					fallback: fallbackOf(phrase),
 				};
 			const found = phrases.value.get(dictKey(phrase));
 			const explain = expanded.value ? explainOf(explainId(cue, phrase)) : {};
@@ -228,13 +239,7 @@ export function createPopup(
 			return {
 				...at,
 				card,
-				...(card.kind === "unknown" && {
-					// Без статьи по-английски спросить некого (27h): сразу «нет в словаре».
-					fallback:
-						meaningsLang.value === "en"
-							? null
-							: fallbacks.value.get(dictKey(phrase)),
-				}),
+				...(card.kind === "unknown" && { fallback: fallbackOf(phrase) }),
 				...explain,
 				...(save && { save }),
 			};
@@ -242,12 +247,12 @@ export function createPopup(
 		if (!hover || !cue) return null;
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
-		const lang = foreign.value;
-		if (lang)
+		if (foreign.value)
 			return {
 				left: hover.left,
 				top: hover.top,
-				card: laterCard(token.text, lang),
+				card: { kind: "unknown", word: token.text },
+				fallback: fallbackOf(token.text),
 			};
 		const hit = idiomAt(idioms.value, hover.i);
 		const idiom = hit && {
@@ -285,13 +290,7 @@ export function createPopup(
 			left: hover.left,
 			top: hover.top,
 			card,
-			...(card.kind === "unknown" && {
-				// Без статьи по-английски спросить некого (27h): сразу «нет в словаре».
-				fallback:
-					meaningsLang.value === "en"
-						? null
-						: fallbacks.value.get(dictKey(token.text)),
-			}),
+			...(card.kind === "unknown" && { fallback: fallbackOf(token.text) }),
 			...(idiom && { idiom }),
 			...explain,
 			...(save && { save }),
@@ -321,24 +320,22 @@ export function createPopup(
 		return savedTokens(tokenize(cue.text), found, litWords(saved, known));
 	});
 
-	// Слова нет в словаре — один запрос переводчику на слово за вкладку.
+	// Слова нет в словаре — один запрос переводчику на слово и пару за вкладку.
 	const asked = new Set<string>();
 	effect(() => {
 		const card = view.value?.card;
-		// Запасной перевод слова — Chrome, он знает только en→ru (27h).
-		if (
-			card?.kind !== "unknown" ||
-			!words.fallback ||
-			meaningsLang.peek() === "en"
-		)
-			return;
-		const key = dictKey(card.word);
+		const fallback = words.fallback;
+		if (card?.kind !== "unknown" || !fallback) return;
+		// Запасной перевод слова — Chrome пары (Я3); `en → en` он не переводит (27h).
+		const pair = pairOf();
+		if (pair.from === pair.to) return;
+		const key = fallbackKey(card.word, pair);
 		if (asked.has(key)) return;
 		asked.add(key);
 		const set = (line: string | null) => {
 			fallbacks.value = new Map(fallbacks.peek()).set(key, line);
 		};
-		words.fallback(card.word).then(set, () => set(null));
+		fallback(card.word, pair).then(set, () => set(null));
 	});
 
 	/**

@@ -102,6 +102,44 @@ describe("панель «Серия»: перевод", () => {
 		);
 	});
 
+	// Я3: пара Chrome, размер пакетов, пара, которую Chrome не переводит.
+	it("пакет пары: название пары и сколько докачать", () => {
+		expect(
+			text({
+				kind: "needs-download",
+				pair: { from: "de", to: "ru" },
+				mb: 160,
+			}),
+		).toBe(
+			"нужен языковой пакет (Немецкий → Русский, ~160 МБ) — нажмите кнопку Words EX в плеере",
+		);
+		expect(
+			text({ kind: "needs-download", pair: { from: "de", to: "en" } }),
+		).toBe(
+			"нужен языковой пакет (Немецкий → Английский) — нажмите кнопку Words EX в плеере",
+		);
+	});
+
+	it("Chrome не переводит пару — честно «нужен ключ» с её названием", () => {
+		expect(
+			text({
+				kind: "needs-key",
+				vendor: "Gemini",
+				pair: { from: "ka", to: "ru" },
+			}),
+		).toBe(
+			"Chrome не переводит Грузинский → Русский — нужен ключ Gemini во вкладке «Настройки»",
+		);
+	});
+
+	it("облачный выбран, а немецкий переводит Chrome — видно, что облачный позже", () => {
+		expect(
+			text({ kind: "ready", cloudLater: { lang: "de", by: "Claude" } }),
+		).toBe(
+			"Chrome: 120 из 374 (Claude для языка «Немецкий» — в следующих версиях)",
+		);
+	});
+
 	it("выключено или нет дорожки — строки перевода нет", () => {
 		expect(translationText(status({ enabled: false }))).toBeNull();
 		expect(translationText(status({ subtitles: { kind: "none" } }))).toBeNull();

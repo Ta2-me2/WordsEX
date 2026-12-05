@@ -1,4 +1,5 @@
 import type { Key } from "../../../core/keys";
+import type { LangCode } from "../../../core/languages";
 import type { PackAvailability } from "../../../core/ports";
 import type { SiteState, VideoInfo } from "./detect";
 import type { TrackRow } from "./tracks";
@@ -80,7 +81,10 @@ export type WebMessage = {
 	// кадр → фон → верхняя страница (Л4c): переводчик Chrome верхней страницы
 	| {
 			op: "pack";
-			call: "availability" | "open" | "install" | "translate";
+			call: "availability" | "open" | "install" | "translate" | "size";
+			/** Пара перевода (Я3): язык дорожки → язык значений. */
+			from: LangCode;
+			to: LangCode;
 			/** Только у `translate`: строки по одной, без `\n`. */
 			lines?: string[];
 			/** Ставит фон: кадр, приславший запрос (ему — ход скачивания). */
@@ -121,7 +125,13 @@ export const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
 
 /** Ответ верхней страницы на `pack` (Л4c). */
 export type PackAnswer =
-	| { ok: true; availability?: PackAvailability; lines?: string[] }
+	| {
+			ok: true;
+			availability?: PackAvailability;
+			lines?: string[];
+			/** Только у `size`: сколько МБ докачать для пары (Я3). */
+			mb?: number;
+	  }
 	| { ok: false; error: string };
 
 /** Что видно в панели «Серия» о дорожках видео на сайте (Л5): кадр шлёт фону, фон — в `storage.session`. */

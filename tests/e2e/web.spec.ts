@@ -136,6 +136,8 @@ const FRAME_L4 = (
 	kind: "vjs" | "plain" | "track",
 	/** Л4c: у кадра нет переводчика Chrome, как в чужом iframe без `allow="translator"`. */
 	noTranslator = false,
+	/** Я3: ещё и немецкая дорожка. */
+	german = false,
 ) => `<!doctype html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;overflow:hidden">
 ${
@@ -178,7 +180,7 @@ document.addEventListener("keydown", (e) => window.playerKeys.push(e.code));
 function loadSub(p) { const x = new XMLHttpRequest(); x.open("GET", p); x.send(); }
 ${
 	kind === "vjs"
-		? `loadSub("/subtitles/l3_en.vtt"); loadSub("/subtitles/l3_ru.vtt");
+		? `loadSub("/subtitles/l3_en.vtt"); loadSub("/subtitles/l3_ru.vtt");${german ? ' loadSub("/subtitles/l3_de.vtt");' : ""}
 setInterval(() => {
 	const d = document.querySelector(".vjs-text-track-display");
 	const v = document.getElementById("rootVideoEl_html5_api");
@@ -297,7 +299,8 @@ async function routeDouble(context: BrowserContext) {
 			path === "/s/l4" ||
 			path === "/s/l4-plain" ||
 			path === "/s/l4-track" ||
-			path === "/s/l4c"
+			path === "/s/l4c" ||
+			path === "/s/l4c-de"
 		)
 			return route.fulfill({
 				contentType: "text/html",
@@ -307,7 +310,8 @@ async function routeDouble(context: BrowserContext) {
 						: path === "/s/l4-track"
 							? "track"
 							: "vjs",
-					path === "/s/l4c",
+					path === "/s/l4c" || path === "/s/l4c-de",
+					path === "/s/l4c-de",
 				),
 			});
 		if (path === "/s/l7-fetch" || path === "/s/l7-xhr")
@@ -1361,6 +1365,32 @@ test("Л4c: пакет скачивается кликом в плеере, ка
 		await waitStatus(context, tabId, (s) => s.translated === 5);
 		expect(await frameLines(page.mainFrame())).toBe(5);
 		expect(await frameLines(player)).toBe(0);
+	});
+});
+
+// Я3: пара едет до верхней страницы — немецкая дорожка в чужом iframe переводится de→ru.
+test("Я3: в чужом iframe немецкая дорожка переводится верхней страницей парой de→ru", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { "words-ex:learning": ["de", "en"] });
+		const { page, player } = await openSite(context, "/episode/l4c-de");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		const deTrack = `${L3_DE_KEY}:de.human`;
+		await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.trackKey === deTrack && s.translated === 5,
+		);
+		expect(await frameLines(page.mainFrame())).toBe(5);
+		expect(await frameLines(player)).toBe(0);
+		const row = await readDb(
+			context,
+			"translations",
+			`${deTrack}:chrome:de-ru:1`,
+		);
+		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
+		expect(Object.values(row?.byCue ?? {})[0]).toMatchObject({
+			ru: expect.stringMatching(/^ru: /),
+		});
 	});
 });
 
@@ -2653,7 +2683,7 @@ test("Л8: сайт убрал плеер с кнопкой сбоку (лент
 // без подписей и `srclang` — язык немецкой узнаётся по тексту.
 const L3_DE_KEY = `web:${contentKey(parseSubtitleFile(fixture("web-l3-de.vtt").toString())?.cues ?? [])}`;
 
-test("Я2b-2: изучаем de и en — сайт сам берёт немецкую дорожку; перевод — позже", async () => {
+test("Я2b-2, Я3: изучаем de и en — сайт сам берёт немецкую дорожку; переводит Chrome", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await storeSettings(context, { "words-ex:learning": ["de", "en"] });
 		await openSite(context, "/episode/l3-de");
@@ -2674,9 +2704,10 @@ test("Я2b-2: изучаем de и en — сайт сам берёт немец�
 					(await readDb(context, "tracks", `${L3_DE_KEY}:de.human`))?.lang,
 			)
 			.toBe("de");
+		// Я3: немецкую переводит Chrome парой de→ru.
 		const panel = await episodePanel(context, id, tabId);
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
-			"German: translation will come in a later version",
+			"Chrome: 5 of 5 — done",
 		);
 	});
 });

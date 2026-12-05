@@ -1,6 +1,6 @@
 import { type DictEntry, dictKey } from "./dictionary";
 import { ARTICLE, functionWord } from "./function-words";
-import type { LangCode } from "./languages";
+import type { LangCode, LangPair } from "./languages";
 import type { TranslatorPack } from "./ports";
 
 // Карточка слова для попапа (F5, слой 1): 1–3 русских слова — читается за полсекунды
@@ -118,13 +118,13 @@ export function wordCard(
 }
 
 /**
- * Перевод слова без статьи — от переводчика без ключа. Только со скачанным пакетом:
- * наведение — не жест, скачивание с него не начнётся. Нет пакета — `null`.
+ * Перевод слова без статьи — от переводчика без ключа, по паре «язык дорожки → язык значений» (Я3).
+ * Только со скачанным пакетом: наведение — не жест, скачивание с него не начнётся. Нет пакета — `null`.
  */
 export function translateWord(pack: TranslatorPack) {
-	return async (word: string): Promise<string | null> => {
-		if ((await pack.availability()) !== "available") return null;
-		const translator = await pack.open();
+	return async (word: string, pair: LangPair): Promise<string | null> => {
+		if ((await pack.availability(pair)) !== "available") return null;
+		const translator = await pack.open(pair);
 		const { items } = await translator.translateBatch([
 			{ id: "word", startMs: 0, endMs: 0, text: word },
 		]);
