@@ -6,6 +6,8 @@ import {
 } from "../../src/adapters/platforms/web/tracks";
 import type { Cue } from "../../src/core/cues";
 
+const EN_ONLY = ["en"] as const;
+
 const EN = [
 	"I know we haven't made our first arrest.",
 	"What are you doing here with them?",
@@ -51,7 +53,7 @@ describe("chooseWebTrack", () => {
 	it("английская и русская — английская, написанная людьми", () => {
 		const en = track("en", "", EN);
 		const ru = track("ru", "", RU);
-		const got = chooseWebTrack([ru, en], DURATION_MS, false);
+		const got = chooseWebTrack([ru, en], DURATION_MS, false, EN_ONLY);
 		expect(got?.pick.id).toBe("en");
 		expect(got?.kind).toBe("human");
 	});
@@ -59,38 +61,42 @@ describe("chooseWebTrack", () => {
 	it("«(English) Full» раньше «(English) SDH»", () => {
 		const sdh = track("sdh", "(English) SDH", EN);
 		const full = track("full", "(English) Full", EN);
-		expect(chooseWebTrack([sdh, full], DURATION_MS, false)?.pick.id).toBe(
-			"full",
-		);
+		expect(
+			chooseWebTrack([sdh, full], DURATION_MS, false, EN_ONLY)?.pick.id,
+		).toBe("full");
 	});
 
 	it("только SDH — берём её, вид cc", () => {
 		const sdh = track("sdh", "(English) SDH", EN);
-		const got = chooseWebTrack([sdh], DURATION_MS, false);
+		const got = chooseWebTrack([sdh], DURATION_MS, false, EN_ONLY);
 		expect(got?.pick.id).toBe("sdh");
 		expect(got?.kind).toBe("cc");
 	});
 
 	it("дорожка прежнего видео без includeStale не берётся, с ним — берётся", () => {
 		const old = track("en", "", EN, { stale: true });
-		expect(chooseWebTrack([old], DURATION_MS, false)).toBeNull();
-		expect(chooseWebTrack([old], DURATION_MS, true)?.pick.id).toBe("en");
+		expect(chooseWebTrack([old], DURATION_MS, false, EN_ONLY)).toBeNull();
+		expect(chooseWebTrack([old], DURATION_MS, true, EN_ONLY)?.pick.id).toBe(
+			"en",
+		);
 	});
 
 	it("только русская — нет", () => {
 		expect(
-			chooseWebTrack([track("ru", "", RU)], DURATION_MS, false),
+			chooseWebTrack([track("ru", "", RU)], DURATION_MS, false, EN_ONLY),
 		).toBeNull();
 	});
 
 	it("пустой список — нет", () => {
-		expect(chooseWebTrack([], DURATION_MS, false)).toBeNull();
+		expect(chooseWebTrack([], DURATION_MS, false, EN_ONLY)).toBeNull();
 	});
 
 	it("язык по подписи, когда srclang пуст (embf: «Eng. full - 1», «Рус. полные - 3»)", () => {
 		const en = track("en", "Eng. full - 1", EN);
 		const ru = track("ru", "Рус. полные - 3", RU);
-		expect(chooseWebTrack([ru, en], DURATION_MS, false)?.pick.id).toBe("en");
+		expect(chooseWebTrack([ru, en], DURATION_MS, false, EN_ONLY)?.pick.id).toBe(
+			"en",
+		);
 	});
 });
 
@@ -98,19 +104,23 @@ describe("chooseWebTrack: выбор в панели (Л5)", () => {
 	it("выбранная дорожка-комментарий берётся, хоть автовыбор её отверг", () => {
 		const com = track("com", "English commentary", EN);
 		const en = track("en", "English", EN);
-		expect(chooseWebTrack([com, en], DURATION_MS, false)).toMatchObject({
+		expect(
+			chooseWebTrack([com, en], DURATION_MS, false, EN_ONLY),
+		).toMatchObject({
 			pick: { id: "en" },
 			by: "auto",
 		});
 		expect(
-			chooseWebTrack([com, en], DURATION_MS, false, "h-com"),
+			chooseWebTrack([com, en], DURATION_MS, false, EN_ONLY, "h-com"),
 		).toMatchObject({ pick: { id: "com" }, kind: "human", by: "pick" });
 	});
 
 	it("выбранная русская берётся", () => {
 		const en = track("en", "", EN);
 		const ru = track("ru", "", RU);
-		expect(chooseWebTrack([en, ru], DURATION_MS, false, "h-ru")).toMatchObject({
+		expect(
+			chooseWebTrack([en, ru], DURATION_MS, false, EN_ONLY, "h-ru"),
+		).toMatchObject({
 			pick: { id: "ru" },
 			by: "pick",
 		});
@@ -118,7 +128,9 @@ describe("chooseWebTrack: выбор в панели (Л5)", () => {
 
 	it("неизвестный хеш — автовыбор", () => {
 		const en = track("en", "", EN);
-		expect(chooseWebTrack([en], DURATION_MS, false, "h-nope")).toMatchObject({
+		expect(
+			chooseWebTrack([en], DURATION_MS, false, EN_ONLY, "h-nope"),
+		).toMatchObject({
 			pick: { id: "en" },
 			by: "auto",
 		});
@@ -128,7 +140,7 @@ describe("chooseWebTrack: выбор в панели (Л5)", () => {
 		const old = track("old", "", RU, { stale: true });
 		const en = track("en", "", EN);
 		expect(
-			chooseWebTrack([old, en], DURATION_MS, false, "h-old"),
+			chooseWebTrack([old, en], DURATION_MS, false, EN_ONLY, "h-old"),
 		).toMatchObject({ pick: { id: "en" }, by: "auto" });
 	});
 });
@@ -141,11 +153,12 @@ describe("trackRows", () => {
 			[
 				track("a", "Eng. full - 1", EN),
 				track("b", "", RU, { url: "https://p.test/subs/ru%20full.vtt" }),
-				track("c", "", ["Hola, ¿qué tal?"], { url: "" }),
+				track("c", "", ["Zzz… hmm, brrr!"], { url: "" }),
 				track("dup", "", EN, { hash: "h-a" }),
 				track("old", "", EN, { stale: true }),
 			],
 			DURATION_MS,
+			EN_ONLY,
 		);
 		expect(rows.map((r) => r.label)).toEqual([
 			"Eng. full - 1",
@@ -154,7 +167,7 @@ describe("trackRows", () => {
 		]);
 		expect(rows.map((r) => r.hash)).toEqual(["h-a", "h-b", "h-c"]);
 		expect(rows.map((r) => r.lang)).toEqual(["en", "ru", null]);
-		expect(rows.map((r) => r.reject)).toEqual([null, "not-en", "not-en"]);
+		expect(rows.map((r) => r.reject)).toEqual([null, "not-mine", "not-mine"]);
 		expect(rows[0]?.cues).toBe(60);
 		expect(rows[0]?.first).toBe(EN[0]);
 	});
@@ -174,7 +187,7 @@ describe("trackRows", () => {
 			endMs: 3,
 			text: `First line\n${long}`,
 		};
-		const [row] = trackRows([t], DURATION_MS);
+		const [row] = trackRows([t], DURATION_MS, EN_ONLY);
 		expect(row?.first.startsWith("First line word")).toBe(true);
 		expect(row?.first).toHaveLength(80);
 		expect(row?.first.endsWith("…")).toBe(true);

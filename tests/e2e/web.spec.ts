@@ -26,6 +26,7 @@ import {
 	readSession,
 	serveVideo,
 	spyDownloads,
+	storeSettings,
 	TAB_SHARE,
 	tabIdByUrl,
 	useTone,
@@ -94,7 +95,7 @@ setInterval(() => {
 // Двойник этапа Л3: файлы по XHR (`xhr`), родные `<track>` без `srclang` (`track`) или рекламное
 // `<video>` поверх главного, пока тест не вызовет `endAd()` (`ad`). `none` (Л5) — субтитров нет вовсе.
 const FRAME_L3 = (
-	kind: "xhr" | "track" | "ad" | "none",
+	kind: "xhr" | "track" | "ad" | "none" | "de",
 ) => `<!doctype html><html><head><meta charset="utf-8"></head>
 <body style="margin:0">
 <div id="rootVideoEl" class="video-js" style="position:relative;width:960px;height:540px">
@@ -116,7 +117,7 @@ ${
 	kind === "track" || kind === "none"
 		? ""
 		: `function loadSub(p) { const x = new XMLHttpRequest(); x.open("GET", p); x.send(); }
-loadSub("/subtitles/l3_en.vtt"); loadSub("/subtitles/l3_ru.vtt");`
+loadSub("/subtitles/l3_en.vtt"); loadSub(${kind === "de" ? '"/subtitles/l3_de.vtt"' : '"/subtitles/l3_ru.vtt"'});`
 }
 </script></body></html>`;
 
@@ -275,6 +276,7 @@ async function routeDouble(context: BrowserContext) {
 			path === "/s/l3" ||
 			path === "/s/l3-track" ||
 			path === "/s/l3-ad" ||
+			path === "/s/l3-de" ||
 			path === "/s/l5-none"
 		)
 			return route.fulfill({
@@ -284,9 +286,11 @@ async function routeDouble(context: BrowserContext) {
 						? "track"
 						: path === "/s/l3-ad"
 							? "ad"
-							: path === "/s/l5-none"
-								? "none"
-								: "xhr",
+							: path === "/s/l3-de"
+								? "de"
+								: path === "/s/l5-none"
+									? "none"
+									: "xhr",
 				),
 			});
 		if (
@@ -324,6 +328,7 @@ async function routeDouble(context: BrowserContext) {
 		}
 		if (path === "/subtitles/l3_en.vtt") return vtt("web-l3-en.vtt");
 		if (path === "/subtitles/l3_ru.vtt") return vtt("web-l3-ru.vtt");
+		if (path === "/subtitles/l3_de.vtt") return vtt("web-l3-de.vtt");
 		if (path === "/video.webm" || path === "/ad.webm") return serveVideo(route);
 		if (path === "/subtitles/ru_1.vtt") return vtt("web-ru.vtt");
 		if (path.startsWith("/subtitles/en_")) return vtt("web-en.vtt");
@@ -2641,5 +2646,59 @@ test("Л8: сайт убрал плеер с кнопкой сбоку (лент
 			new Promise<string>((r) => setTimeout(() => r("зависла"), 8000)),
 		]);
 		expect(alive).toBe("жива");
+	});
+});
+
+// Я2b-2: язык дорожки сайта — по изучаемым (F17). Двойник `l3-de`: английская и немецкая дорожки
+// без подписей и `srclang` — язык немецкой узнаётся по тексту.
+const L3_DE_KEY = `web:${contentKey(parseSubtitleFile(fixture("web-l3-de.vtt").toString())?.cues ?? [])}`;
+
+test("Я2b-2: изучаем de и en — сайт сам берёт немецкую дорожку; перевод — позже", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { "words-ex:learning": ["de", "en"] });
+		await openSite(context, "/episode/l3-de");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		const status = await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.kind === "track",
+		);
+		expect(status.subtitles).toMatchObject({
+			videoKey: L3_DE_KEY,
+			trackKey: `${L3_DE_KEY}:de.human`,
+			cues: 5,
+		});
+		await expect
+			.poll(
+				async () =>
+					(await readDb(context, "tracks", `${L3_DE_KEY}:de.human`))?.lang,
+			)
+			.toBe("de");
+		const panel = await episodePanel(context, id, tabId);
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"German: translation will come in a later version",
+		);
+	});
+});
+
+test("Я2b-2: изучаем только английский — английская; немецкая в списке «не ваш язык»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openSite(context, "/episode/l3-de");
+		const tabId = await enableSite(context, id, "https://site.test/*");
+		await waitStatus(context, tabId, (s) => s.subtitles.trackKey === L3_TRACK);
+		const panel = await episodePanel(context, id, tabId);
+		await expect(
+			panel.getByTestId("web-track-select").locator("option", {
+				hasText: "Das war ein langer Tag.",
+			}),
+		).toContainText("(not your language)");
+
+		// Добавили немецкий в изучаемые — сайт переключается на немецкую без перезагрузки.
+		await storeSettings(context, { "words-ex:learning": ["de", "en"] });
+		await waitStatus(
+			context,
+			tabId,
+			(s) => s.subtitles.trackKey === `${L3_DE_KEY}:de.human`,
+		);
 	});
 });

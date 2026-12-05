@@ -7,12 +7,14 @@ import {
 	langFromUrl,
 	mentionsCommentary,
 	normalizeLang,
-	pickEnglishTrack,
+	pickWebTrack,
 	sdhShare,
 	type TrackCandidate,
 	timingMatch,
 	webTrackKind,
 } from "../../src/core/track-choice";
+
+const EN_ONLY = ["en"] as const;
 
 const cue = (i: number, startMs: number, endMs: number, text: string): Cue => ({
 	id: String(i),
@@ -133,12 +135,12 @@ describe("langFromText", () => {
 				repeat("Привіт, як справи? Я їду до Києва, це дуже цікаво. Ґанок є."),
 			),
 		).toBe("uk"));
-	it("испанский — не английский", () =>
+	it("испанский (Я2b-2) — испанский", () =>
 		expect(
 			langFromText(
 				repeat("¿Dónde está el baño? No lo sé, pero la casa es grande."),
 			),
-		).toBeNull());
+		).toBe("es"));
 	it("русский с латинскими двойниками", () =>
 		expect(langFromText(repeat("Кoлaмбия Пикчepз представляет"))).toBe("ru"));
 	it("пусто", () => expect(langFromText([])).toBeNull());
@@ -186,9 +188,9 @@ describe("timingMatch", () => {
 	});
 });
 
-describe("pickEnglishTrack", () => {
+describe("pickWebTrack", () => {
 	it("Alloha: Full раньше SDH, форсированные и украинская не берутся", () => {
-		const { id, verdicts } = pickEnglishTrack(
+		const { id, verdicts } = pickWebTrack(
 			[
 				track({
 					id: "sdh",
@@ -218,17 +220,18 @@ describe("pickEnglishTrack", () => {
 				}),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBe("en-full");
 		const byId = Object.fromEntries(verdicts.map((v) => [v.id, v]));
 		expect(byId.sdh).toMatchObject({ reject: null, variant: "sdh" });
-		expect(byId["uk-forced"]).toMatchObject({ lang: "uk", reject: "not-en" });
-		expect(byId["ru-forced"]).toMatchObject({ lang: "ru", reject: "not-en" });
+		expect(byId["uk-forced"]).toMatchObject({ lang: "uk", reject: "not-mine" });
+		expect(byId["ru-forced"]).toMatchObject({ lang: "ru", reject: "not-mine" });
 		expect(byId["en-full"]).toMatchObject({ langBy: "label", reject: null });
 	});
 
 	it("embf (kinogo, «Мачо и ботан»): английская полная выбрана", () => {
-		const { id } = pickEnglishTrack(
+		const { id } = pickWebTrack(
 			[
 				track({
 					id: "ru-forced",
@@ -243,12 +246,13 @@ describe("pickEnglishTrack", () => {
 				}),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBe("en");
 	});
 
 	it("комментарий по расхождению времени («Бойцовский клуб»)", () => {
-		const { id, verdicts } = pickEnglishTrack(
+		const { id, verdicts } = pickWebTrack(
 			[
 				track({ id: "en", label: "Eng. full - 1", cues: gen(2, 300) }),
 				track({
@@ -258,6 +262,7 @@ describe("pickEnglishTrack", () => {
 				}),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBeNull();
 		expect(verdicts[0]).toMatchObject({
@@ -274,24 +279,26 @@ describe("pickEnglishTrack", () => {
 			2500,
 			"(man) This is a commentary track by the director.",
 		);
-		const { id, verdicts } = pickEnglishTrack(
+		const { id, verdicts } = pickWebTrack(
 			[track({ id: "en", srclang: "en", cues })],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBeNull();
 		expect(verdicts[0]?.reject).toBe("commentary");
 	});
 
 	it("комментарий по подписи", () => {
-		const { verdicts } = pickEnglishTrack(
+		const { verdicts } = pickWebTrack(
 			[track({ id: "en", label: "English Commentary", cues: gen(1, 60) })],
 			0,
+			EN_ONLY,
 		);
 		expect(verdicts[0]?.reject).toBe("commentary");
 	});
 
 	it("dexterfan.me: язык по адресу файла", () => {
-		const { id, verdicts } = pickEnglishTrack(
+		const { id, verdicts } = pickWebTrack(
 			[
 				track({
 					id: "ru",
@@ -305,6 +312,7 @@ describe("pickEnglishTrack", () => {
 				}),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBe("en");
 		expect(verdicts.find((v) => v.id === "en")).toMatchObject({
@@ -314,18 +322,19 @@ describe("pickEnglishTrack", () => {
 	});
 
 	it("только текст: ни подписей, ни адресов", () => {
-		const { id, verdicts } = pickEnglishTrack(
+		const { id, verdicts } = pickWebTrack(
 			[
 				track({ id: "ru", cues: gen(1, 200, { offset: 450, text: ru }) }),
 				track({ id: "en", cues: gen(1, 200) }),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBe("en");
 		expect(verdicts.find((v) => v.id === "en")?.langBy).toBe("text");
 		expect(verdicts.find((v) => v.id === "ru")).toMatchObject({
 			lang: "ru",
-			reject: "not-en",
+			reject: "not-mine",
 		});
 	});
 
@@ -335,22 +344,24 @@ describe("pickEnglishTrack", () => {
 			cue(1, 598_000, 600_000, EN[1] ?? ""),
 		];
 		const minutes50 = 50 * 60_000;
-		const short = pickEnglishTrack(
+		const short = pickWebTrack(
 			[track({ id: "en", srclang: "en", cues })],
 			minutes50,
+			EN_ONLY,
 		);
 		expect(short.id).toBeNull();
 		expect(short.verdicts[0]).toMatchObject({ covers: false, reject: "short" });
 		// Длительность неизвестна — не судим (DECISIONS п. 49).
 		expect(
-			pickEnglishTrack([track({ id: "en", srclang: "en", cues })], 0).id,
+			pickWebTrack([track({ id: "en", srclang: "en", cues })], 0, EN_ONLY).id,
 		).toBe("en");
 	});
 
 	it("пустая дорожка", () => {
-		const { id, verdicts } = pickEnglishTrack(
+		const { id, verdicts } = pickWebTrack(
 			[track({ id: "en", srclang: "en" })],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBeNull();
 		expect(verdicts[0]?.reject).toBe("empty");
@@ -360,26 +371,28 @@ describe("pickEnglishTrack", () => {
 		const noisy = gen(1, 200, {
 			text: (i) => (i % 5 === 0 ? "[door creaks]" : (EN[i % EN.length] ?? "")),
 		});
-		const { id } = pickEnglishTrack(
+		const { id } = pickWebTrack(
 			[
 				track({ id: "noisy", srclang: "en", cues: noisy }),
 				track({ id: "clean", srclang: "en", cues: gen(2, 200) }),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(id).toBe("clean");
 	});
 
 	it("srclang главнее подписи", () => {
-		const { verdicts } = pickEnglishTrack(
+		const { verdicts } = pickWebTrack(
 			[track({ id: "x", srclang: "en", label: "Русские", cues: gen(1, 60) })],
 			0,
+			EN_ONLY,
 		);
 		expect(verdicts[0]).toMatchObject({ lang: "en", langBy: "srclang" });
 	});
 
 	it("язык из самого файла главнее подписи и адреса", () => {
-		const { verdicts } = pickEnglishTrack(
+		const { verdicts } = pickWebTrack(
 			[
 				track({
 					id: "x",
@@ -389,12 +402,17 @@ describe("pickEnglishTrack", () => {
 				}),
 			],
 			0,
+			EN_ONLY,
 		);
 		expect(verdicts[0]).toMatchObject({ lang: "en", langBy: "file" });
 	});
 
 	it("нет дорожек — нет выбора", () => {
-		expect(pickEnglishTrack([], 0)).toEqual({ id: null, verdicts: [] });
+		expect(pickWebTrack([], 0, EN_ONLY)).toEqual({
+			id: null,
+			lang: null,
+			verdicts: [],
+		});
 	});
 });
 
@@ -416,4 +434,117 @@ describe("webTrackKind", () => {
 		expect(webTrackKind(verdict("full", 0.3))).toBe("cc"));
 	it("полная без пометок — human", () =>
 		expect(webTrackKind(verdict("full", 0))).toBe("human"));
+});
+
+// Я2b-2: язык дорожки и выбор среди изучаемых (F17).
+const DE_LINES = [
+	"Ich weiß nicht, wovon du redest.",
+	"Wir müssen hier raus, bevor sie zurückkommen.",
+	"Ist das der Mann, den du am Bahnhof gesehen hast?",
+	"Es war so schwer für mich, das zu sagen.",
+];
+const de = (i: number) => DE_LINES[i % DE_LINES.length] ?? "";
+
+describe("язык по подписи, коду и адресу (Я2b-2)", () => {
+	it.each<[string, string | null]>([
+		["Deutsch", "de"],
+		["German [CC]", "de"],
+		["Немецкие", "de"],
+		["(Spanish) Full", "es"],
+		["Español", "es"],
+		["Espanol latino", "es"],
+		["Français", "fr"],
+		["Italiano - forced", "it"],
+		["Norsk", "nb"],
+		["Português (Brasil)", "pt"],
+		["日本語", "ja"],
+		["ger", "de"],
+		// Двухбуквенные коды, кроме en/ru/uk, в подписи — не язык: «it» бывает и словом.
+		["Is it full?", null],
+		["it", null],
+	])("%j → %j", (label, lang) => expect(labelInfo(label).lang).toBe(lang));
+
+	it("трёхбуквенные коды и английские названия", () => {
+		expect(normalizeLang("deu")).toBe("de");
+		expect(normalizeLang("nor")).toBe("nb");
+		expect(normalizeLang("German")).toBe("de");
+	});
+
+	it("адрес: название и трёхбуквенный код — сразу, двухбуквенный — только с `wide`", () => {
+		expect(langFromUrl("https://x.test/Movie.German.srt")).toBe("de");
+		expect(langFromUrl("https://x.test/sub.vtt?lang=spa")).toBe("es");
+		expect(langFromUrl("https://x.test/subs/de.vtt")).toBeNull();
+		expect(langFromUrl("https://x.test/subs/de.vtt", true)).toBe("de");
+	});
+
+	it("двухбуквенный код в адресе уступает тексту: `/it/` в пути, а текст немецкий", () => {
+		const { verdicts } = pickWebTrack(
+			[
+				track({
+					id: "a",
+					url: "https://x.test/it/1.vtt",
+					cues: gen(1, 50, { text: de }),
+				}),
+			],
+			0,
+			["de"],
+		);
+		expect(verdicts[0]).toMatchObject({ lang: "de", langBy: "text" });
+	});
+
+	it("`srclang` `no` и `iw` — коды Words `nb` и `he`", () => {
+		const { verdicts } = pickWebTrack(
+			[
+				track({ id: "no", srclang: "no", cues: gen(1, 50) }),
+				track({ id: "iw", srclang: "iw", cues: gen(2, 50) }),
+			],
+			0,
+			["nb"],
+		);
+		expect(verdicts.map((v) => v.lang)).toEqual(["nb", "he"]);
+	});
+});
+
+describe("pickWebTrack: изучаемые языки (Я2b-2)", () => {
+	const both = [
+		track({ id: "en", cues: gen(1, 600) }),
+		track({ id: "de", cues: gen(1, 600, { text: de, offset: 300 }) }),
+	];
+
+	it("изучаем de и en — немецкая: язык звука сайт не сообщает, первый изучаемый по каталогу", () => {
+		expect(pickWebTrack(both, 0, ["de", "en"])).toMatchObject({
+			id: "de",
+			lang: "de",
+		});
+	});
+
+	it("изучаем только en — английская; немецкая «не ваш язык»", () => {
+		const { id, verdicts } = pickWebTrack(both, 0, ["en"]);
+		expect(id).toBe("en");
+		expect(verdicts.find((v) => v.id === "de")?.reject).toBe("not-mine");
+	});
+
+	it("изучаем только fr — дорожки нет", () => {
+		expect(pickWebTrack(both, 0, ["fr"])).toMatchObject({
+			id: null,
+			lang: null,
+		});
+	});
+
+	it("комментарий на изучаемом языке узнаётся по времени и у немецкой", () => {
+		const { verdicts } = pickWebTrack(
+			[
+				track({ id: "de", cues: gen(1, 600, { text: de }) }),
+				track({ id: "ru", cues: gen(1, 600, { text: ru, offset: 450 }) }),
+				track({ id: "de-com", cues: gen(9, 600, { text: de }) }),
+			],
+			0,
+			["de"],
+		);
+		expect(verdicts.map((v) => [v.id, v.reject])).toEqual([
+			["de", null],
+			["ru", "not-mine"],
+			["de-com", "commentary"],
+		]);
+	});
 });

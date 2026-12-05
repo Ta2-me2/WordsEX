@@ -10,6 +10,7 @@ import { createWebSource } from "../../src/adapters/platforms/web/source";
 import { contentKey } from "../../src/core/content-key";
 import type { Cue } from "../../src/core/cues";
 import { parseSubtitleFile } from "../../src/core/formats/parse";
+import type { LangCode } from "../../src/core/languages";
 import type { Track } from "../../src/core/ports";
 import type { TrackRecord } from "../../src/core/video";
 
@@ -59,10 +60,18 @@ const caught = (name: string, over: Partial<Caught> = {}): Caught => ({
 function setup(
 	files: Record<string, string>,
 	list: Caught[],
-	options: { pins?: Record<string, Pin>; durationMs?: number } = {},
+	options: {
+		pins?: Record<string, Pin>;
+		durationMs?: number;
+		learning?: readonly LangCode[] | null;
+	} = {},
 ) {
 	const state = {
 		list,
+		learning:
+			options.learning === undefined
+				? (["en"] as readonly LangCode[] | null)
+				: options.learning,
 		cached: null as TrackRecord | null,
 		records: new Map<string, TrackRecord>(),
 		durationMs: options.durationMs ?? 20_000,
@@ -109,6 +118,7 @@ function setup(
 		durationMs: () => state.durationMs,
 		meta: () => ({ site: SITE, pageUrl: PAGE, title: TITLE }),
 		pins,
+		learning: () => state.learning,
 	});
 	const tracks: (Track | null)[] = [];
 	const missing: (string | undefined)[] = [];
@@ -596,5 +606,130 @@ describe("createWebSource: Л6", () => {
 		const t = setup({}, []);
 		await t.source.setOffset(500);
 		expect(t.store.setVideoOffset).not.toHaveBeenCalled();
+	});
+});
+
+// Я2b-2: язык дорожки сайта — по изучаемым языкам (F17).
+const DE = vtt([
+	"Das war ein langer Tag.",
+	"Was machst du hier mit ihnen?",
+	"Ich weiß, wir haben noch keinen verhaftet.",
+	"Wir müssen jetzt nach Hause gehen.",
+	"Es war so schwer für mich, das zu sagen.",
+]);
+const DE_SRT = `1
+00:00:01,000 --> 00:00:03,000
+Das ist meine eigene Datei.
+
+2
+00:00:05,000 --> 00:00:07,000
+Wo warst du gestern Abend?
+
+3
+00:00:09,000 --> 00:00:11,000
+Ich habe dich nicht gesehen.
+`;
+
+describe("createWebSource: Я2b-2", () => {
+	it("изучаемые de и en: немецкая дорожка, ключ de.human, язык в записи", async () => {
+		const t = setup(
+			{ "https://p.test/en.vtt": EN, "https://p.test/de.vtt": DE },
+			[caught("en.vtt"), caught("de.vtt")],
+			{ learning: ["de", "en"] },
+		);
+		t.source.setActive(true);
+		await settle();
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(DE)}:de.human`);
+		expect(t.store.putTrack.mock.calls.at(-1)?.[0]).toMatchObject({
+			trackId: "de.human",
+			lang: "de",
+		});
+	});
+
+	it("изучаем только английский: немецкая — «не ваш язык», берётся английская", async () => {
+		const t = setup(
+			{ "https://p.test/en.vtt": EN, "https://p.test/de.vtt": DE },
+			[caught("de.vtt"), caught("en.vtt")],
+		);
+		t.source.setActive(true);
+		await settle();
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(EN)}:en.human`);
+		expect(
+			t.source.panel.value?.tracks.map((row) => [row.lang, row.reject]),
+		).toEqual([
+			["de", "not-mine"],
+			["en", null],
+		]);
+	});
+
+	it("изучаемые ещё не прочитаны — дорожку не выбираем; прочитали — выбираем", async () => {
+		const t = setup({ "https://p.test/de.vtt": DE }, [caught("de.vtt")], {
+			learning: null,
+		});
+		t.source.setActive(true);
+		await settle(9000);
+		expect(t.tracks).toEqual([]);
+		t.state.learning = ["de"];
+		t.source.languagesChanged();
+		await settle();
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(DE)}:de.human`);
+	});
+
+	it("сменили изучаемые — дорожка на новом языке, со сбросом", async () => {
+		const t = setup(
+			{ "https://p.test/en.vtt": EN, "https://p.test/de.vtt": DE },
+			[caught("en.vtt"), caught("de.vtt")],
+		);
+		t.source.setActive(true);
+		await settle();
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(EN)}:en.human`);
+		t.state.learning = ["de"];
+		t.source.languagesChanged();
+		await settle();
+		expect(t.resets).toHaveBeenCalled();
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(DE)}:de.human`);
+	});
+
+	it("свой файл на немецком — de.file, язык в привязке; после перезагрузки — тот же ключ", async () => {
+		const t = setup({}, [], { learning: ["de", "en"] });
+		t.source.setActive(true);
+		await settle();
+		expect(await t.source.useFile("ep.srt", DE_SRT)).toEqual({
+			ok: true,
+			cues: 3,
+		});
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(DE_SRT)}:de.file`);
+		const pins = t.pins();
+		expect(Object.values(pins)[0]).toMatchObject({
+			file: { name: "ep.srt", lang: "de" },
+		});
+
+		const again = setup({}, [], { learning: ["de", "en"], pins });
+		for (const [key, record] of t.state.records)
+			again.state.records.set(key, record);
+		again.source.setActive(true);
+		await settle();
+		expect(again.tracks.at(-1)?.trackKey).toBe(`${keyOf(DE_SRT)}:de.file`);
+	});
+
+	it("привязка файла до Я2b-2 (без языка) — en.file, как раньше", async () => {
+		const cues = parseSubtitleFile(SRT)?.cues ?? [];
+		const t = setup({}, [], {
+			pins: {
+				[KEY]: { file: { hash: hashOf(SRT), name: "ep.srt", cues: 3 }, at: 1 },
+			},
+		});
+		t.state.records.set(`${keyOf(SRT)}:en.file`, {
+			key: `${keyOf(SRT)}:en.file`,
+			videoKey: keyOf(SRT),
+			trackId: "en.file",
+			lang: "en",
+			kind: "file",
+			cues,
+			fetchedAt: 1,
+		});
+		t.source.setActive(true);
+		await settle();
+		expect(t.tracks.at(-1)?.trackKey).toBe(`${keyOf(SRT)}:en.file`);
 	});
 });

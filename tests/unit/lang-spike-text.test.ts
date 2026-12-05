@@ -13,7 +13,7 @@ import {
 import { segmentWords } from "../../src/core/asr";
 import { cleanCues } from "../../src/core/clean";
 import { coverage, percent, wordCounts } from "../../src/core/coverage";
-import { langFromText } from "../../src/core/track-choice";
+import { langFromText } from "../../src/core/text-lang";
 import {
 	bundleHas,
 	type ProtoBundle,

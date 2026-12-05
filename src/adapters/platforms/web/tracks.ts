@@ -1,7 +1,8 @@
 import type { ParsedSubtitles } from "../../../core/formats/parse";
+import { type LangCode, langOfCode } from "../../../core/languages";
 import {
 	judgeTracks,
-	pickEnglishTrack,
+	pickWebTrack,
 	type Reject,
 	type TrackCandidate,
 	webTrackKind,
@@ -37,32 +38,47 @@ const candidateOf = (track: LoadedTrack): TrackCandidate => ({
 	cues: track.parsed.cues,
 });
 
+/** Выбранная дорожка: какая, вид для кэша, язык и кто выбрал. */
+export interface WebChoice {
+	pick: LoadedTrack;
+	kind: TrackKind;
+	/** Язык дорожки; не узнан или не из 31 Words — `en`, как до Я2b-2: дорожку выбрал человек. */
+	lang: LangCode;
+	by: "auto" | "pick";
+}
+
 /**
  * Дорожка для просмотра. `pick` — хеш дорожки, выбранной в панели (Л5): есть среди пойманных — берём
- * её, даже если автовыбор её отверг (комментарий, не английская). Иначе язык, SDH и комментарий
- * решает `pickEnglishTrack`. `includeStale` — брать и дорожки прежнего видео (ложная смена `blob:`).
- * Нет подходящей — `null`.
+ * её, даже если автовыбор её отверг (комментарий, не ваш язык). Иначе язык, SDH и комментарий
+ * решает `pickWebTrack` по изучаемым языкам. `includeStale` — брать и дорожки прежнего видео
+ * (ложная смена `blob:`). Нет подходящей — `null`.
  */
 export function chooseWebTrack(
 	tracks: readonly LoadedTrack[],
 	durationMs: number,
 	includeStale: boolean,
+	learning: readonly LangCode[],
 	pick: string | null = null,
-): { pick: LoadedTrack; kind: TrackKind; by: "auto" | "pick" } | null {
+): WebChoice | null {
 	const pool = tracks.filter((track) => includeStale || !track.stale);
-	const { id, verdicts } = pickEnglishTrack(pool.map(candidateOf), durationMs);
-	const kindOf = (track: LoadedTrack): TrackKind | null => {
+	const { id, verdicts } = pickWebTrack(
+		pool.map(candidateOf),
+		durationMs,
+		learning,
+	);
+	const of = (track: LoadedTrack, by: WebChoice["by"]): WebChoice | null => {
 		const verdict = verdicts.find((v) => v.id === track.id);
-		return verdict ? webTrackKind(verdict) : null;
+		if (!verdict) return null;
+		const lang = langOfCode(verdict.lang ?? "") ?? "en";
+		return { pick: track, kind: webTrackKind(verdict), lang, by };
 	};
 	if (pick !== null) {
 		const chosen = pool.find((track) => track.hash === pick);
-		const kind = chosen && kindOf(chosen);
-		if (chosen && kind) return { pick: chosen, kind, by: "pick" };
+		const choice = chosen && of(chosen, "pick");
+		if (choice) return choice;
 	}
 	const auto = pool.find((track) => track.id === id);
-	const kind = auto && kindOf(auto);
-	return auto && kind ? { pick: auto, kind, by: "auto" } : null;
+	return (auto && of(auto, "auto")) ?? null;
 }
 
 /** Строка списка дорожек в панели «Серия» (Л5). */
@@ -103,6 +119,7 @@ function fileName(url: string): string {
 export function trackRows(
 	tracks: readonly LoadedTrack[],
 	durationMs: number,
+	learning: readonly LangCode[],
 ): TrackRow[] {
 	const seen = new Set<string>();
 	const fresh = tracks.filter((track) => {
@@ -110,7 +127,7 @@ export function trackRows(
 		seen.add(track.hash);
 		return true;
 	});
-	const verdicts = judgeTracks(fresh.map(candidateOf), durationMs);
+	const verdicts = judgeTracks(fresh.map(candidateOf), durationMs, learning);
 	return fresh.map((track, i) => {
 		const verdict = verdicts[i];
 		const name = fileName(track.url);

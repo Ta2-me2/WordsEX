@@ -1,20 +1,11 @@
 import type { Cue } from "./cues";
-import { tokenize } from "./cues";
-import { dictKey } from "./dictionary";
-import { functionWord } from "./function-words";
+import { LANG_CODES, type LangCode, langOfCode } from "./languages";
+import { langFromText } from "./text-lang";
 import { coversVideo, type TrackKind } from "./video";
 
-// Выбор английской дорожки среди пойманных на любом сайте (этап Л2, SPEC F1 и F15). Язык берём из
-// srclang, файла, подписи, адреса и текста; из нескольких английских — полную без пометок SDH.
-
-/** Сколько первых реплик смотрим, определяя язык по тексту. */
-const TEXT_SAMPLE = 200;
-/** Доля латиницы среди латиницы и кириллицы, с которой текст — кандидат в английский. */
-const LATIN_MIN = 0.8;
-/** Доля служебных слов английского (`function-words.ts`) в таком тексте: у испанского и французского она ниже. */
-const FUNCTION_MIN = 0.25;
-/** Доля `і ї є ґ` среди кириллицы, с которой текст украинский: в русском их нет, в украинском — несколько процентов. */
-const UK_MIN = 0.02;
+// Выбор дорожки среди пойманных на любом сайте (этапы Л2, Я2b-2; SPEC F1, F15, F17). Язык берём из
+// srclang, файла, подписи, адреса и текста; язык — первый изучаемый (по каталогу), у которого есть
+// подходящая дорожка; из нескольких на нём — полную без пометок SDH.
 /** Доля реплик с пометками звуков, с которой дорожка считается SDH, даже если подпись молчит. */
 export const SDH_SHARE = 0.08;
 /** Сколько первых реплик ищем слово «commentary»: оно звучит в начале дорожки комментария. */
@@ -44,7 +35,8 @@ export interface TrackCandidate {
 
 export type Variant = "full" | "sdh" | "forced" | "unknown";
 export type LangSource = "srclang" | "file" | "label" | "url" | "text";
-export type Reject = "empty" | "not-en" | "forced" | "commentary" | "short";
+/** `not-mine` — язык не из изучаемых или не узнан (до Я2b-2 — `not-en`). */
+export type Reject = "empty" | "not-mine" | "forced" | "commentary" | "short";
 
 export interface TrackVerdict {
 	id: string;
@@ -59,14 +51,82 @@ export interface TrackVerdict {
 	reject: Reject | null;
 }
 
-const LANG_NAMES: Record<string, string> = {
+/** Трёхбуквенные коды ISO 639-2 (оба варианта, где их два) для 31 языка Words. */
+const ISO3: Record<string, LangCode> = {
+	ara: "ar",
+	ces: "cs",
+	cze: "cs",
+	dan: "da",
+	deu: "de",
+	ger: "de",
+	ell: "el",
+	gre: "el",
 	eng: "en",
-	english: "en",
+	spa: "es",
+	fin: "fi",
+	fra: "fr",
+	fre: "fr",
+	heb: "he",
+	hin: "hi",
+	hrv: "hr",
+	hun: "hu",
+	ind: "id",
+	ita: "it",
+	jpn: "ja",
+	kat: "ka",
+	geo: "ka",
+	kaz: "kk",
+	kor: "ko",
+	nob: "nb",
+	nor: "nb",
+	nld: "nl",
+	dut: "nl",
+	pol: "pl",
+	por: "pt",
+	ron: "ro",
+	rum: "ro",
 	rus: "ru",
-	russian: "ru",
+	swe: "sv",
+	tha: "th",
+	tur: "tr",
 	ukr: "uk",
-	ukrainian: "uk",
+	vie: "vi",
+	zho: "zh",
+	chi: "zh",
 };
+
+const strip = (text: string) =>
+	text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const nameIn = (ui: string) =>
+	new Intl.DisplayNames([ui], { type: "language" });
+const english = nameIn("en");
+const russian = nameIn("ru");
+
+/** Названия языка: английское, своё и русское (основа: «немецк…»); без диакритики. */
+function namesOf(code: LangCode): { whole: string[]; stems: string[] } {
+	const whole = new Set<string>();
+	const add = (name: string | undefined) => {
+		if (!name) return;
+		const plain = strip(name);
+		whole.add(plain);
+		// «Norwegian Bokmål», «norsk bokmål», «Bahasa Indonesia»: отдельные слова тоже.
+		const words = plain.split(/\s+/);
+		if (words.length > 1)
+			for (const word of words)
+				if (word.length > 3 && word !== "bahasa") whole.add(word);
+	};
+	add(english.of(code));
+	add(nameIn(code).of(code));
+	const ru = strip(russian.of(code) ?? "");
+	return { whole: [...whole], stems: ru.length > 4 ? [ru.slice(0, -2)] : [] };
+}
+
+/** Английское название (`english`, `german`) → код; для `normalizeLang`. */
+const ENGLISH_NAMES: Record<string, LangCode> = Object.fromEntries(
+	LANG_CODES.map((code) => [strip(english.of(code) ?? code), code]),
+);
+
+const LANG_NAMES: Record<string, string> = { ...ISO3, ...ENGLISH_NAMES };
 
 /** Код языка: `en-US` → `en`, `eng` → `en`; пусто и `und` — `null`. */
 export function normalizeLang(code: string): string | null {
@@ -80,6 +140,23 @@ export function normalizeLang(code: string): string | null {
 // `\b` не знает кириллицы: границы слова — через соседние буквы.
 const WORD_START = "(?<!\\p{L})";
 const WORD_END = "(?!\\p{L})";
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const OLD_LABELS = new Set(["en", "ru", "uk"]);
+// Прежние английский, русский и украинский (Л2) знают и двухбуквенный код; остальные языки —
+// названия и трёхбуквенный код: «it», «de», «no» в подписи слишком часто не язык.
+const OTHER_LABELS: readonly [string, RegExp][] = LANG_CODES.filter(
+	(code) => !OLD_LABELS.has(code),
+).map((code) => {
+	const { whole, stems } = namesOf(code);
+	const iso = Object.keys(ISO3).filter((key) => ISO3[key] === code);
+	const parts = [...whole, ...iso, ...stems].map(
+		(word) => `${escapeRe(word)}\\p{L}*`,
+	);
+	return [
+		code,
+		new RegExp(`${WORD_START}(?:${parts.join("|")})${WORD_END}`, "iu"),
+	];
+});
 const LABEL_LANGS: readonly [string, RegExp][] = [
 	[
 		"en",
@@ -96,6 +173,7 @@ const LABEL_LANGS: readonly [string, RegExp][] = [
 			"iu",
 		),
 	],
+	...OTHER_LABELS,
 ];
 const FORCED = /forced|форс|вимушен|примусов/iu;
 const SDH = new RegExp(
@@ -113,8 +191,9 @@ export function labelInfo(label: string): {
 } {
 	let lang: string | null = null;
 	let at = Number.POSITIVE_INFINITY;
+	const plain = strip(label);
 	for (const [code, re] of LABEL_LANGS) {
-		const index = re.exec(label)?.index;
+		const index = re.exec(OLD_LABELS.has(code) ? label : plain)?.index;
 		if (index !== undefined && index < at) {
 			lang = code;
 			at = index;
@@ -130,8 +209,12 @@ export function labelInfo(label: string): {
 	return { lang, variant, commentary: COMMENT_LABEL.test(label) };
 }
 
-/** Язык по метке в пути или запросе адреса (`en_344458.vtt`, `?lang=eng`); хост не смотрим. */
-export function langFromUrl(url: string): string | null {
+/**
+ * Язык по метке в пути или запросе адреса (`en_344458.vtt`, `?lang=eng`, `Movie.German.srt`); хост
+ * не смотрим. `wide` — ещё и двухбуквенные коды всех 31 языков: `de`, `it` в пути бывают и не языком,
+ * поэтому они — после текста (Я2b-2).
+ */
+export function langFromUrl(url: string, wide = false): string | null {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
@@ -148,38 +231,16 @@ export function langFromUrl(url: string): string | null {
 	for (const part of parts)
 		for (const token of part.toLowerCase().split(/[^a-z0-9]+/)) {
 			if (
-				token === "en" ||
-				token === "ru" ||
-				token === "uk" ||
-				Object.hasOwn(LANG_NAMES, token)
+				OLD_LABELS.has(token) ||
+				Object.hasOwn(LANG_NAMES, token) ||
+				(wide && langOfCode(token))
 			)
 				return normalizeLang(token);
 		}
 	return null;
 }
 
-const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
-
-/** Язык по тексту первых реплик: `en`, `ru`, `uk` или `null` (испанский, французский, пусто). */
-export function langFromText(cues: readonly Cue[]): string | null {
-	const sample = cues
-		.slice(0, TEXT_SAMPLE)
-		.map((cue) => cue.text)
-		.join("\n");
-	const latin = count(sample, /\p{Script=Latin}/gu);
-	const cyrillic = count(sample, /\p{Script=Cyrillic}/gu);
-	const letters = latin + cyrillic;
-	if (!letters) return null;
-	if (cyrillic / letters > 0.5)
-		return count(sample, /[іїєґІЇЄҐ]/gu) / cyrillic >= UK_MIN ? "uk" : "ru";
-	if (latin / letters < LATIN_MIN) return null;
-	const tokens = tokenize(sample);
-	if (!tokens.length) return null;
-	const known = tokens.filter(
-		(token) => functionWord(dictKey(token.text)) !== undefined,
-	).length;
-	return known / tokens.length >= FUNCTION_MIN ? "en" : null;
-}
+export { langFromText };
 
 const SOUND_MARK = /\[[^\]]+\]|\([^)]+\)|♪|^[A-Z][A-Z0-9 .'-]*:\s/m;
 
@@ -238,8 +299,11 @@ function detectLang(
 		["label", fromLabel],
 		["url", langFromUrl(candidate.url)],
 		["text", langFromText(candidate.cues)],
+		["url", langFromUrl(candidate.url, true)],
 	];
-	for (const [langBy, lang] of steps) if (lang) return { lang, langBy };
+	// Код языка Words, где он есть: `no` → `nb`, `iw` → `he`.
+	for (const [langBy, lang] of steps)
+		if (lang) return { lang: langOfCode(lang) ?? lang, langBy };
 	return { lang: null, langBy: null };
 }
 
@@ -247,7 +311,10 @@ function detectLang(
 export function judgeTracks(
 	candidates: readonly TrackCandidate[],
 	durationMs: number,
+	learning: readonly LangCode[],
 ): TrackVerdict[] {
+	const mine = (lang: string | null) =>
+		lang !== null && (learning as readonly string[]).includes(lang);
 	const base = candidates.map((candidate) => {
 		const info = labelInfo(candidate.label);
 		return {
@@ -256,11 +323,10 @@ export function judgeTracks(
 			...detectLang(candidate, info.lang),
 		};
 	});
-	// С чем сравнивать английские: другие языки, не форсированные, достаточно длинные.
+	// С чем сравнивать дорожки изучаемых языков: другие языки, не форсированные, достаточно длинные.
 	const comparable = base.filter(
 		(b) =>
 			b.lang !== null &&
-			b.lang !== "en" &&
 			b.info.variant !== "forced" &&
 			b.candidate.cues.length >= COMPARE_MIN_CUES,
 	);
@@ -268,16 +334,17 @@ export function judgeTracks(
 		const { cues } = candidate;
 		const endMs = cues.reduce((max, cue) => Math.max(max, cue.endMs), 0);
 		const covers = coversVideo(endMs, durationMs);
+		const others = comparable.filter((c) => c.lang !== lang);
 		const diverges =
-			lang === "en" &&
-			comparable.length > 0 &&
-			Math.max(...comparable.map((c) => timingMatch(cues, c.candidate.cues))) <
+			mine(lang) &&
+			others.length > 0 &&
+			Math.max(...others.map((c) => timingMatch(cues, c.candidate.cues))) <
 				MATCH_MIN;
 		const commentary = info.commentary || mentionsCommentary(cues) || diverges;
 		const reject: Reject | null = !cues.length
 			? "empty"
-			: lang !== "en"
-				? "not-en"
+			: !mine(lang)
+				? "not-mine"
 				: info.variant === "forced"
 					? "forced"
 					: commentary
@@ -300,18 +367,24 @@ export function judgeTracks(
 }
 
 /**
- * Английская дорожка для просмотра: из подходящих — не SDH по подписи, потом без пометок звуков,
- * потом с большим числом реплик, потом первая. `id: null` — подходящей нет (панель предложит свой файл).
+ * Дорожка для просмотра (F17): язык — первый изучаемый по каталогу, у которого есть подходящая
+ * дорожка (язык звука сайт не сообщает); на нём — не SDH по подписи, потом без пометок звуков, потом
+ * с большим числом реплик, потом первая. `id: null` — подходящей нет (панель предложит свой файл).
  */
-export function pickEnglishTrack(
+export function pickWebTrack(
 	candidates: readonly TrackCandidate[],
 	durationMs: number,
-): { id: string | null; verdicts: TrackVerdict[] } {
-	const verdicts = judgeTracks(candidates, durationMs);
+	learning: readonly LangCode[],
+): { id: string | null; lang: LangCode | null; verdicts: TrackVerdict[] } {
+	const verdicts = judgeTracks(candidates, durationMs, learning);
 	const size = new Map(candidates.map((c) => [c.id, c.cues.length]));
+	const fit = verdicts.filter((verdict) => verdict.reject === null);
+	const lang =
+		LANG_CODES.find((code) => fit.some((verdict) => verdict.lang === code)) ??
+		null;
 	const best = verdicts
 		.map((verdict, index) => ({ verdict, index }))
-		.filter(({ verdict }) => verdict.reject === null)
+		.filter(({ verdict }) => verdict.reject === null && verdict.lang === lang)
 		.sort(
 			(a, b) =>
 				Number(a.verdict.variant === "sdh") -
@@ -321,7 +394,7 @@ export function pickEnglishTrack(
 				(size.get(b.verdict.id) ?? 0) - (size.get(a.verdict.id) ?? 0) ||
 				a.index - b.index,
 		)[0];
-	return { id: best?.verdict.id ?? null, verdicts };
+	return { id: best?.verdict.id ?? null, lang: best ? lang : null, verdicts };
 }
 
 /** Вид дорожки для кэша: SDH — как `cc` (SPEC F1), остальное — написанное людьми. */

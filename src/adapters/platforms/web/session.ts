@@ -15,6 +15,8 @@ import {
 import { missingText, watchEpisode } from "../../../core/episode-status";
 import { decodeSubtitleBytes } from "../../../core/formats/text";
 import {
+	LEARNING_KEY,
+	learningOf,
 	loadMeanings,
 	loadUiLang,
 	MEANINGS_KEY,
@@ -24,6 +26,7 @@ import {
 } from "../../../core/i18n";
 import type { Key } from "../../../core/keys";
 import { createKnown } from "../../../core/known";
+import type { LangCode } from "../../../core/languages";
 import { alignOffset, nearCues, shiftPlayer } from "../../../core/offset";
 import { mountOverlay } from "../../../core/overlay/mount";
 import { mountPowerButton } from "../../../core/overlay/power";
@@ -187,6 +190,7 @@ export function startWebSession(deps: {
 	const look = loadSubtitleStyle(extensionSettings(), (cb) =>
 		onSettingsChange([SUBTITLE_STYLE_KEY], cb),
 	);
+	let learning: readonly LangCode[] | null = null;
 	const source = createWebSource({
 		store: db,
 		list: () => catcher.list(main()),
@@ -205,7 +209,19 @@ export function startWebSession(deps: {
 		},
 		meta: () => hello,
 		pins: createPinStore(browser.storage.local),
+		learning: () => learning,
 	});
+	// Изучаемые языки (F17, Я2b-2): по ним источник выбирает дорожку; пока не прочитаны — ждёт.
+	const readLearning = () =>
+		void extensionSettings()
+			.get(LEARNING_KEY)
+			.catch(() => undefined)
+			.then((saved) => {
+				learning = learningOf(saved);
+				source.languagesChanged();
+			});
+	readLearning();
+	onSettingsChange([LEARNING_KEY], readLearning);
 	catcher.watchVideo(first);
 	// Ядро живёт во «времени субтитров»: свой файл бывает сдвинут относительно видео (Л5, п. 228).
 	// Плеер без сдвига остаётся у смены видео, Пробела и подгонки «эта реплика звучит сейчас».

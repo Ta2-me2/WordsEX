@@ -10,8 +10,11 @@ export const PINS_MAX = 300;
 export interface Pin {
 	/** `contentKey` выбранной дорожки: адреса файлов у kinogo и Alloha меняются при каждой загрузке. */
 	pick?: string;
-	/** Свой файл: реплики лежат в `tracks` под `web:<hash>:en.file`. */
-	file?: { hash: string; name: string; cues: number };
+	/**
+	 * Свой файл: реплики лежат в `tracks` под `web:<hash>:<lang>.file`. `lang` — язык файла (Я2b-2);
+	 * у привязок до него его нет — английский.
+	 */
+	file?: { hash: string; name: string; cues: number; lang?: string };
 	/** Сдвиг субтитров, мс (`core/offset.ts`). */
 	offsetMs?: number;
 	/** Когда менялась, мс. */

@@ -43,7 +43,7 @@ export function useWebPanel(tabId: number | null): WebPanelState | null {
 
 const rejectText = (reject: Reject): string =>
 	({
-		"not-en": t("not English", "не английская"),
+		"not-mine": t("not your language", "не ваш язык"),
 		forced: t("forced", "форсированные"),
 		commentary: t("commentary", "комментарий"),
 		short: t("ends early", "кончается рано"),

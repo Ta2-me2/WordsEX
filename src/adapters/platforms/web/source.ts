@@ -5,6 +5,7 @@ import {
 	type ParsedSubtitles,
 	parseSubtitleFile,
 } from "../../../core/formats/parse";
+import type { LangCode } from "../../../core/languages";
 import { clampOffset } from "../../../core/offset";
 import type {
 	CueFixer,
@@ -14,6 +15,7 @@ import type {
 	VideoOffsetStore,
 	VideoStore,
 } from "../../../core/ports";
+import { langFromText } from "../../../core/text-lang";
 import {
 	type TrackKind,
 	trackIdOf,
@@ -28,10 +30,10 @@ import { type Pin, type PinStore, pinKey } from "./pins";
 import { chooseWebTrack, type LoadedTrack, trackRows } from "./tracks";
 
 // Источник субтитров «любого сайта» (этап Л3, SPEC F15, DECISIONS п. 204–206, 210–211, 215):
-// качает пойманные дорожки, выбирает английскую и отдаёт ядру. Ключ видео — по тексту реплик, а не
+// качает пойманные дорожки, выбирает дорожку изучаемого языка (Я2b-2) и отдаёт ядру. Ключ видео — по тексту реплик, а не
 // по адресу. Выключенный качает и выбирает дорожку, чтобы знать ключ видео (на нём держится
 // временное включение клавишей E), но ядру её не отдаёт и в БД ничего не пишет (DECISIONS п. 224).
-// Л5: дорожку можно выбрать в панели или дать свой файл (`en.file`); выбор, файл и сдвиг помнит
+// Л5: дорожку можно выбрать в панели или дать свой файл (`<lang>.file`); выбор, файл и сдвиг помнит
 // привязка страницы (`pins.ts`). Порядок: файл → выбранная дорожка → автовыбор.
 
 const MAX_FILES = 20;
@@ -53,6 +55,8 @@ export interface WebSourceDeps {
 	meta: () => { site: string; pageUrl: string; title: string };
 	/** Привязки страниц: выбор дорожки, свой файл и сдвиг (Л5). */
 	pins: PinStore;
+	/** Изучаемые языки (F17); пока не прочитаны — `null`, дорожку сами не выбираем. */
+	learning: () => readonly LangCode[] | null;
 	now?: () => number;
 	/** Сколько ждём английскую дорожку после старта и после смены видео, мс. */
 	settleMs?: number;
@@ -67,6 +71,8 @@ export interface WebSource extends SubtitleSource {
 	videoId: ReadonlySignal<string | null>;
 	/** Главное видео сменилось: сбросить дорожку и искать заново. */
 	videoChanged(): void;
+	/** Изучаемые языки прочитаны или сменились: выбрать дорожку заново. */
+	languagesChanged(): void;
 	/** Реплики всех загруженных дорожек этого видео (любой язык): по ним ищутся субтитры плеера. */
 	loadedCues(): readonly (readonly Cue[])[];
 	/** Дорожки и выбор для панели «Серия» (Л5). */
@@ -75,7 +81,7 @@ export interface WebSource extends SubtitleSource {
 	offset: ReadonlySignal<number>;
 	/** Выбрать дорожку по хешу; `null` — автовыбор. Файл и сдвиг сбрасываются. */
 	pick(hash: string | null): Promise<void>;
-	/** Свой файл субтитров: дорожка `en.file` этого видео. */
+	/** Свой файл субтитров: дорожка `<язык файла>.file` этого видео. */
 	useFile(
 		name: string,
 		text: string,
@@ -94,6 +100,7 @@ interface Target {
 	hash: string;
 	trackId: string;
 	kind: TrackKind;
+	lang: string;
 	/** Реплики до чистки OCR (у файла из кэша — уже чищенные). */
 	raw: Cue[];
 }
@@ -157,7 +164,7 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 
 	const refreshPanel = () => {
 		panel.value = {
-			tracks: trackRows(loaded, deps.durationMs()),
+			tracks: trackRows(loaded, deps.durationMs(), deps.learning() ?? ["en"]),
 			mode: pin?.file ? "file" : pin?.pick ? "pick" : "auto",
 			current: deliveredHash,
 			file: pin?.file ? { name: pin.file.name, cues: pin.file.cues } : null,
@@ -308,7 +315,7 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 					key: tKey,
 					videoKey: vKey,
 					trackId: target.trackId,
-					lang: "en",
+					lang: target.lang,
 					kind: target.kind,
 					cues: fixed,
 					fetchedAt: now(),
@@ -358,8 +365,10 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 				videoId.value = file.hash;
 				return;
 			}
+			const fileLang = file.lang ?? "en";
+			const fileId = `${fileLang}.file`;
 			const record = await store
-				.getTrack(trackKey(videoKey("web", file.hash), "en.file"))
+				.getTrack(trackKey(videoKey("web", file.hash), fileId))
 				.catch(() => null);
 			if (seq !== decideSeq || myGen !== gen) return;
 			if (record?.cues.length) {
@@ -367,8 +376,9 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 					{
 						id,
 						hash: file.hash,
-						trackId: "en.file",
+						trackId: fileId,
 						kind: "file",
+						lang: fileLang,
 						raw: record.cues,
 					},
 					seq,
@@ -384,21 +394,29 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			offset.value = 0;
 		}
 
+		const learning = deps.learning();
+		if (!learning) return;
 		const wanted = pin?.pick ?? null;
-		const choice = chooseWebTrack(loaded, deps.durationMs(), settled, wanted);
+		const choice = chooseWebTrack(
+			loaded,
+			deps.durationMs(),
+			settled,
+			learning,
+			wanted,
+		);
 		// Выбранной в панели ещё нет: автовыбор до конца ожидания не показываем.
 		if (wanted && choice?.by !== "pick" && !settled) return;
 		if (!choice) {
 			// Отданного больше нет среди возможных (убрали файл или выбор) — ядру нечего показывать.
 			if (deliveredId !== null) dropDelivered();
-			// Английской нет и ждать нечего: один раз говорим «субтитров нет».
+			// Дорожки изучаемого языка нет и ждать нечего: один раз говорим «субтитров нет».
 			if (settled && inFlight === 0 && !saidNone) {
 				saidNone = true;
 				emit({ track: null, videoId: deps.meta().site, missing: "none" });
 			}
 			return;
 		}
-		const { pick, kind } = choice;
+		const { pick, kind, lang } = choice;
 		if (deliveredId === pick.id) return;
 
 		// Выключено: только ключ видео — по нему E включает это видео. Запись и показ — при включении.
@@ -410,8 +428,9 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			{
 				id: pick.id,
 				hash: pick.hash,
-				trackId: trackIdOf("en", kind),
+				trackId: trackIdOf(lang, kind),
 				kind,
+				lang,
 				raw: pick.parsed.cues,
 			},
 			seq,
@@ -455,16 +474,19 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			const hash = contentKey(parsed.cues);
 			const fixed = await store.fixOcr(parsed.cues).catch(() => parsed.cues);
 			const vKey = videoKey("web", hash);
+			// Язык файла — по тексту; не узнан — первый изучаемый: файл человек дал сам.
+			const lang =
+				langFromText(parsed.cues) ?? deps.learning()?.[0] ?? ("en" as const);
 			await store.putTrack({
-				key: trackKey(vKey, "en.file"),
+				key: trackKey(vKey, `${lang}.file`),
 				videoKey: vKey,
-				trackId: "en.file",
-				lang: "en",
+				trackId: `${lang}.file`,
+				lang,
 				kind: "file",
 				cues: fixed,
 				fetchedAt: now(),
 			});
-			await repin(() => ({ file: { hash, name, cues: fixed.length } }));
+			await repin(() => ({ file: { hash, name, cues: fixed.length, lang } }));
 			return { ok: true, cues: fixed.length };
 		},
 		clearFile: () =>
@@ -504,6 +526,10 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 					cb(lastEmit.track, lastEmit.videoId, lastEmit.missing);
 			// «Субтитров нет» могло устареть: дорожка загрузилась, пока источник был выключен (п. 247).
 			if (!lastEmit?.track) void decide();
+		},
+		languagesChanged() {
+			refreshPanel();
+			scheduleDecide();
 		},
 		videoChanged() {
 			gen++;
