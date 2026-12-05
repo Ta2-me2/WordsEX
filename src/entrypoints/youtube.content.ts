@@ -3,12 +3,7 @@ import { defineContentScript } from "#imports";
 import { attachAudioPrompt } from "../adapters/audio/audio-prompt-page";
 import { attachAudioCollect } from "../adapters/audio/collect-page";
 import { BRIDGE, postBridge } from "../adapters/platforms/bridge";
-import {
-	chosenLang,
-	VIDEO_LANGS_KEY,
-	type VideoLangs,
-	videoLangsOf,
-} from "../adapters/platforms/video-langs";
+import { watchLangPrefs } from "../adapters/platforms/lang-prefs";
 import { watchVideoId, youtubeVideoId } from "../adapters/platforms/video-url";
 import { watchCaptions } from "../adapters/platforms/youtube/captions-client";
 import { createYoutubeChrome } from "../adapters/platforms/youtube/controls";
@@ -54,8 +49,6 @@ import {
 	watchEpisode,
 } from "../core/episode-status";
 import {
-	LEARNING_KEY,
-	learningOf,
 	loadMeanings,
 	loadUiLang,
 	MEANINGS_KEY,
@@ -64,7 +57,6 @@ import {
 	UI_LANG_KEY,
 } from "../core/i18n";
 import { createKnown } from "../core/known";
-import type { LangCode } from "../core/languages";
 import { mountOverlay } from "../core/overlay/mount";
 import type { PopupWords } from "../core/overlay/popup";
 import { mountPowerButton } from "../core/overlay/power";
@@ -126,45 +118,17 @@ export default defineContentScript({
 			videoId,
 		});
 		// Язык видео (F17, Я2a): изучаемые и выбор в панели уходят в MAIN — он выбирает дорожку.
-		const learning = signal<readonly LangCode[] | null>(null);
-		const videoLangs = signal<VideoLangs | null>(null);
-		const readLangs = () => {
-			const settings = extensionSettings();
-			void settings
-				.get(LEARNING_KEY)
-				.catch(() => undefined)
-				.then((v) => {
-					learning.value = learningOf(v);
-				});
-			void settings
-				.get(VIDEO_LANGS_KEY)
-				.catch(() => undefined)
-				.then((v) => {
-					videoLangs.value = videoLangsOf(v);
-				});
-		};
-		readLangs();
-		onSettingsChange([LEARNING_KEY, VIDEO_LANGS_KEY], readLangs);
-		const chosen = computed(() => {
-			const id = videoId.value;
-			const all = videoLangs.value;
-			return id !== null && all
-				? chosenLang(all, videoKey("youtube", id))
-				: null;
-		});
-		effect(() => {
-			const id = videoId.value;
-			const langs = learning.value;
-			const pick = chosen.value;
-			if (id === null || !langs || !videoLangs.value) return;
-			postBridge<BridgeMessage>({
-				source: BRIDGE,
-				type: "langs",
-				videoId: id,
-				learning: langs,
-				chosen: pick,
-			});
-		});
+		const { learning, chosen } = watchLangPrefs(
+			"youtube",
+			videoId,
+			(id, prefs) =>
+				postBridge<BridgeMessage>({
+					source: BRIDGE,
+					type: "langs",
+					videoId: id,
+					...prefs,
+				}),
+		);
 		const db = createDbClient();
 		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
 		const pack = createTranslatorPack();

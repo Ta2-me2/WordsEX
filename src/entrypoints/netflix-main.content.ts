@@ -14,14 +14,18 @@ import {
 } from "../adapters/platforms/netflix/meta";
 import { createMetaRecon } from "../adapters/platforms/netflix/recon";
 import {
+	type AudioTrack,
+	audioLang,
 	fileMatches,
 	findSame,
 	keepOnReset,
 	netflixTrackId,
-	pickTrack,
+	originalLang,
+	pickNetflixTrack,
 	type TextTrack,
 } from "../adapters/platforms/netflix/tracks";
 import { sniffTtml, ttmlEndMs } from "../core/formats/ttml";
+import type { LangPrefs } from "../core/track-pick";
 import { coversVideo } from "../core/video";
 
 interface NetflixPlayer {
@@ -32,6 +36,9 @@ interface NetflixPlayer {
 	getTimedTextTrackList?(): TextTrack[];
 	getTimedTextTrack?(): TextTrack | null;
 	setTimedTextTrack?(track: TextTrack): unknown;
+	/** Звучащая озвучка и список озвучек (спайк Я0a): `bcp47`, `isNative`. */
+	getAudioTrack?(): AudioTrack | null;
+	getAudioTrackList?(): AudioTrack[];
 }
 
 interface CapturedFile {
@@ -210,13 +217,85 @@ export default defineContentScript({
 			resolve();
 		};
 
+		// Изучаемые языки и выбор в панели (F17, Я2b) от контент-скрипта: без них дорожку не выбрать.
+		let prefs: { videoId: string; prefs: LangPrefs } | null = null;
+		// `trackId` выбранной дорожки (`null` — дорожки нет); `undefined` — ещё не выбирали.
+		let picked: string | null | undefined;
+		const safe = <T>(read: () => T): T | null => {
+			try {
+				return read();
+			} catch {
+				return null;
+			}
+		};
+		/** Дорожка по языку: панель → озвучка среди изучаемых → без CC → CC. */
+		const choose = (player: NetflixPlayer) => {
+			const list = safe(() => player.getTimedTextTrackList?.());
+			if (!videoId || !list?.length || prefs?.videoId !== videoId) return null;
+			const speech = audioLang(safe(() => player.getAudioTrack?.()));
+			const original = originalLang(safe(() => player.getAudioTrackList?.()));
+			return {
+				pick: pickNetflixTrack(list, speech, prefs.prefs),
+				speech,
+				original,
+			};
+		};
+		// Язык видео для панели — и на выключенном EX: только чтение плеера.
+		let langSent = "";
+		const postLang = (choice: NonNullable<ReturnType<typeof choose>>) => {
+			if (!videoId) return;
+			const msg: NetflixMessage = {
+				source: BRIDGE,
+				type: "lang",
+				videoId,
+				lang: choice.pick.lang,
+				options: choice.pick.options,
+				reason: choice.pick.reason,
+				speech: choice.speech,
+				original: choice.original,
+			};
+			const json = JSON.stringify(msg);
+			if (json === langSent) return;
+			langSent = json;
+			post(msg);
+		};
+		// Сменили озвучку или язык в панели (п. 264): выбираем дорожку заново, прошлую забываем.
+		const recheck = () => {
+			const player = netflixPlayer();
+			const choice = player && choose(player);
+			if (!choice) return;
+			postLang(choice);
+			if (!on || picked === undefined) return;
+			if ((choice.pick.track?.trackId ?? null) === picked) return;
+			if (import.meta.env.DEV)
+				console.info(
+					`[Words EX] язык видео сменился: ${choice.pick.lang ?? "нет дорожки"} (${choice.pick.reason})`,
+				);
+			wanted = null;
+			picked = undefined;
+			switched = false;
+			sent = null;
+			sentAt = null;
+			cached = null;
+			asking = false;
+			epoch++;
+			metaSent = "";
+			post({ source: BRIDGE, type: "reset" });
+			resolve();
+		};
+
 		// Выбираем дорожку по списку плеера и ждём её файл; если плеер качал другую — переключаем.
 		const resolve = () => {
 			if (!on || !videoId || sent || asking) return;
 			const player = netflixPlayer();
-			const list = player?.getTimedTextTrackList?.();
-			if (!player || !list?.length) return;
-			wanted ??= pickTrack(list);
+			if (!player) return;
+			if (picked === undefined) {
+				const choice = choose(player);
+				if (!choice) return;
+				postLang(choice);
+				wanted = choice.pick.track;
+				picked = wanted?.trackId ?? null;
+			}
 			if (!wanted) {
 				send({ source: BRIDGE, type: "no-track", videoId });
 				return;
@@ -276,11 +355,14 @@ export default defineContentScript({
 			const list = player?.getTimedTextTrackList?.();
 			const current = player?.getTimedTextTrack?.();
 			if (player && list && before && current) {
-				const ours = pickTrack(list);
+				const ours = wanted ?? choose(player)?.pick.track;
 				const back = findSame(list, before);
 				if (ours?.trackId === current.trackId && back)
 					player.setTimedTextTrack?.(back);
 			}
+			// Пока выключено, язык могли сменить: включат — выбираем заново.
+			wanted = null;
+			picked = undefined;
 			before = null;
 			switched = false;
 			sent = null;
@@ -303,6 +385,8 @@ export default defineContentScript({
 					`[Words EX] новое видео ${videoId}: перенесено файлов ${carried.length}`,
 				);
 			wanted = null;
+			picked = undefined;
+			langSent = "";
 			switched = false;
 			sent = null;
 			cached = null;
@@ -367,7 +451,14 @@ export default defineContentScript({
 
 		let holdUntil = 0;
 		onMessage((msg) => {
-			if (msg.type === "power") {
+			if (msg.type === "langs") {
+				prefs = {
+					videoId: msg.videoId,
+					prefs: { learning: msg.learning, chosen: msg.chosen },
+				};
+				recheck();
+				resolve();
+			} else if (msg.type === "power") {
 				on = msg.on;
 				// Контент-скрипт стартует позже MAIN: повторяем уже отправленное.
 				if (!on) restore();
@@ -406,7 +497,10 @@ export default defineContentScript({
 		// SPA: смена /watch/<id> — новое видео. Пока дорожка не выбрана, опрашиваем плеер.
 		setInterval(() => {
 			if (watchId() !== videoId) reset();
-			else resolve();
+			else {
+				recheck();
+				resolve();
+			}
 			noteMeta();
 		}, POLL_MS);
 		console.info("[Words EX] netflix.main");

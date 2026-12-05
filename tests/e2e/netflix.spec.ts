@@ -16,6 +16,7 @@ import {
 	readWords,
 	serveVideo,
 	setPower,
+	storeSettings,
 	translatedLines,
 	useTone,
 	waitStored,
@@ -39,7 +40,12 @@ const CUES = [
 async function openFakeNetflix(
 	context: BrowserContext,
 	enabled = true,
-	{ watch = "1001", phrases = 5 } = {},
+	{
+		watch = "1001",
+		phrases = 5,
+		query = "",
+		ready = `${phrases} фраз для ${watch}`,
+	}: { watch?: string; phrases?: number; query?: string; ready?: string } = {},
 ) {
 	await context.route("https://*.oca.nflxvideo.net/**", (route) => {
 		const id = new URL(route.request().url()).searchParams.get("t") ?? "";
@@ -49,9 +55,11 @@ async function openFakeNetflix(
 				? "e2e-netflix-other.ttml"
 				: id.startsWith("1003")
 					? "e2e-netflix-sdh.ttml"
-					: id.endsWith("-cc")
-						? "e2e-netflix-cc.ttml"
-						: "e2e-netflix-en.ttml";
+					: id.endsWith("-de-cc")
+						? "e2e-netflix-de-cc.ttml"
+						: id.endsWith("-cc")
+							? "e2e-netflix-cc.ttml"
+							: "e2e-netflix-en.ttml";
 		return route.fulfill({
 			contentType: "text/xml",
 			headers: { "access-control-allow-origin": "*" },
@@ -69,12 +77,10 @@ async function openFakeNetflix(
 	const page = await context.newPage();
 	const logs: string[] = [];
 	page.on("console", (m) => logs.push(m.text()));
-	await page.goto(`https://www.netflix.com/watch/${watch}`);
+	await page.goto(`https://www.netflix.com/watch/${watch}${query}`);
 	if (enabled) {
 		await setPower(page, true);
-		await expect
-			.poll(() => logs.join("\n"))
-			.toContain(`${phrases} фраз для ${watch}`);
+		await expect.poll(() => logs.join("\n")).toContain(ready);
 	}
 	await page.locator("video").evaluate((v: HTMLVideoElement) => v.play());
 	// Фокус странице — кликом в пустой угол: клик по плееру ставит паузу.
@@ -1283,5 +1289,125 @@ test("Netflix: кнопка «Следующая серия» — сразу з�
 		await expect.poll(async () => (await state(page)).paused).toBe(true);
 		await page.mouse.move(5, 5);
 		await expect.poll(async () => (await state(page)).paused).toBe(false);
+	});
+});
+
+// Блок Я, этап Я2b: язык видео на Netflix (F17). Серия 1004 — в netflix-page.html: оригинал немецкий,
+// звучит английский дубляж (`?audio=de` — оригинал), немецкие субтитры — только CC.
+const LEARNING = "words-ex:learning";
+const videoLang = (panel: Page) => panel.getByTestId("video-lang");
+const pickVideoLang = async (panel: Page, code: string) => {
+	await videoLang(panel).click();
+	await panel.getByTestId(`video-lang-${code}`).click();
+};
+const deReady = "5 фраз для 1004 (netflix:1004:de.cc)";
+const enReady = "5 фраз для 1004 (netflix:1004:en.human)";
+
+async function peekCue(page: Page, text: string) {
+	await userSeek(page, 2500);
+	await page.keyboard.press("ArrowLeft");
+	await expect(cueText(page)).toHaveText(text);
+}
+
+test("Я2b: звучит немецкий оригинал — немецкие CC сами; перевод — позже", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		const { page } = await openFakeNetflix(context, true, {
+			watch: "1004",
+			query: "?audio=de",
+			ready: deReady,
+		});
+		expect(await pageValue<string[]>(page, "__setTrackCalls")).toEqual([
+			"de-cc",
+		]);
+		await peekCue(page, "Erste Zeile.");
+		const panel = await openEpisodePanel(context, id, "netflix:1004");
+		await expect(panel.getByTestId("episode-subtitles")).toHaveText(
+			"5 lines, de.cc",
+		);
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"German: translation will come in a later version",
+		);
+	});
+});
+
+test("Я2b: звучит дубляж — английская и подсказка об оригинале; сменили озвучку — немецкие CC", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		const { page, logs } = await openFakeNetflix(context, true, {
+			watch: "1004",
+			ready: enReady,
+		});
+		await peekCue(page, "First line.");
+		const panel = await openEpisodePanel(context, id, "netflix:1004");
+		await expect(videoLang(panel)).toHaveText("Auto (English)");
+		await expect(panel.getByTestId("video-lang-original")).toHaveText(
+			"Original audio is available (German) — switch to it in the player settings",
+		);
+		logs.length = 0;
+		await page.evaluate(() =>
+			(window as unknown as { __setAudio(l: string): void }).__setAudio("de"),
+		);
+		await expect.poll(() => logs.join("\n")).toContain(deReady);
+		expect((await pageValue<string[]>(page, "__setTrackCalls")).at(-1)).toBe(
+			"de-cc",
+		);
+		await peekCue(page, "Erste Zeile.");
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		await expect(panel.getByTestId("video-lang-original")).toHaveCount(0);
+	});
+});
+
+test("Я2b: язык меняется в панели и помнится после перезагрузки; «Авто» возвращает", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		const { page, logs } = await openFakeNetflix(context, true, {
+			watch: "1004",
+			ready: enReady,
+		});
+		const panel = await openEpisodePanel(context, id, "netflix:1004");
+		logs.length = 0;
+		await pickVideoLang(panel, "de");
+		await expect(videoLang(panel)).toHaveText("German");
+		await expect.poll(() => logs.join("\n")).toContain(deReady);
+		await peekCue(page, "Erste Zeile.");
+		await waitStored(panel, {
+			"words-ex:video-langs": {
+				"netflix:1004": { lang: "de", at: expect.any(Number) },
+			},
+		});
+
+		logs.length = 0;
+		await page.reload();
+		await expect.poll(() => logs.join("\n")).toContain(deReady);
+		await peekCue(page, "Erste Zeile.");
+		await expect(videoLang(panel)).toHaveText("German");
+		await videoLang(panel).click();
+		await panel.getByTestId("video-lang-auto").click();
+		await expect(videoLang(panel)).toHaveText("Auto (English)");
+		await expect.poll(() => logs.join("\n")).toContain(enReady);
+		await peekCue(page, "First line.");
+	});
+});
+
+test("Я2b: звучит не изучаемый язык — «нет субтитров на ваших языках», выбор в панели открывает их", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openFakeNetflix(context, true, {
+			watch: "1004",
+			query: "?audio=de",
+			ready: "нет подходящих субтитров для 1004",
+		});
+		await expect(
+			page.locator("#words-ex-controls").getByTestId("flash"),
+		).toHaveText(
+			"Words EX: no subtitles in your languages — pick the video language in the Words EX panel",
+		);
+		expect(await pageValue<string[]>(page, "__setTrackCalls")).toEqual([]);
+		const panel = await openEpisodePanel(context, id, "netflix:1004");
+		await expect(videoLang(panel)).toHaveText("Auto (none)");
+		await pickVideoLang(panel, "de");
+		await expect.poll(() => logs.join("\n")).toContain(deReady);
+		await peekCue(page, "Erste Zeile.");
 	});
 });

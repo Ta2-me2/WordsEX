@@ -4,7 +4,7 @@ import { type LangTrack, pickTrack } from "../../src/core/track-pick";
 
 const tr = (
 	lang: LangCode,
-	kind: "human" | "asr" = "human",
+	kind: LangTrack<string>["kind"] = "human",
 ): LangTrack<string> => ({
 	lang,
 	kind,
@@ -31,6 +31,12 @@ describe("pickTrack (Я2a): панель → звук среди изучаем�
 		expect(pick([tr("en"), tr("de", "asr")], "de", ["de"]).track).toBe(
 			"de.asr",
 		);
+	});
+
+	it("CC (Я2b, Netflix) — после дорожки от людей, но раньше автосубтитров", () => {
+		const both = [tr("de", "asr"), tr("de", "cc")];
+		expect(pick(both, "de", ["de"]).track).toBe("de.cc");
+		expect(pick([...both, tr("de")], "de", ["de"]).track).toBe("de.human");
 	});
 
 	it("звучит язык не из изучаемых — дорожки нет, даже если есть английская", () => {

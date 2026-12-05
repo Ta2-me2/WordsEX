@@ -2,13 +2,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+	audioLang,
 	carryOver,
 	fileMatches,
 	findSame,
 	keepOnReset,
-	pickTrack,
+	originalLang,
+	pickNetflixTrack,
 	type TextTrack,
 } from "../../src/adapters/platforms/netflix/tracks";
+import type { LangCode } from "../../src/core/languages";
+import type { LangPrefs } from "../../src/core/track-pick";
 import { coversVideo } from "../../src/core/video";
 
 const tracks: TextTrack[] = JSON.parse(
@@ -23,9 +27,16 @@ const en = (rawTrackType: string, extra: Partial<TextTrack> = {}) => ({
 	...extra,
 });
 
-describe("pickTrack", () => {
+const EN = { learning: ["en"], chosen: null } as const;
+const pick = (
+	list: TextTrack[],
+	speech: LangCode | null = null,
+	prefs: LangPrefs = EN,
+) => pickNetflixTrack(list, speech, prefs);
+
+describe("pickNetflixTrack: английский как раньше", () => {
 	it("на списке серии — английская без CC", () => {
-		expect(pickTrack(tracks)).toMatchObject({
+		expect(pick(tracks).track).toMatchObject({
 			trackId: "T:2:0;1;en;0;0;3;0;",
 			rawTrackType: "SUBTITLES",
 		});
@@ -35,23 +46,85 @@ describe("pickTrack", () => {
 		const noSubs = tracks.filter(
 			(t) => !(t.bcp47 === "en" && t.rawTrackType === "SUBTITLES"),
 		);
-		expect(pickTrack(noSubs)?.rawTrackType).toBe("CLOSEDCAPTIONS");
+		expect(pick(noSubs).track?.rawTrackType).toBe("CLOSEDCAPTIONS");
 	});
 
 	it("forced, «выкл.» и картинки не берёт; нет английской — null", () => {
 		expect(
-			pickTrack([
+			pick([
 				en("SUBTITLES", { isForcedNarrative: true }),
 				en("SUBTITLES", { isImageBased: true }),
 				en("SUBTITLES", { isNoneTrack: true }),
-			]),
+			]).track,
 		).toBeNull();
 		expect(
-			pickTrack(tracks.filter((t) => !/^en/.test(t.bcp47 ?? ""))),
+			pick(tracks.filter((t) => !/^en/.test(t.bcp47 ?? ""))).track,
 		).toBeNull();
-		expect(pickTrack([en("SUBTITLES", { bcp47: "en-GB" })])?.bcp47).toBe(
+		expect(pick([en("SUBTITLES", { bcp47: "en-GB" })]).track?.bcp47).toBe(
 			"en-GB",
 		);
+	});
+
+	it("озвучка английская — то же, что без неё", () => {
+		expect(pick(tracks, "en")).toMatchObject({
+			lang: "en",
+			reason: "speech",
+			track: { trackId: "T:2:0;1;en;0;0;3;0;" },
+		});
+	});
+});
+
+describe("pickNetflixTrack: язык озвучки (Я2b)", () => {
+	const de = { learning: ["en", "de"], chosen: null } as const;
+	const list = [
+		en("SUBTITLES"),
+		en("CLOSEDCAPTIONS"),
+		en("CLOSEDCAPTIONS", { bcp47: "de", trackId: "de-cc" }),
+		en("SUBTITLES", { bcp47: "es-ES", trackId: "es" }),
+	];
+
+	it("звучит немецкий, он изучаемый — немецкие CC (без CC у оригинала часто нет)", () => {
+		expect(pick(list, "de", de)).toMatchObject({
+			lang: "de",
+			reason: "speech",
+			track: { trackId: "de-cc" },
+		});
+	});
+
+	it("звучит немецкий, а изучаем только английский — дорожки нет", () => {
+		expect(pick(list, "de")).toMatchObject({ track: null, reason: "not-mine" });
+	});
+
+	it("выбор в панели сильнее озвучки; варианты — изучаемые сверху", () => {
+		const r = pick(list, "de", { learning: ["en", "de"], chosen: "es" });
+		expect(r).toMatchObject({ lang: "es", reason: "chosen" });
+		expect(r.options).toEqual(["de", "en", "es"]);
+	});
+
+	it("на настоящем списке серии варианты — языки Words без forced", () => {
+		const { options } = pick(tracks);
+		expect(options[0]).toBe("en");
+		expect(new Set(options).size).toBe(options.length);
+	});
+});
+
+describe("язык озвучки", () => {
+	it("audioLang — базовый код из Words; нет или чужой — null", () => {
+		expect(audioLang({ bcp47: "es-ES" })).toBe("es");
+		expect(audioLang({ bcp47: "zxx" })).toBeNull();
+		expect(audioLang(null)).toBeNull();
+	});
+
+	it("originalLang — `isNative`, не тифлокомментарий", () => {
+		expect(
+			originalLang([
+				{ bcp47: "en", isNative: false },
+				{ bcp47: "de", isNative: true, trackType: "ASSISTIVE" },
+				{ bcp47: "de", isNative: true, trackType: "PRIMARY" },
+			]),
+		).toBe("de");
+		expect(originalLang([{ bcp47: "en" }])).toBeNull();
+		expect(originalLang(undefined)).toBeNull();
 	});
 });
 
@@ -65,6 +138,9 @@ describe("fileMatches", () => {
 		[cc, "en", "CC", true],
 		[cc, "en", "SUBTITLES", false],
 		[subs, "ja", "SUBTITLES", false],
+		[subs, "en-US", "SUBTITLES", true],
+		[en("CLOSEDCAPTIONS", { bcp47: "de" }), "de-DE", "CC", true],
+		[en("SUBTITLES", { bcp47: "de" }), "en", "SUBTITLES", false],
 	] as const)("%#", (track, lang, textType, ok) => {
 		expect(fileMatches(track, { lang, textType })).toBe(ok);
 	});

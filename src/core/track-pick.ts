@@ -6,7 +6,8 @@ import { LANG_CODES, type LangCode } from "./languages";
 
 export interface LangTrack<T> {
 	lang: LangCode;
-	kind: "human" | "asr";
+	/** От людей, CC (Netflix: с пометками звуков), автосубтитры — в этом порядке. */
+	kind: "human" | "cc" | "asr";
 	ref: T;
 }
 
@@ -32,6 +33,15 @@ export interface TrackPick<T> {
 	options: LangCode[];
 }
 
+/** Что знает пользователь: изучаемые языки и выбор в панели для этого видео (F17). */
+export interface LangPrefs {
+	learning: readonly LangCode[];
+	/** «Авто» — `null`. */
+	chosen: LangCode | null;
+}
+
+export const ENGLISH_PREFS: LangPrefs = { learning: ["en"], chosen: null };
+
 export interface PickInput<T> {
 	tracks: readonly LangTrack<T>[];
 	/** Язык звука; не узнать — `null`. */
@@ -41,11 +51,12 @@ export interface PickInput<T> {
 	chosen: LangCode | null;
 }
 
-/** Дорожка языка: от людей, иначе автосубтитры. */
+/** Дорожка языка: от людей, иначе CC, иначе автосубтитры. */
 function trackOf<T>(tracks: readonly LangTrack<T>[], lang: LangCode) {
 	const same = tracks.filter((track) => track.lang === lang);
 	return (
 		same.find((track) => track.kind === "human") ??
+		same.find((track) => track.kind === "cc") ??
 		same.find((track) => track.kind === "asr") ??
 		null
 	);

@@ -1,8 +1,14 @@
+import { computed, effect, signal } from "@preact/signals";
 import { defineContentScript } from "#imports";
 import { attachAudioPrompt } from "../adapters/audio/audio-prompt-page";
 import { attachAudioCollect } from "../adapters/audio/collect-page";
 import { BRIDGE } from "../adapters/platforms/bridge";
-import { post } from "../adapters/platforms/netflix/bridge";
+import { watchLangPrefs } from "../adapters/platforms/lang-prefs";
+import {
+	type NetflixLangInfo,
+	onMessage,
+	post,
+} from "../adapters/platforms/netflix/bridge";
 import {
 	createNetflixChrome,
 	netflixEndShown,
@@ -37,7 +43,12 @@ import {
 	loadHoverPause,
 	loadKnownHighlight,
 } from "../core/display";
-import { watchEpisode } from "../core/episode-status";
+import {
+	type EpisodeLang,
+	missingText,
+	originalText,
+	watchEpisode,
+} from "../core/episode-status";
 import {
 	loadMeanings,
 	loadUiLang,
@@ -53,6 +64,7 @@ import { createScene } from "../core/scene";
 import { startSession } from "../core/session";
 import { loadSubtitleStyle, SUBTITLE_STYLE_KEY } from "../core/subtitle-style";
 import { createTranslation } from "../core/translate-runner";
+import { videoKey } from "../core/video";
 import { translateWord } from "../core/word-card";
 import { createDbClient } from "../db/messages";
 
@@ -85,11 +97,50 @@ export default defineContentScript({
 		const player = createNetflixPlayer(video, (op, ms) =>
 			post({ source: BRIDGE, type: "cmd", op, ms }),
 		);
+		const videoId = watchVideoId(netflixVideoId);
 		// Вкл/выкл навсегда — общее для вкладок, E — только это видео (этап 3c).
 		const tab = createPowerState({
 			store: powerStore(),
 			session: pageSessionStorage(),
-			videoId: watchVideoId(netflixVideoId),
+			videoId,
+		});
+		// Язык видео (F17, Я2b): изучаемые и выбор в панели уходят в MAIN — он выбирает дорожку,
+		// а обратно присылает, что выбрал и что звучит.
+		const { learning, chosen } = watchLangPrefs(
+			"netflix",
+			videoId,
+			(id, prefs) =>
+				post({ source: BRIDGE, type: "langs", videoId: id, ...prefs }),
+		);
+		const langInfo = signal<NetflixLangInfo | null>(null);
+		onMessage((msg) => {
+			if (msg.type === "lang") {
+				const { source: _source, type: _type, ...info } = msg;
+				langInfo.value = info;
+			} else if (
+				msg.type === "reset" &&
+				langInfo.peek()?.videoId !== videoId.peek()
+			)
+				langInfo.value = null;
+		});
+		const lang = computed((): EpisodeLang | null => {
+			const info = langInfo.value;
+			const langs = learning.value;
+			if (!info || !langs || info.videoId !== videoId.value) return null;
+			const { original, speech } = info;
+			return {
+				videoKey: videoKey("netflix", info.videoId),
+				current: info.lang,
+				options: info.options,
+				chosen: chosen.value,
+				reason: info.reason,
+				// Оригинал на изучаемом языке, а звучит дубляж — подсказка переключить озвучку.
+				...(original &&
+					speech &&
+					original !== speech &&
+					original !== info.lang &&
+					langs.includes(original) && { original }),
+			};
 		});
 		const db = createDbClient();
 		// Один переводчик без ключа на вкладку: и фразам, и словам без статьи в попапе.
@@ -216,7 +267,7 @@ export default defineContentScript({
 			overlay,
 			tab,
 			source: createNetflixSource(db),
-			label: "Netflix, английская дорожка",
+			label: "Netflix",
 			translation,
 			hoverPause,
 			diary: db,
@@ -225,8 +276,26 @@ export default defineContentScript({
 		context = session.context;
 		const { subtitles, replay } = session;
 		listenReplay(replay);
+		// Нет дорожки на изучаемых языках (F17): сказать в плеере, где выбрать язык.
+		effect(() => {
+			const now = lang.value;
+			const text =
+				tab.enabled.value && now?.options.length
+					? missingText(subtitles.value, now)
+					: null;
+			if (text) controls.notice(`Words EX: ${text}`);
+		});
+		// Оригинал на изучаемом языке, а звучит дубляж (п. 264): подсказать один раз на видео.
+		let hinted: string | null = null;
+		effect(() => {
+			const text = tab.enabled.value ? originalText(lang.value) : null;
+			const key = text && `${lang.value?.videoKey}:${text}`;
+			if (!text || key === hinted) return;
+			hinted = key;
+			controls.notice(`Words EX: ${text}`);
+		});
 		watchEpisode(
-			{ enabled: tab.enabled, subtitles, translation },
+			{ enabled: tab.enabled, subtitles, translation, lang },
 			sendTabStatus,
 		);
 	},

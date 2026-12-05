@@ -45,6 +45,19 @@
 	// Серия 1003 — только с CC: пометки звуков и говорящие (этап 4).
 	let episode = location.pathname.split("/").pop();
 	if (episode === "1003") TRACKS.splice(1, 1);
+	// Серия 1004 (Я2b): оригинал немецкий, звучит английский дубляж; немецкие — только CC,
+	// как часто у Netflix на языке оригинала. `?audio=de` — звучит оригинал.
+	if (episode === "1004")
+		TRACKS.splice(3, 0, { trackId: "de-cc", bcp47: "de", displayName: "Deutsch [CC]", trackType: "ASSISTIVE", rawTrackType: "CLOSEDCAPTIONS", isNoneTrack: false, isForcedNarrative: false, isImageBased: false });
+	const AUDIO = episode === "1004"
+		? [
+			{ bcp47: "en", displayName: "English", trackType: "PRIMARY", isNative: false },
+			{ bcp47: "de", displayName: "Deutsch [Original]", trackType: "PRIMARY", isNative: true },
+		]
+		: [];
+	let audio = AUDIO.find((a) => a.bcp47 === new URLSearchParams(location.search).get("audio")) ?? AUDIO[0] ?? null;
+	// Пользователь переключил озвучку в меню плеера: событий наружу Netflix не даёт.
+	window.__setAudio = (lang) => { audio = AUDIO.find((a) => a.bcp47 === lang) ?? audio; };
 	let current = TRACKS.find((t) => t.trackId === "cc");
 	window.__setTrackCalls = [];
 	// Как настоящий плеер: файл субтитров качается XHR целиком.
@@ -88,6 +101,10 @@
 		pause() { video.pause(); },
 		getCurrentTime() { return video.currentTime * 1000; },
 		getTimedTextTrackList() { return TRACKS; },
+		...(AUDIO.length && {
+			getAudioTrack() { return audio; },
+			getAudioTrackList() { return AUDIO; },
+		}),
 		getTimedTextTrack() { return current; },
 		setTimedTextTrack(track) { window.__setTrackCalls.push(track.trackId); current = track; download(track); },
 	};

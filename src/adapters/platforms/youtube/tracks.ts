@@ -1,5 +1,6 @@
 import { type LangCode, langOfCode } from "../../../core/languages";
 import {
+	type LangPrefs,
 	type LangTrack,
 	pickTrack,
 	type TrackPick,
@@ -12,14 +13,7 @@ export interface CaptionTrack {
 	kind?: string;
 }
 
-/** Что знает пользователь: изучаемые языки и выбор в панели для этого видео (F17). */
-export interface LangPrefs {
-	learning: readonly LangCode[];
-	/** «Авто» — `null`. */
-	chosen: LangCode | null;
-}
-
-export const ENGLISH_PREFS: LangPrefs = { learning: ["en"], chosen: null };
+export { ENGLISH_PREFS, type LangPrefs } from "../../../core/track-pick";
 
 /**
  * Дорожка видео по языку (F1, F17): язык из панели → язык звука среди изучаемых → от людей →
