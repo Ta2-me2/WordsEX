@@ -88,6 +88,8 @@ const LANG_NOT_FORM = new Set([
 	"possessed-form",
 	"Cyrillic",
 	"error-unrecognized-form",
+	// Вспомогательный глагол в таблице спряжения (`haben` у 4 465 немецких глаголов, `sein` — у 662).
+	"auxiliary",
 	"abbreviation",
 ]);
 /**
@@ -123,8 +125,14 @@ const usable = (key: string) =>
 type Sense = NonNullable<LangWiktEntry["senses"]>[number];
 const isFormOf = (s: Sense) =>
 	!!s.form_of?.length || !!s.tags?.includes("form-of");
+/**
+ * Вариант написания (`daß` → dass, `schonmal` → schon mal). Слитная форма (`della` — «di la», `al`,
+ * `geht's`) Викисловарём тоже помечена `alt-of`, но цель у неё — два слова: это статья со своим
+ * значением, а не вариант.
+ */
 const isAltOf = (s: Sense) =>
-	!!s.alt_of?.length || !!s.tags?.includes("alt-of");
+	(!!s.alt_of?.length || !!s.tags?.includes("alt-of")) &&
+	!s.tags?.includes("contraction");
 const hasTag = (tags: string[] | undefined, set: ReadonlySet<string>) =>
 	!!tags?.some((tag) => set.has(tag));
 
@@ -326,12 +334,26 @@ export function createLangCollector(langs: readonly LangCode[]) {
 				// Лемма «с русским» — та, у которой есть русские слова (у русского словаря — любая).
 				const rich = (lemma: string) =>
 					s.lemmas.has(lemma) && (NO_PIVOT.has(lang) || s.ru.has(lemma));
+				const targets = (form: string) => {
+					const value = s.forms[shardOf(form)]?.get(form);
+					return value === undefined
+						? []
+						: typeof value === "string"
+							? [value]
+							: value;
+				};
+				// Цель формы, которая сама не лемма, а форма, — на шаг дальше: `tus` → tu → tuyo.
+				const resolve = (form: string) => [
+					...new Set(
+						targets(form).flatMap((t) =>
+							s.lemmas.has(t) ? [t] : targets(t).filter((x) => x !== form),
+						),
+					),
+				];
 				const forms: [string, string[]][] = [];
 				for (const shard of s.forms)
-					for (const [form, value] of shard) {
-						const list = (typeof value === "string" ? [value] : value).filter(
-							rich,
-						);
+					for (const form of shard.keys()) {
+						const list = resolve(form).filter(rich);
 						if (list.length) forms.push([form, list]);
 					}
 				s.forms = [];

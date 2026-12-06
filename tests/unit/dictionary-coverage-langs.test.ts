@@ -2,7 +2,7 @@
 // русские слова. Не идёт в `npm run check`: дорожки — чужие субтитры в ~/.words-ex/cache/lang-spike/.
 // DICT_COVERAGE=1 npx vitest run tests/unit/dictionary-coverage-langs.test.ts
 // DICT_DIR=<папка> — замерить пробные словари вместо `public/dictionaries`.
-// Я5a — простой поиск (ключ, форма, элизия fr/it, как прототип Я0b); Я5b — настоящий `lookup`.
+// Поиск — как в попапе: `lookup` по языку (Я5b) и свои переводы служебных слов (`functionWord`).
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,30 +21,17 @@ import {
 	percent,
 	wordCounts,
 } from "../../src/core/coverage";
-import { type DictBundle, langKey } from "../../src/core/dictionary";
+import {
+	bundleReader,
+	type DictBundle,
+	langKey,
+	lookup,
+} from "../../src/core/dictionary";
+import { functionWord } from "../../src/core/function-words";
 import type { LangCode } from "../../src/core/languages";
 
 const LANGS: LangCode[] = ["de", "es", "fr", "it"];
 const DIR = process.env.DICT_DIR ?? "public/dictionaries";
-const ELISION = new Set<LangCode>(["fr", "it"]);
-const ELIDED = /^\p{L}{1,6}'(\p{L}.*)$/u;
-
-/** Леммы слова: само, его форма, у fr и it — ещё и без элизии (`l'homme` → homme). */
-function lemmasOf(bundle: DictBundle, word: string, lang: LangCode): string[] {
-	const key = langKey(lang, word);
-	const keys = [key];
-	const rest = ELISION.has(lang) ? key.match(ELIDED)?.[1] : undefined;
-	if (rest) keys.push(rest);
-	for (const k of keys) {
-		const found = [
-			...(Object.hasOwn(bundle.lemmas, k) ? [k] : []),
-			...(Object.hasOwn(bundle.forms, k) ? (bundle.forms[k] ?? []) : []),
-		];
-		if (found.length) return found;
-	}
-	return [];
-}
-
 it.runIf(process.env.DICT_COVERAGE)(
 	"покрытие словарей de, es, fr, it на дорожках Я0a",
 	async () => {
@@ -60,10 +47,14 @@ it.runIf(process.env.DICT_COVERAGE)(
 			const bundle = JSON.parse(
 				gunzipSync(readFileSync(join(DIR, `${lang}.json.gz`))).toString(),
 			) as DictBundle;
-			const has = async (w: string) => lemmasOf(bundle, w, lang).length > 0;
+			const reader = bundleReader(bundle);
+			const own = (w: string) => functionWord(langKey(lang, w), lang);
+			const has = async (w: string) =>
+				!!own(w) || (await lookup(reader, w, lang)).length > 0;
 			const hasRu = async (w: string) =>
-				lemmasOf(bundle, w, lang).some(
-					(l) => (bundle.lemmas[l]?.senses[0]?.ru.length ?? 0) > 0,
+				!!own(w) ||
+				(await lookup(reader, w, lang)).some((e) =>
+					e.senses.some((s) => s.ru.length > 0),
 				);
 			const counts: Map<string, number>[] = [];
 			for (const [id, video] of Object.entries(all))

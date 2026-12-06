@@ -56,9 +56,16 @@ describe("словари языков (Я5)", () => {
 		});
 	});
 
-	it("формы: не берёт уменьшительные, устаревшие, служебные строки, описательные и устаревшие написания", () => {
+	it("формы: не берёт уменьшительные, устаревшие, служебные строки, описательные, устаревшие написания и вспомогательный глагол", () => {
 		const { forms } = bundle("de");
-		for (const form of ["häuschen", "hauß", "de-ndecl", "ist gegangen", "daß"])
+		for (const form of [
+			"häuschen",
+			"hauß",
+			"de-ndecl",
+			"ist gegangen",
+			"daß",
+			"sein",
+		])
 			expect(forms[form]).toBeUndefined();
 	});
 
@@ -125,6 +132,20 @@ describe("словари языков (Я5)", () => {
 		expect(formTarget("avere and")).toBe("avere");
 		expect(formTarget("essere or")).toBe("essere");
 		expect(bundle("it").forms.ho).toEqual(["avere"]);
+	});
+
+	it("слитная форма (`della` — «di la») — статья со своим значением, а не вариант", () => {
+		const italian = bundle("it");
+		expect(italian.lemmas.della?.senses[0]?.gloss).toBe(
+			"contraction of di la; of the, from the",
+		);
+		expect(italian.forms.della).toBeUndefined();
+	});
+
+	it("цепочка форм — на шаг дальше: `tus` → tu → tuyo", () => {
+		const italian = bundle("it");
+		expect(italian.forms.tu).toEqual(["tuyo"]);
+		expect(italian.forms.tus).toEqual(["tuyo"]);
 	});
 
 	it("финский и турецкий: притяжательные формы не попадают, у финского — и редкие наклонения", () => {

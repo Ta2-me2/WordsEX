@@ -2,7 +2,7 @@
 {"word": "Haus", "lang_code": "de", "pos": "name", "senses": [{"glosses": ["a municipality of Styria, Austria"], "tags": ["neuter", "proper-noun"]}, {"glosses": ["a village in Norway"], "tags": ["proper-noun"]}]}
 {"word": "Häuser", "lang_code": "de", "pos": "noun", "senses": [{"glosses": ["plural of Haus"], "tags": ["form-of", "plural"], "form_of": [{"word": "Haus"}]}]}
 {"word": "ging", "lang_code": "de", "pos": "verb", "senses": [{"glosses": ["first/third-person singular preterite of gehen"], "tags": ["form-of"], "form_of": [{"word": "gehen"}]}]}
-{"word": "gehen", "lang_code": "de", "pos": "verb", "senses": [{"glosses": ["to go"]}], "forms": [{"form": "ging", "tags": ["past"]}, {"form": "ist gegangen", "tags": ["perfect"]}]}
+{"word": "gehen", "lang_code": "de", "pos": "verb", "senses": [{"glosses": ["to go"]}], "forms": [{"form": "ging", "tags": ["past"]}, {"form": "ist gegangen", "tags": ["perfect"]}, {"form": "sein", "tags": ["auxiliary"]}]}
 {"word": "essen", "lang_code": "de", "pos": "verb", "senses": [{"glosses": ["to eat"]}, {"glosses": ["to dine"]}], "forms": [{"form": "aß", "tags": ["past"]}], "sounds": [{"ipa": "/ˈɛsn̩/"}]}
 {"word": "Essen", "lang_code": "de", "pos": "noun", "senses": [{"glosses": ["food"], "tags": ["neuter"]}]}
 {"word": "daß", "lang_code": "de", "pos": "conj", "senses": [{"glosses": ["obsolete spelling of dass"], "tags": ["alt-of", "obsolete"], "alt_of": [{"word": "dass"}]}]}
@@ -29,3 +29,8 @@
 {"word": "speak", "lang_code": "en", "pos": "verb", "senses": [{"glosses": ["To talk."], "translations": [{"code": "it", "lang_code": "it", "sense": "to talk", "word": "parlare"}, {"code": "ru", "lang_code": "ru", "sense": "to talk", "word": "говори́ть"}]}]}
 {"word": "book", "lang_code": "en", "pos": "noun", "senses": [{"glosses": ["A book."], "translations": [{"code": "ar", "lang_code": "ar", "sense": "book", "word": "كِتَاب"}, {"code": "sv", "lang_code": "sv", "sense": "book", "word": "bok"}, {"code": "ru", "lang_code": "ru", "sense": "book", "word": "кни́га"}]}]}
 {"word": "talo", "lang_code": "fi", "pos": "verb", "senses": [{"glosses": ["to house (made-up for test)"]}], "forms": [{"form": "talotko", "tags": ["potential", "second-person"]}, {"form": "taloisi", "tags": ["conditional"]}]}
+{"word": "della", "lang_code": "it", "pos": "contraction", "senses": [{"glosses": ["contraction of di la; of the, from the"], "tags": ["abbreviation", "alt-of", "contraction"], "alt_of": [{"word": "di la", "extra": "of the, from the"}]}]}
+{"word": "tuyo", "lang_code": "it", "pos": "det", "senses": [{"glosses": ["yours, your (made-up for test)"]}]}
+{"word": "tu", "lang_code": "it", "pos": "det", "senses": [{"glosses": ["apocopic form of tuyo, your"], "tags": ["abbreviation", "alt-of", "apocopic"], "alt_of": [{"word": "tuyo"}, {"word": "your"}]}]}
+{"word": "tus", "lang_code": "it", "pos": "det", "senses": [{"glosses": ["plural of tu"], "tags": ["form-of", "plural"], "form_of": [{"word": "tu"}]}]}
+{"word": "yours", "lang_code": "en", "pos": "pron", "senses": [{"glosses": ["Yours."], "translations": [{"code": "it", "lang_code": "it", "sense": "yours", "word": "tuyo"}, {"code": "ru", "lang_code": "ru", "sense": "yours", "word": "твой"}]}]}

@@ -1,5 +1,9 @@
+import type { LangCode } from "./languages";
+
 // Служебные слова (F5): у Викисловаря их переводы — мусор для попапа: `are` → «ар» (мера площади),
 // `a` → буквы «а, в, г» (живая проверка 14a). Для самых частых — свои 1–3 слова, у артиклей — пометка.
+// Другие языки (Я5b, DECISIONS п. 282): артикли — у всех языков с отдельным артиклем; свои переводы —
+// частым служебным словам de, es, fr, it, у которых словарь даёт мусор или ничего (`est` → «восток»).
 
 /** Пометка вместо перевода: переводить нечего. */
 export const ARTICLE = "артикль";
@@ -96,10 +100,161 @@ const ENTRIES: [string[], string[]][] = [
 	[["also"], ["тоже", "также"]],
 ];
 
-const WORDS = new Map(
-	ENTRIES.flatMap(([keys, words]) => keys.map((key) => [key, words] as const)),
+/**
+ * Артикли языков (пометка вместо перевода). Слово с другой частой ролью в список не входит:
+ * португальское `a` — ещё и предлог «к», румынское `o` — «её», греческое `του` — «его».
+ */
+const ARTICLES: Partial<Record<LangCode, string>> = {
+	de: "der die das den dem des ein eine einen einem einer eines",
+	es: "el la los las un una unos unas",
+	fr: "le la les l' un une des",
+	it: "il lo la i gli le l' un uno una un'",
+	pt: "o os as um uma uns umas",
+	nl: "de het een 't",
+	sv: "en ett",
+	da: "en et",
+	nb: "en ei et",
+	ro: "un",
+	el: "ο η το οι τα τον την ένας μια μία ένα",
+	hu: "a az egy",
+};
+
+/** Частые служебные слова de, es, fr, it со своими переводами (замер Я5b на дорожках Я0a). */
+const OWN: Partial<Record<LangCode, [string[], string[]][]>> = {
+	de: [
+		[["ich"], ["я"]],
+		[["du"], ["ты"]],
+		[["er"], ["он"]],
+		[["sie"], ["она", "они", "Вы"]],
+		[["es"], ["оно", "это"]],
+		[["wir"], ["мы"]],
+		[["ihr"], ["вы", "её", "их"]],
+		[["mir"], ["мне"]],
+		[["mich"], ["меня"]],
+		[["dir"], ["тебе"]],
+		[["dich"], ["тебя"]],
+		[["ihm"], ["ему"]],
+		[["ihn"], ["его"]],
+		[["ihnen"], ["им", "Вам"]],
+		[["uns"], ["нас", "нам"]],
+		[["euch"], ["вас", "вам"]],
+		[["zu"], ["к", "слишком"]],
+		[["zum", "zur"], ["к"]],
+		[["im"], ["в"]],
+		[["am"], ["у", "на"]],
+		[["vom"], ["от", "из"]],
+		[["beim"], ["у", "при"]],
+		[["ins"], ["в"]],
+		[
+			["kein", "keine", "keinen", "keinem", "keiner"],
+			["никакой", "не"],
+		],
+		[["mal"], ["раз", "-ка"]],
+		[["man"], ["люди", "ты"]],
+		[["sein"], ["быть", "его"]],
+		[["seine", "seinen", "seinem", "seiner"], ["его"]],
+		[["haben"], ["иметь"]],
+	],
+	es: [
+		[["del"], ["из", "от"]],
+		[["al"], ["к", "в"]],
+		[["lo"], ["его", "это"]],
+		[["le"], ["ему", "ей"]],
+		[["les"], ["им"]],
+		[["se"], ["себя", "ему, ей"]],
+		[["me"], ["меня", "мне"]],
+		[["te"], ["тебя", "тебе"]],
+		[["nos"], ["нас", "нам"]],
+		[["os"], ["вас", "вам"]],
+		[["es"], ["есть", "является"]],
+		[["mi", "mis"], ["мой"]],
+		[["tu", "tus"], ["твой"]],
+		[
+			["su", "sus"],
+			["его", "её", "ваш"],
+		],
+	],
+	fr: [
+		[["du"], ["из", "немного"]],
+		[
+			["au", "aux"],
+			["в", "к"],
+		],
+		[["est"], ["есть", "является"]],
+		[["a"], ["имеет", "есть"]],
+		[["as"], ["имеешь", "есть"]],
+		[["y"], ["там", "туда"]],
+		[["on"], ["мы", "люди"]],
+		[["ne", "n'"], ["не"]],
+		[["pas"], ["не"]],
+		[["ça"], ["это"]],
+		[["c'"], ["это"]],
+		[["j'"], ["я"]],
+		[["d'"], ["из", "от"]],
+		[["m'"], ["меня", "мне"]],
+		[["t'"], ["тебя", "тебе"]],
+		[["s'"], ["себя"]],
+		[["qu'"], ["что"]],
+		[["jusqu'"], ["до"]],
+		[["parce"], ["потому что"]],
+		[["ton"], ["твой"]],
+		[["son"], ["свой", "его", "её"]],
+		[["se"], ["себя"]],
+	],
+	it: [
+		[
+			["del", "dello", "della", "dei", "degli", "delle", "dell'"],
+			["из", "о"],
+		],
+		[
+			["al", "allo", "alla", "ai", "agli", "alle", "all'"],
+			["к", "в", "на"],
+		],
+		[
+			["dal", "dallo", "dalla", "dai", "dagli", "dalle", "dall'"],
+			["от", "из", "с"],
+		],
+		[["nel", "nello", "nella", "nei", "negli", "nelle", "nell'"], ["в"]],
+		[["sul", "sullo", "sulla", "sui", "sugli", "sulle", "sull'"], ["на"]],
+		[["col"], ["с"]],
+		[["è"], ["есть", "является"]],
+		[["e", "ed"], ["и"]],
+		[["si"], ["себя", "-ся"]],
+		[["ci"], ["нас", "там"]],
+		[["c'"], ["там"]],
+		[["sei"], ["есть", "шесть"]],
+		[["io"], ["я"]],
+		[["lui"], ["он"]],
+		[["lei"], ["она", "Вы"]],
+	],
+};
+
+const byKey = (entries: [string[], readonly string[]][]) =>
+	new Map(
+		entries.flatMap(([keys, words]) =>
+			keys.map((key) => [key, words] as const),
+		),
+	);
+
+const WORDS = byKey(ENTRIES);
+const LANG_WORDS = new Map<LangCode, Map<string, readonly string[]>>(
+	[...new Set([...Object.keys(ARTICLES), ...Object.keys(OWN)])].map((code) => {
+		const lang = code as LangCode;
+		const own = OWN[lang] ?? [];
+		const articles = (ARTICLES[lang] ?? "")
+			.split(" ")
+			.filter(Boolean)
+			.filter((a) => !own.some(([keys]) => keys.includes(a)));
+		return [lang, byKey([...own, [articles, [ARTICLE]]])];
+	}),
 );
 
-/** Свои переводы служебного слова (ключ — `dictKey`); не служебное — `undefined`. */
-export const functionWord = (key: string): readonly string[] | undefined =>
-	WORDS.get(key);
+/**
+ * Свои переводы служебного слова (ключ — `dictKey`); не служебное — `undefined`. Язык слова —
+ * по умолчанию английский; у языков без своего списка служебных слов нет.
+ */
+export const functionWord = (
+	key: string,
+	lang: LangCode = "en",
+): readonly string[] | undefined =>
+	lang === "en" ? WORDS.get(key) : LANG_WORDS.get(lang)?.get(key);

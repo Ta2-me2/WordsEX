@@ -221,12 +221,14 @@ async function lookupPhrase(
 /**
  * Статьи для токена: сначала слово как лемма, затем леммы его форм (`left` → left, leave).
  * Первый вариант написания, у которого что-то нашлось, побеждает. Не нашлось — стяжение по
- * частям (`didn't` → do, not). Неизвестное слово — `[]`.
+ * частям (`didn't` → do, not). Неизвестное слово — `[]`. Не английский — `lookupLang` (Я5b).
  */
 export async function lookup(
 	reader: DictReader,
 	token: string,
+	lang: LangCode = "en",
 ): Promise<DictEntry[]> {
+	if (lang !== "en") return lookupLang(reader, token, lang);
 	const variants = phraseVariants(token);
 	if (variants.length) return lookupPhrase(reader, variants);
 	const words = candidates(token).filter(Boolean);
@@ -262,4 +264,137 @@ export function bundleReader(bundle: DictBundle): DictReader {
 			(Object.hasOwn(bundle.forms, form) ? bundle.forms[form] : undefined) ??
 			[],
 	};
+}
+
+// Поиск в словарях других языков (Я5b, DECISIONS п. 282). Слово ищется целиком; нет у найденного
+// русских слов — пробуются разборы: элизия (`qu'on` → que, on), дефис (`est-ce` → est, ce), глагол с
+// местоимением (`farlo` → fare, lo). Побеждает первый разбор с русскими словами; ни у кого их нет —
+// слово целиком, иначе первый найденный разбор.
+
+/** Артикль и местоимение сливаются со словом через апостроф: `l'homme`, `dell'anno`, `qu'on`. */
+const ELISION: ReadonlySet<LangCode> = new Set(["fr", "it"]);
+const ELIDED = /^(\p{L}{1,7})'(\p{L}.*)$/u;
+
+/**
+ * Местоимения на конце глагола (`farlo`, `prendermi`, `dímelo`), длинные первыми. У итальянского
+ * инфинитив теряет `-e` (`far` → fare), у испанского у основы бывает ударение (`dí` → di).
+ */
+const ENCLITICS: Partial<Record<LangCode, readonly string[]>> = {
+	it: [
+		"glielo",
+		"gliela",
+		"glieli",
+		"gliele",
+		"gliene",
+		"melo",
+		"mela",
+		"meli",
+		"mele",
+		"telo",
+		"tela",
+		"selo",
+		"sela",
+		"celo",
+		"cela",
+		"velo",
+		"vela",
+		"mene",
+		"tene",
+		"sene",
+		"cene",
+		"vene",
+		"gli",
+		"lo",
+		"la",
+		"li",
+		"le",
+		"mi",
+		"ti",
+		"ci",
+		"vi",
+		"si",
+		"ne",
+	],
+	es: [
+		"selos",
+		"selas",
+		"selo",
+		"sela",
+		"melo",
+		"mela",
+		"telo",
+		"tela",
+		"nosla",
+		"noslo",
+		"los",
+		"las",
+		"les",
+		"nos",
+		"lo",
+		"la",
+		"le",
+		"me",
+		"te",
+		"se",
+		"os",
+	],
+};
+const ACUTE = /\u0301/g;
+
+const hasRu = (entries: readonly DictEntry[]) =>
+	entries.some((e) => e.senses.some((s) => s.ru.length > 0));
+
+/** Статьи нескольких частей слова без повторов, по порядку частей. */
+async function partsOf(
+	reader: DictReader,
+	parts: readonly string[],
+): Promise<DictEntry[]> {
+	const found = (
+		await Promise.all(parts.map((part) => entriesOf(reader, part)))
+	).flat();
+	return found.filter(
+		(entry, i) => found.findIndex((e) => e.lemma === entry.lemma) === i,
+	);
+}
+
+/** Разборы слова по порядку: каждый — части, которые ищутся отдельно. */
+export function splits(key: string, lang: LangCode): string[][] {
+	const out: string[][] = [];
+	const elided = ELISION.has(lang) ? key.match(ELIDED) : null;
+	// Главное слово — первым: в попапе важнее `homme`, чем `l'`.
+	if (elided?.[1] && elided[2]) out.push([elided[2], `${elided[1]}'`]);
+	if (key.includes("-")) {
+		// `va-t-il`: `t` — вставка для благозвучия, не слово.
+		const parts = key.split("-").filter((p) => p && p !== "t");
+		if (parts.length > 1) out.push(parts);
+	}
+	for (const end of ENCLITICS[lang] ?? []) {
+		if (!key.endsWith(end) || key.length - end.length < 2) continue;
+		const stem = key.slice(0, -end.length);
+		const plain = stem.normalize("NFD").replace(ACUTE, "").normalize("NFC");
+		const verbs =
+			lang === "it" ? [`${stem}e`, stem] : [...new Set([stem, plain])];
+		for (const verb of verbs) out.push([verb, end]);
+	}
+	return out;
+}
+
+async function lookupLang(
+	reader: DictReader,
+	token: string,
+	lang: LangCode,
+): Promise<DictEntry[]> {
+	const key = langKey(lang, token);
+	if (!key) return [];
+	const whole = await entriesOf(reader, key);
+	if (hasRu(whole)) return whole;
+	let fallback: DictEntry[] = whole;
+	for (const parts of splits(key, lang)) {
+		const found = await partsOf(reader, parts);
+		// Глагол с местоимением засчитан, только если глагол нашёлся: `bene` — не `ben` + `e`.
+		if (!(await entriesOf(reader, parts[0] ?? "")).length) continue;
+		if (hasRu(found)) return found;
+		if (!fallback.length) fallback = found;
+	}
+	return fallback;
 }
