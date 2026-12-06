@@ -122,6 +122,55 @@ export const PACK_MB = 80;
 export const chromeNever = (pair: LangPair): boolean =>
 	CHROME_NEVER.has(pair.from) || CHROME_NEVER.has(pair.to);
 
+// Языки значений, где от рода говорящего меняются глаголы, прилагательные или причастия
+// («я устал / устала», «je suis fatigué / fatiguée»); в тайском — вежливые частицы (Я4a).
+const GENDERED: ReadonlySet<LangCode> = new Set([
+	"ar",
+	"cs",
+	"el",
+	"es",
+	"fr",
+	"he",
+	"hi",
+	"hr",
+	"it",
+	"pl",
+	"pt",
+	"ro",
+	"ru",
+	"th",
+	"uk",
+]);
+
+/** Перевод на этот язык зависит от пола говорящего: промпту нужен список персонажей с полом. */
+export const isGendered = (code: LangCode): boolean => GENDERED.has(code);
+
+// Пишутся латиницей: для них правило «латиница — только в именах» бессмысленно.
+const LATIN: ReadonlySet<LangCode> = new Set([
+	"cs",
+	"da",
+	"de",
+	"en",
+	"es",
+	"fi",
+	"fr",
+	"hr",
+	"hu",
+	"id",
+	"it",
+	"nb",
+	"nl",
+	"pl",
+	"pt",
+	"ro",
+	"sv",
+	"tr",
+	"vi",
+]);
+
+/** Язык пишется латиницей. */
+export const isLatinScript = (code: LangCode): boolean => LATIN.has(code);
+
 /** «German → Russian» — пара на языке интерфейса. */
 export const pairName = (pair: LangPair, ui: UiLang): string =>
 	`${langName(pair.from, ui)} → ${langName(pair.to, ui)}`;

@@ -1,0 +1,138 @@
+import {
+	isGendered,
+	isLatinScript,
+	type LangPair,
+	langName,
+} from "../languages";
+
+// Промпты перевода реплик на любой паре (Я4a, F17): шаблоном по образцу проверенных `en → ru`
+// (`prompt.ts`) и `en → en` (`prompt-en.ts`), сами они не меняются. Языки — английскими
+// названиями. Язык дорожки = язык значений — пересказ простым языком, как `en → en`. Схемы, текст
+// запроса и разбор — общие: поле `ru` несёт текст на языке значений.
+//
+// Любая правка здесь — повод поднять `PAIR_PROMPT_VERSION`: кэш этих пар переводился другим промптом.
+
+/** Версия шаблонов: у пар по шаблону — своя, а не версия провайдера (ключ кэша — с хвостом языка). */
+export const PAIR_PROMPT_VERSION = 1;
+
+/** Пара идёт шаблоном: всё, кроме проверенных `en → ru` и `en → en`. */
+export const isTemplatePair = ({ from, to }: LangPair): boolean =>
+	!(from === "en" && (to === "ru" || to === "en"));
+
+const names = ({ from, to }: LangPair) => ({
+	src: langName(from, "en"),
+	dst: langName(to, "en"),
+	simple: from === to,
+});
+
+const IDIOM_KINDS =
+	"idioms, phrasal or separable verbs with a non-literal meaning (where the language has them), set expressions and slang phrases a learner would not understand word by word";
+
+/** Подготовка серии: глоссарий, пол персонажей, синопсис — на языке значений. */
+export function prepSystem(pair: LangPair): string {
+	const { src, dst, simple } = names(pair);
+	if (simple)
+		return `You prepare a ${src} TV episode or video for a ${src} learner who watches by ear and peeks at a simpler version of each line.
+You get its full subtitle text, one line per subtitle, with the speaker name before a colon when it is known.
+
+Return:
+- glossary: names of people, places, organisations, nicknames and recurring terms that a learner may not recognise by ear; "en" is the name as it is written in the subtitles, "ru" is the name as it should be written, and an optional short note in simple ${dst} (who or what it is);
+- characters: every named character with gender "m", "f" or "unknown"${isGendered(pair.to) ? ` — ${dst} words depend on it` : ""};
+- synopsis: 2–3 sentences in simple ${dst} about what happens and the tone (comedy, drama, crude humour and so on).`;
+	return `You prepare a ${src} TV episode or video for translation into ${dst}.
+You get its full subtitle text, one line per subtitle, with the speaker name before a colon when it is known.
+
+Return:
+- glossary: names of people, places, organisations, nicknames and recurring terms; "en" is the name as it is written in the subtitles, "ru" is the ${dst} form a professional subtitler would use consistently (${isLatinScript(pair.to) ? "keep the original spelling" : `transliteration into the ${dst} script`} unless there is an established ${dst} form), and an optional short note in ${dst};
+- characters: every named character with gender "m", "f" or "unknown"${isGendered(pair.to) ? ` — ${dst} verbs and adjectives depend on it` : ""};
+- synopsis: 2–3 sentences in ${dst} about what happens and the tone (comedy, drama, crude humour and so on).`;
+}
+
+/** Правила языка значений, общие для пачки и автосубтитров. */
+function targetRules(pair: LangPair): string[] {
+	const { src, dst } = names(pair);
+	const script = isLatinScript(pair.to)
+		? ""
+		: ` Latin script is allowed only for names the glossary keeps in Latin.`;
+	return [
+		`- ${dst} only. Never leave ${src} words or interjections in "ru": translate them.${script}`,
+		"- Keep the register. Profanity, slang, insults and crude jokes are translated with the same strength. Never soften, censor or skip them.",
+		"- Names and terms: follow the glossary.",
+		...(isGendered(pair.to)
+			? [
+					`- Pick the gender of ${dst} verbs, adjectives and forms of address from the character list and the speaker of each line.`,
+				]
+			: []),
+	];
+}
+
+function idiomRule(dst: string, where: "subtitle" | "phrase"): string {
+	return `- Idioms: mark ${IDIOM_KINDS}. Do not mark single ordinary words, a lone swear word, or phrases that mean exactly what their words say. For each one return "expr" — its words exactly as they are written in the ${where}, in the same order (if other words split the expression, leave them out), and "meaning" — a short explanation in ${dst}. Most ${where}s have no idioms: return an empty list.`;
+}
+
+/** Пачка субтитров от людей: перевод или, при `X → X`, пересказ простым языком. */
+export function batchSystem(pair: LangPair): string {
+	const { src, dst, simple } = names(pair);
+	if (simple)
+		return `You rewrite ${src} subtitles of a TV episode or video in simple ${dst} for a learner who watches by ear and peeks at the simpler version.
+
+Rules:
+- Rewrite every subtitle in the "Translate" section. Each one starts with a line "#<id>"; return that id without the "#" sign (for "#12" the id is "12"). Subtitles in the "Context" sections are only there to help you understand the scene: never rewrite or return them.
+- "ru" is the simple version: plain, everyday ${dst} a B1 learner understands, as short as a good subtitle. Spell out contractions and dropped sounds, replace slang, idioms and set expressions with plain words, make implied meaning clear. Keep the meaning and tone.
+- If a subtitle is already plain, return it almost as it is. Never translate into another language.
+- Keep the register. Profanity, insults and crude jokes keep the same strength in plain words. Never soften, censor or skip them.
+- Names and terms: follow the glossary.
+- A subtitle with several lines is a dialogue: each line is a different speaker. Return "ru" with the same number of lines in the same order, separated by "\\n". Never merge the lines of a dialogue.
+${idiomRule(`simple ${dst}`, "subtitle")}`;
+	return `You translate ${src} subtitles of a TV episode or video into ${dst} for a learner who watches by ear and peeks at the translation.
+
+Rules:
+- Translate every subtitle in the "Translate" section. Each one starts with a line "#<id>"; return that id without the "#" sign (for "#12" the id is "12"). Subtitles in the "Context" sections are only there to help you understand the scene: never translate or return them.
+- "ru" is the ${dst} translation: natural spoken ${dst}, as short as a good subtitle. Convey meaning and tone, not word order.
+${targetRules(pair).join("\n")}
+- A subtitle with several lines is a dialogue: each line is a different speaker. Return "ru" with the same number of lines in the same order, separated by "\\n". Never merge the lines of a dialogue.
+${idiomRule(dst, "subtitle")}`;
+}
+
+const ASR_SPLIT = `- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. A phrase must never be longer than 25 words: it has to fit three lines of a subtitle. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or translate them.
+- "text" is the phrase with punctuation and capital letters. Keep every word exactly as it is, in the same order: never add, drop, change, merge or fix words, even if they look misrecognised.`;
+
+/** Автосубтитры: модель режет поток на фразы и переводит (или пересказывает) каждую. */
+export function asrSystem(pair: LangPair): string {
+	const { src, dst, simple } = names(pair);
+	const intro = simple
+		? `You rewrite ${src} automatic captions of a video in simple ${dst} for a learner who watches by ear and peeks at the simpler version.`
+		: `You translate ${src} automatic captions of a video into ${dst} for a learner who watches by ear and peeks at the translation.`;
+	const rules = simple
+		? [
+				`- "ru" is the simple version of that phrase: plain, everyday ${dst} a B1 learner understands, as short as a good subtitle. Spell out contractions and dropped sounds, replace slang, idioms and set expressions with plain words. Keep the meaning and tone. Never translate into another language.`,
+				"- Keep the register. Profanity, insults and crude jokes keep the same strength. Never soften, censor or skip them.",
+				"- Names and terms: follow the glossary.",
+				idiomRule(`simple ${dst}`, "phrase"),
+			]
+		: [
+				`- "ru" is the ${dst} translation of that phrase: natural spoken ${dst}, as short as a good subtitle. Convey meaning and tone, not word order.`,
+				...targetRules(pair),
+				idiomRule(dst, "phrase"),
+			];
+	return `${intro}
+
+The "Translate" section is a stream of recognised speech: the words are right, but sentence boundaries are unreliable and punctuation may be missing.
+
+Rules:
+${ASR_SPLIT}
+${rules.join("\n")}`;
+}
+
+/** Деление перевода длинной фразы автосубтитров по частям оригинала. */
+export function divideSystem(pair: LangPair): string {
+	const { src, dst, simple } = names(pair);
+	const version = simple
+		? `a simpler ${dst} version of the whole sentence`
+		: `its ${dst} translation`;
+	return `You get one ${src} sentence cut into numbered parts and ${version}.
+
+Split the ${simple ? "simpler version" : "translation"} into the same number of parts, so that each part says what the original part with the same number says. Keep its words and their order; only choose where to cut. When the word order differs, move as little as possible.
+
+Return "parts": exactly one non-empty string per original part, in order.`;
+}

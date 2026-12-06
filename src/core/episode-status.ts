@@ -139,14 +139,7 @@ export function translationText(status: EpisodeStatus): string | null {
 					)
 				: "";
 			const of = t("of", "из");
-			// Облачный выбран, а с этого языка пока переводит Chrome (Я3).
-			const later = state.cloudLater
-				? t(
-						` (${state.cloudLater.by} from ${langName(state.cloudLater.lang, uiLang.value)} will come in a later version)`,
-						` (${state.cloudLater.by} для языка «${langName(state.cloudLater.lang, uiLang.value)}» — в следующих версиях)`,
-					)
-				: "";
-			return `${state.by ?? "Chrome"}: ${translated} ${of} ${subtitles.cues}${done}${spare}${later}`;
+			return `${state.by ?? "Chrome"}: ${translated} ${of} ${subtitles.cues}${done}${spare}`;
 		}
 		case "confirm":
 			return t(
@@ -193,13 +186,6 @@ export function translationText(status: EpisodeStatus): string | null {
 				`the ${state.vendor ?? "provider"} key didn’t work`,
 				`ключ ${state.vendor ?? "провайдера"} не подошёл`,
 			);
-		case "later": {
-			const name = langName(state.lang, uiLang.value);
-			return t(
-				`${name}: translation will come in a later version`,
-				`${name}: перевод появится в следующих версиях`,
-			);
-		}
 	}
 }
 

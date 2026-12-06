@@ -392,18 +392,7 @@ export type PackState =
 	  }
 	| { kind: "needs-download"; pair?: LangPair; mb?: number }
 	| { kind: "downloading"; progress: number; pair?: LangPair }
-	/**
-	 * Облачный выбран, дорожка не на английском, а Chrome эту пару не переводит: облачный перевод
-	 * с этого языка — с Я4a. Не переводим вовсе — плохой перевод лёг бы в кэш дорожки.
-	 */
-	| { kind: "later"; lang: LangCode }
-	| {
-			kind: "ready";
-			by?: string;
-			name?: string;
-			/** Облачный выбран, но с этого языка переводит Chrome, облачный — с Я4a. */
-			cloudLater?: { lang: LangCode; by: string };
-	  }
+	| { kind: "ready"; by?: string; name?: string }
 	| {
 			kind: "confirm";
 			by: string;
@@ -421,7 +410,14 @@ export type TranslatorChoice =
 	| { kind: "loading" }
 	| { kind: "pack"; to?: LangCode }
 	| { kind: "needs-key"; vendor?: string; setup?: true }
-	| { kind: "cloud"; translator: Translator; confirm?: boolean };
+	| {
+			kind: "cloud";
+			/** Переводчик пары с английского: слой 2 попапа (`cloudOf`). */
+			translator: Translator;
+			/** Переводчик пары «язык дорожки → язык значений» (Я4a); нет — `translator`. */
+			forLang?: (from: LangCode) => Translator;
+			confirm?: boolean;
+	  };
 
 export interface TranslationControl {
 	status: Signal<PackState>;
@@ -713,23 +709,9 @@ export function createTranslation(deps: {
 				kind: "bad-key",
 				...vendorOf(choice.translator.info.vendor),
 			};
-		else if (pair.from !== "en") {
-			// Облачный с этого языка — с Я4a (решение пользователя 05.12.2026): пока переводит
-			// Chrome той же пары, у него свой ключ кэша. Chrome не может — «позже».
-			const cloud = choice.translator;
-			const by = cloud.info.label ?? cloud.info.provider;
-			if (packState.kind === "unsupported" || packState.kind === "unavailable")
-				status.value = { kind: "later", lang: pair.from };
-			else {
-				next = ready;
-				usingPack = true;
-				status.value =
-					packState.kind === "ready"
-						? { kind: "ready", cloudLater: { lang: pair.from, by } }
-						: packStatus(pair);
-			}
-		} else {
-			const cloud = choice.translator;
+		else {
+			// Облачный переводит пару дорожки (Я4a): у каждой пары свой переводчик и свой кэш.
+			const cloud = choice.forLang?.(pair.from) ?? choice.translator;
 			const by = cloud.info.label ?? cloud.info.provider;
 			const state = gateFor(cloud, choice.confirm ?? false);
 			if (state === "yes") {

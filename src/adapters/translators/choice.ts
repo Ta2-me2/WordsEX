@@ -1,9 +1,10 @@
 import { type ReadonlySignal, signal } from "@preact/signals";
 import { browser } from "#imports";
 import { MEANINGS_KEY, meaningsOf } from "../../core/i18n";
+import type { LangCode } from "../../core/languages";
 import type { Translator } from "../../core/ports";
 import type { TranslatorChoice } from "../../core/translate-runner";
-import type { TranslatorInfo } from "../../core/translation";
+import { pairInfo, type TranslatorInfo } from "../../core/translation";
 import {
 	ANTHROPIC_KEY,
 	CUSTOM_KEY,
@@ -44,6 +45,9 @@ export const TRANSLATOR_SETTINGS = [
  * Chrome переводит пару «язык дорожки → язык значений» (Я3): `to` — язык значений. Пару, которую
  * Chrome не переводит (`en → en`, ka, kk), решает runner — он знает язык дорожки: «нужен ключ»
  * рекомендуемого Gemini, без тихого перехода на облако, которое не выбирали.
+ *
+ * Облачный тоже переводит пару (Я4a): `forLang(язык дорожки)` — переводчик этой пары, `translator` —
+ * пары с английского (слой 2 попапа).
  */
 export function chooseTranslator(
 	values: Record<string, unknown>,
@@ -52,14 +56,9 @@ export function chooseTranslator(
 	const ask = values[PAID_CONFIRM_KEY] !== false;
 	const provider = values[PROVIDER_KEY];
 	const meanings = meaningsOf(values[MEANINGS_KEY]);
-	const lang = meanings === "en" ? ({ lang: "en" } as const) : {};
+	const paired = pairedCloud(meanings, cloud);
 	if (provider === "anthropic")
-		return withKey(
-			values[ANTHROPIC_KEY],
-			{ ...CLAUDE_INFO, ...lang },
-			ask,
-			cloud,
-		);
+		return withKey(values[ANTHROPIC_KEY], CLAUDE_INFO, ask, paired);
 	if (provider === "gemini") {
 		const model = values[GEMINI_MODEL_KEY];
 		const free = isGeminiFree(values[GEMINI_FREE_KEY]);
@@ -67,15 +66,28 @@ export function chooseTranslator(
 			isGeminiModel(model) ? model : DEFAULT_GEMINI_MODEL,
 			free,
 		);
-		return withKey(
-			values[GEMINI_KEY],
-			{ ...info, ...lang },
-			ask && !free,
-			cloud,
-		);
+		return withKey(values[GEMINI_KEY], info, ask && !free, paired);
 	}
-	if (provider === "custom") return chooseCustom(values, ask, lang, cloud);
+	if (provider === "custom") return chooseCustom(values, ask, paired);
 	return { kind: "pack", to: meanings };
+}
+
+/** Облачный выбор по `info` провайдера: переводчики пар «язык дорожки → `meanings`». */
+type Paired = (
+	info: TranslatorInfo,
+	confirm: boolean,
+) => Extract<TranslatorChoice, { kind: "cloud" }>;
+
+function pairedCloud(
+	meanings: LangCode,
+	cloud: (info: TranslatorInfo) => Translator,
+): Paired {
+	return (info, confirm) => ({
+		kind: "cloud",
+		translator: cloud(pairInfo(info, { from: "en", to: meanings })),
+		forLang: (from) => cloud(pairInfo(info, { from, to: meanings })),
+		confirm,
+	});
 }
 
 /**
@@ -86,8 +98,7 @@ export function chooseTranslator(
 function chooseCustom(
 	values: Record<string, unknown>,
 	ask: boolean,
-	lang: { lang?: "en" },
-	cloud: (info: TranslatorInfo) => Translator,
+	paired: Paired,
 ): TranslatorChoice {
 	const url = values[CUSTOM_URL_KEY];
 	const m = values[CUSTOM_MODEL_KEY];
@@ -95,22 +106,22 @@ function chooseCustom(
 	const model = typeof m === "string" ? m.trim() : "";
 	if (!base || !model)
 		return { kind: "needs-key", vendor: "Custom API", setup: true };
-	const info: TranslatorInfo = { ...customInfo(base, model), ...lang };
+	const info = customInfo(base, model);
 	const key = values[CUSTOM_KEY];
 	if (!isThisMac(base) && !(typeof key === "string" && key.trim()))
 		return { kind: "needs-key", ...(info.vendor && { vendor: info.vendor }) };
-	return { kind: "cloud", translator: cloud(info), confirm: ask };
+	return paired(info, ask);
 }
 
 function withKey(
 	key: unknown,
 	info: TranslatorInfo,
 	confirm: boolean,
-	cloud: (info: TranslatorInfo) => Translator,
+	paired: Paired,
 ): TranslatorChoice {
 	if (typeof key !== "string" || !key.trim())
 		return { kind: "needs-key", ...(info.vendor && { vendor: info.vendor }) };
-	return { kind: "cloud", translator: cloud(info), confirm };
+	return paired(info, confirm);
 }
 
 /**

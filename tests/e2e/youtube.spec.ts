@@ -86,16 +86,18 @@ async function openFakeYoutube(
 			// Сбой pot (этап 26): пустое тело вместо субтитров.
 			if (v === "e2pot" || v === "e2dead")
 				return route.fulfill({ contentType: "application/json", body: "" });
-			// Блок Я (Я2a): немецкие реплики по `lang=de`.
-			if (v?.startsWith("e2ya-"))
+			// Блок Я (Я2a): немецкие реплики по `lang=de`, испанские (Я4a) — по `lang=es`.
+			if (v?.startsWith("e2ya-")) {
+				const lang = url.searchParams.get("lang");
 				return route.fulfill({
 					contentType: "application/json",
 					body: fixture(
-						url.searchParams.get("lang") === "de"
-							? "e2e-cues-de.json3"
+						lang === "de" || lang === "es"
+							? `e2e-cues-${lang}.json3`
 							: "e2e-cues.json3",
 					),
 				});
+			}
 			if (v === "e2song")
 				return route.fulfill({
 					contentType: "application/json",
@@ -7525,35 +7527,133 @@ test("Я3: Chrome не переводит пару — честно «нужен
 	});
 });
 
-test("Я3: ключ Gemini, немецкий ролик — переводит Chrome, облачный для немецкого позже", async () => {
+// Я4a: облачный переводит реплики на любой паре сам — шаблоном пары, свой ключ кэша с языком значений.
+const GEMINI_DE = `${DE_TRACK}:gemini:gemini-3.5-flash-lite:1:ru`;
+const geminiDeCues = async (context: BrowserContext) =>
+	((await readDb(context, "translations", GEMINI_DE))?.byCue ?? {}) as Record<
+		string,
+		CueRow
+	>;
+
+test("Я4a: ключ Gemini, немецкий ролик — переводит Gemini de→ru промптом пары", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const api = await fakeGeminiApi(context);
 		await chooseProvider(context, id, "gemini", GEMINI_KEY);
 		await storeSettings(context, { [LEARNING]: ["de"] });
-		const { page } = await openFakeYoutube(context, true, {
+		const { page, logs } = await openFakeYoutube(context, true, {
 			id: "e2ya-de",
 			ready: deReady("e2ya-de"),
 		});
 		await expect
 			.poll(() => translatorStatus(page))
-			.toBe(
-				"Translation: Chrome (Gemini 3.5 Flash-Lite from German will come in a later version)",
-			);
-		await expect.poll(() => translatedLines(page)).toBe(5);
+			.toBe("Translation: Gemini 3.5 Flash-Lite");
+		// Счётчик строк на странице — у подделки Chrome; облачный виден по логу перевода.
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`перевод ${DE_TRACK}: из кэша 0, переведено 5`);
 		await peekGerman(page);
-		await expect(ruText(page)).toHaveText("ru: Was ist das?");
-		expect(api).toEqual({
-			prepare: 0,
-			batch: 0,
-			lookup: 0,
-			explain: 0,
-			chat: 0,
-		});
+		await expect(ruText(page)).toHaveText("gemini: Was ist das?");
+		expect(api.prepare).toBe(1);
+		expect(api.batch).toBe(1);
+		// Промпты — шаблон пары: немецкий → русский, а не английский оригинал.
+		expect(api.systems.length).toBe(2);
+		for (const system of api.systems) {
+			expect(system).toContain("German");
+			expect(system).toContain("Russian");
+			expect(system).not.toContain("English");
+		}
 		const rows = await readAll(context, "translations");
 		expect(
 			rows
 				.map((r) => String(r.key))
 				.filter((k) => k.startsWith("youtube:e2ya-de")),
-		).toEqual([`${DE_TRACK}:chrome:de-ru:1`]);
+		).toEqual([GEMINI_DE]);
+		// Идиома пачки ложится на немецкие слова.
+		expect((await geminiDeCues(context))["2"]?.idioms).toEqual([
+			expect.objectContaining({ expr: "Was ist" }),
+		]);
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Gemini 3.5 Flash-Lite: 5 of 5 — done",
+		);
+	});
+});
+
+test("Я4a: испанский ролик, Meanings in English — Gemini es→en, свой ключ", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		await storeSettings(context, {
+			[LEARNING]: ["es"],
+			"words-ex:meanings": "en",
+		});
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-es",
+			ready: "5 фраз для e2ya-es (youtube:e2ya-es:es.human)",
+		});
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2ya-es:es.human: из кэша 0, переведено 5");
+		await setTime(page, 8500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("¿Qué es esto?");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("gemini: ¿Qué es esto?");
+		for (const system of api.systems) {
+			expect(system).toContain("Spanish");
+			expect(system).toContain("English");
+			expect(system).not.toContain("simple");
+		}
+		const rows = await readAll(context, "translations");
+		expect(
+			rows
+				.map((r) => String(r.key))
+				.filter((k) => k.startsWith("youtube:e2ya-es")),
+		).toEqual(["youtube:e2ya-es:es.human:gemini:gemini-3.5-flash-lite:1:en"]);
+	});
+});
+
+test("Я4a: Gemini отказал на немецкой пачке — запасной Chrome той же пары", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeGeminiApi(context, { refuse: true });
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("из кэша 0, переведено 0, запасной 5");
+		expect((await geminiDeCues(context))["2"]).toEqual({
+			ru: "ru: Was ist das?",
+			idioms: [],
+			fallback: "refusal",
+		});
+		await peekGerman(page);
+		await expect(page.getByTestId("fallback-tip")).toContainText(
+			"refused to translate",
+		);
+	});
+});
+
+test("Я4a: вопрос о цене на немецком ролике; «да» — переводит Gemini", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY, { ask: true });
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		const ask = page.locator("#words-ex-controls").getByTestId("confirm");
+		await expect(ask).toBeVisible();
+		expect(api.batch).toBe(0);
+		await ask.getByTestId("confirm-yes").click();
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`перевод ${DE_TRACK}: из кэша 0, переведено 5`);
+		await peekGerman(page);
+		await expect(ruText(page)).toHaveText("gemini: Was ist das?");
 	});
 });

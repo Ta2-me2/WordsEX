@@ -1338,6 +1338,30 @@ test("Я2b, Я3: звучит немецкий оригинал — немецк
 	});
 });
 
+test("Я4a: ключ Gemini, немецкий оригинал — переводит Gemini de→ru", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", "AIza-e2e-0000");
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		await openFakeNetflix(context, true, {
+			watch: "1004",
+			query: "?audio=de",
+			ready: deReady,
+		});
+		const panel = await openEpisodePanel(context, id, "netflix:1004");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Gemini 3.5 Flash-Lite: 5 of 5 — done",
+		);
+		const row = await readDb(
+			context,
+			"translations",
+			"netflix:1004:de.cc:gemini:gemini-3.5-flash-lite:1:ru",
+		);
+		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
+		expect(api.systems.every((s) => s.includes("German"))).toBe(true);
+	});
+});
+
 test("Я2b: звучит дубляж — английская и подсказка об оригинале; сменили озвучку — немецкие CC", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		await storeSettings(context, { [LEARNING]: ["de", "en"] });

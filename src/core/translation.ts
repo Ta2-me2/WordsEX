@@ -1,6 +1,8 @@
 import { coveredByLlm, llmPhrases, wordCount } from "./asr";
 import type { Cue } from "./cues";
 import { t, uiLang } from "./i18n";
+import { isLangCode, type LangCode, type LangPair } from "./languages";
+import { isTemplatePair, PAIR_PROMPT_VERSION } from "./llm/prompt-pair";
 
 /** Кто переводит (F14): по провайдеру, модели и версии промпта живёт кэш. */
 export interface TranslatorInfo {
@@ -22,10 +24,15 @@ export interface TranslatorInfo {
 	/** Цена за 1M токенов (F14); есть только у платных. */
 	price?: Price;
 	/**
-	 * Язык значений (27h): `en` — пересказ простым английским и ответы по-английски. Нет — русский:
-	 * так у прежних переводов тот же ключ кэша.
+	 * Язык значений (27h, Я4a): `en` — пересказ простым английским и ответы по-английски. Нет —
+	 * русский: так у прежних переводов тот же ключ кэша.
 	 */
-	lang?: "en";
+	lang?: LangCode;
+	/**
+	 * Язык дорожки (Я4a): есть — реплики переводятся шаблоном пары (`prompt-pair.ts`). Нет —
+	 * английский, проверенные промпты `en → ru` и `en → en`.
+	 */
+	from?: LangCode;
 	/** Custom API (27i): нормализованный адрес сервера; входит в ключ кэша. */
 	endpoint?: string;
 }
@@ -185,9 +192,31 @@ export interface ChatRequest extends SceneRequest {
 export const LOOKUP_CONTEXT = 1;
 export const EXPLAIN_CONTEXT = 3;
 
-/** Запись перевода на этом языке значений (27h): английские — с хвостом `:en` в ключе. */
-export const recordLang = (record: { key: string }): "ru" | "en" =>
-	record.key.endsWith(":en") ? "en" : "ru";
+/**
+ * Язык значений записи перевода (27h, Я4a): хвост ключа — код языка (`:en`, `:de`, у пар по
+ * шаблону и `:ru`); хвоста нет — русский, как у прежних `en → ru`.
+ */
+export function recordLang(record: { key: string }): LangCode {
+	const tail = record.key.slice(record.key.lastIndexOf(":") + 1);
+	return isLangCode(tail) ? tail : "ru";
+}
+
+/**
+ * Переводчик реплик на пару «язык дорожки → язык значений» (Я4a): `en → ru` — `base` как есть,
+ * `en → en` — с `lang: "en"`, как в 27h; другие пары — шаблоном, со своей версией промпта и языком
+ * значений в ключе кэша всегда, даже русским.
+ */
+export function pairInfo(base: TranslatorInfo, pair: LangPair): TranslatorInfo {
+	const { lang: _lang, from: _from, ...rest } = base;
+	if (!isTemplatePair(pair))
+		return pair.to === "en" ? { ...rest, lang: "en" } : rest;
+	return {
+		...rest,
+		from: pair.from,
+		lang: pair.to,
+		promptVersion: PAIR_PROMPT_VERSION,
+	};
+}
 
 /** Модель в ключе кэша: у Custom API — вместе с адресом, у одной модели на разных серверах кэш свой. */
 const modelPart = (info: TranslatorInfo) =>
@@ -346,9 +375,7 @@ export type PackKind =
 	| "ready"
 	| "needs-key"
 	| "bad-key"
-	| "confirm"
-	/** Дорожка не на английском: перевод с её языка — с Я3–Я4a. */
-	| "later";
+	| "confirm";
 
 export interface TranslationView {
 	text: string;
@@ -447,8 +474,6 @@ function noteFor(pack: PackKind, vendor = "provider", setup?: boolean): string {
 			return `The ${vendor} key didn't work — check it in Words EX settings`;
 		case "confirm":
 			return "Answer the Words EX question about translation";
-		case "later":
-			return "Translation from this language will come in a later version";
 		default:
 			return "Translating…";
 	}

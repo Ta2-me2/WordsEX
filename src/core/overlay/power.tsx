@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import LOGO from "../../assets/logo-96.png?inline";
 import { type AudioPrompt, leftText } from "../audio-prompt";
 import { mbText, plural, t, uiLang } from "../i18n";
-import { type LangPair, langName, PACK_MB, pairName } from "../languages";
+import { type LangPair, PACK_MB, pairName } from "../languages";
 import type { PowerState } from "../power-state";
 import type { PackState, TranslationControl } from "../translate-runner";
 import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
@@ -131,14 +131,6 @@ export function packText(state: PackState): string {
 				`Перевод: скачивается ${Math.round(state.progress * 100)} %`,
 			);
 		case "ready":
-			if (state.cloudLater) {
-				const { by, lang } = state.cloudLater;
-				const name = langName(lang, uiLang.value);
-				return t(
-					`Translation: Chrome (${by} from ${name} will come in a later version)`,
-					`Перевод: Chrome (${by} для языка «${name}» — в следующих версиях)`,
-				);
-			}
 			return state.by
 				? t(`Translation: ${state.by}`, `Перевод: ${state.by}`)
 				: t("Translation ready", "Перевод готов");
@@ -166,13 +158,6 @@ export function packText(state: PackState): string {
 			);
 		case "confirm":
 			return confirmText(state);
-		case "later": {
-			const name = langName(state.lang, uiLang.value);
-			return t(
-				`${name}: translation will come in a later version`,
-				`${name}: перевод появится в следующих версиях`,
-			);
-		}
 	}
 }
 
