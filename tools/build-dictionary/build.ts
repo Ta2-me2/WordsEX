@@ -130,13 +130,16 @@ function sensesOf(entry: WiktEntry, pos: string): DictSense[] {
 }
 
 /** Первые значения каждой части речи по очереди: глагол `run` не вытесняет существительное. */
-function firstSenses(senses: DictSense[]): DictSense[] {
+export function firstSenses<T extends { pos: string }>(
+	senses: T[],
+	max = MAX_SENSES,
+): T[] {
 	const byPos = Map.groupBy(senses, (sense) => sense.pos);
-	const out: DictSense[] = [];
-	for (let i = 0; out.length < MAX_SENSES && out.length < senses.length; i++)
+	const out: T[] = [];
+	for (let i = 0; out.length < max && out.length < senses.length; i++)
 		for (const list of byPos.values()) {
 			const sense = list[i];
-			if (sense && out.length < MAX_SENSES) out.push(sense);
+			if (sense && out.length < max) out.push(sense);
 		}
 	return out;
 }

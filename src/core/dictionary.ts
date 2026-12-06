@@ -1,5 +1,7 @@
-// Офлайн-словарь EN→RU (SPEC §5 «Словарь», F5): статьи английского Викисловаря с русскими
-// переводами и словоформы (ran → run) вместо лемматизатора. Собирает `tools/build-dictionary`.
+// Офлайн-словари (SPEC §5 «Словарь», F5): статьи английского Викисловаря с русскими переводами и
+// словоформы (ran → run) вместо лемматизатора. Английский — свой файл (этап 13), 27 других языков с
+// пробелами — `dictionaries/<язык>` (Я5). Собирает `tools/build-dictionary`.
+import type { LangCode } from "./languages";
 
 /** Значение статьи: английская подпись из таблицы переводов и русские слова к ней. */
 export interface DictSense {
@@ -11,10 +13,48 @@ export interface DictSense {
 export interface DictEntry {
 	/** В нижнем регистре: `i`, `run`, `give up`. */
 	lemma: string;
+	/** Написание статьи, если оно не равно ключу: немецкое `Haus` при ключе `haus` (не у английского). */
+	head?: string;
+	/** Род существительного: `m`, `f`, `n`, `c` (общий), несколько — через `/` (`m/n`). */
+	g?: string;
 	ipa?: string;
 	pos: string[];
 	senses: DictSense[];
 }
+
+/**
+ * Языки со своим словарём (Я5): языки Words с пробелами, кроме английского — у него свой файл.
+ * Японский, китайский и тайский — Я9. Порядок — как `LANG_CODES`.
+ */
+export const DICT_LANGS: readonly LangCode[] = [
+	"ar",
+	"cs",
+	"da",
+	"de",
+	"el",
+	"es",
+	"fi",
+	"fr",
+	"he",
+	"hi",
+	"hr",
+	"hu",
+	"id",
+	"it",
+	"ka",
+	"kk",
+	"ko",
+	"nb",
+	"nl",
+	"pl",
+	"pt",
+	"ro",
+	"ru",
+	"sv",
+	"tr",
+	"uk",
+	"vi",
+];
 
 /** Файл словаря в расширении: статьи по лемме и формы → леммы (`left → [leave]`). */
 export interface DictBundle {
@@ -40,6 +80,31 @@ export interface DictReader {
 /** Ключ словаря: нижний регистр, типографский апостроф — прямой. */
 export const dictKey = (word: string) =>
 	word.toLowerCase().replace(/’/g, "'").trim();
+
+// Знаки, которых в субтитрах нет, а в Викисловаре есть (Я5, DECISIONS п. 281): ударения в русском,
+// украинском и казахском (`до́ма`), огласовки и татвиль в арабском, никуд в иврите, тоны и долгота в
+// хорватском (`kȕća`). Буквы с ними (`ё`, `й`, `ć`, `č`) остаются.
+const STRESS = /[\u0300\u0301]/g;
+const HARAKAT = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
+const NIQQUD = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g;
+const TONES = /[\u0300\u0304\u030F\u0311]/g;
+const TONE_ACUTE = /([aeiouAEIOUrR])\u0301/g;
+
+const MARKS: Partial<Record<LangCode, (nfd: string) => string>> = {
+	ru: (w) => w.replace(STRESS, ""),
+	uk: (w) => w.replace(STRESS, ""),
+	kk: (w) => w.replace(STRESS, ""),
+	ar: (w) => w.replace(HARAKAT, ""),
+	he: (w) => w.replace(NIQQUD, ""),
+	hr: (w) => w.replace(TONES, "").replace(TONE_ACUTE, "$1"),
+};
+
+/** Ключ словаря языка: `dictKey` и без знаков, которых нет в субтитрах. У английского — ровно `dictKey`. */
+export function langKey(lang: LangCode, word: string): string {
+	const key = dictKey(word);
+	const strip = MARKS[lang];
+	return strip ? strip(key.normalize("NFD")).normalize("NFC") : key;
+}
 
 // Разговорные написания без русских переводов в Викисловаре → слово, у которого они есть
 // (этап 13b: частые промахи на тестовом наборе).
