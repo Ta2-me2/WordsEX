@@ -11,6 +11,7 @@ import {
 	uiLang,
 } from "../../core/i18n";
 import {
+	answersReady,
 	LANG_CODES,
 	type LangCode,
 	langName,
@@ -197,10 +198,9 @@ function Sheet({ onClose }: { onClose(): void }) {
 							label={t("Meanings in", "Значения на")}
 							testId="language-meanings"
 							text={langName(meanings, ui)}
-							options={MEANINGS_READY.map((id) => ({
-								id,
-								label: langName(id, ui),
-							}))}
+							options={sortedCodes(ui)
+								.filter((id) => MEANINGS_READY.includes(id))
+								.map((id) => ({ id, label: langName(id, ui) }))}
 							selected={(id) => id === meanings}
 							onPick={setMeanings}
 						/>
@@ -212,6 +212,11 @@ function Sheet({ onClose }: { onClose(): void }) {
 							"Lines are retold in simple English; word meanings and AI answers are in English. Needs a Gemini or Claude key.",
 							"Реплики пересказываются простым английским, значения слов и ответы ИИ — по-английски. Нужен ключ Gemini или Claude.",
 						)}
+					</p>
+				)}
+				{!answersReady(meanings) && (
+					<p class="footnote" data-testid="language-later-note">
+						{meaningsNote(meanings, learning, ui)}
 					</p>
 				)}
 				<div class="actions">
@@ -226,6 +231,30 @@ function Sheet({ onClose }: { onClose(): void }) {
 				</div>
 			</div>
 		</div>
+	);
+}
+
+/**
+ * Язык значений не русский и не английский (Я4a-2): значения слов — строкой переводчика, ответы
+ * ИИ — позже (Я4b). Совпал с изучаемым — реплики на нём пересказываются простым языком.
+ */
+function meaningsNote(
+	meanings: LangCode,
+	learning: readonly LangCode[],
+	ui: UiLang,
+): string {
+	const name = langName(meanings, ui);
+	const same = learning.includes(meanings)
+		? t(
+				` Lines in ${name} are retold in simple ${name} — needs a Gemini or Claude key.`,
+				` Реплики на языке «${name}» пересказываются простым языком — нужен ключ Gemini или Claude.`,
+			)
+		: "";
+	return (
+		t(
+			`Word meanings come from the translator; AI explanations and chat in ${name} will come in a later version.`,
+			`Значения слов — от переводчика; объяснения и чат ИИ на языке «${name}» — в следующих версиях.`,
+		) + same
 	);
 }
 

@@ -637,6 +637,6 @@ export async function collectSubtitles(
 		lines,
 		marked: markedTerms(lines, found, terms),
 		fresh: shiftTerms(freshTerms(own), shift),
-		...(lang === "en" && { lang: "en" as const }),
+		...(lang !== "ru" && { lang }),
 	};
 }

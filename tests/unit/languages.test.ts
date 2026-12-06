@@ -5,6 +5,7 @@ import { learningOf, meaningsOf } from "../../src/core/i18n";
 import { knownTerms } from "../../src/core/known";
 import { presentTerms } from "../../src/core/known-sync";
 import {
+	answersReady,
 	chromeCode,
 	chromeNever,
 	isLangCode,
@@ -129,11 +130,21 @@ describe("настройки языка", () => {
 		expect(learningOf(["de"])).toEqual(["de"]);
 	});
 
-	it("значения: пока только English и Russian", () => {
-		expect(MEANINGS_READY).toEqual(["en", "ru"]);
+	// Я4a-2: облачный перевод знает любую пару — значения на любом из 31.
+	it("значения: все 31 язык, мусор — русский", () => {
+		expect(MEANINGS_READY).toEqual(LANG_CODES);
 		expect(meaningsOf("en")).toBe("en");
 		expect(meaningsOf("ru")).toBe("ru");
-		expect(meaningsOf("de")).toBe("ru");
+		expect(meaningsOf("de")).toBe("de");
+		expect(meaningsOf("xx")).toBe("ru");
+		expect(meaningsOf(undefined)).toBe("ru");
+	});
+
+	it("ответы ИИ по реплике — пока только на русском и английском (Я4b)", () => {
+		expect(answersReady("ru")).toBe(true);
+		expect(answersReady("en")).toBe(true);
+		expect(answersReady("de")).toBe(false);
+		expect(answersReady("ja")).toBe(false);
 	});
 });
 

@@ -88,6 +88,16 @@ function englishCard(word: string, entries: readonly DictEntry[]): WordCard {
 }
 
 /**
+ * Значения не на русском и не на английском (Я4a-2): у словаря их нет, русские слова тут — чужие.
+ * Артикль — пометкой, остальное — `unknown`: строку даст переводчик (п. 269).
+ */
+function otherCard(word: string): WordCard {
+	return functionWord(dictKey(word))?.[0] === ARTICLE
+		? { kind: "note", word, note: "article" }
+		: { kind: "unknown", word };
+}
+
+/**
  * Слово как в реплике и его статьи (`lookup`) → 1–3 перевода. Служебные слова — свои переводы,
  * а не словарные (`function-words.ts`). Нет переводов — `unknown`. Значения по-английски (27h) —
  * короткие определения из той же статьи.
@@ -98,6 +108,7 @@ export function wordCard(
 	lang: LangCode = "ru",
 ): WordCard {
 	if (lang === "en") return englishCard(word, entries);
+	if (lang !== "ru") return otherCard(word);
 	const own = functionWord(dictKey(word));
 	if (own?.[0] === ARTICLE) return { kind: "note", word, note: ARTICLE };
 	if (own) return { kind: "words", word, words: [...own] };

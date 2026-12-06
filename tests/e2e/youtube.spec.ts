@@ -86,13 +86,13 @@ async function openFakeYoutube(
 			// Сбой pot (этап 26): пустое тело вместо субтитров.
 			if (v === "e2pot" || v === "e2dead")
 				return route.fulfill({ contentType: "application/json", body: "" });
-			// Блок Я (Я2a): немецкие реплики по `lang=de`, испанские (Я4a) — по `lang=es`.
+			// Блок Я (Я2a): немецкие реплики по `lang=de`, испанские и французские (Я4a) — по своему.
 			if (v?.startsWith("e2ya-")) {
 				const lang = url.searchParams.get("lang");
 				return route.fulfill({
 					contentType: "application/json",
 					body: fixture(
-						lang === "de" || lang === "es"
+						lang === "de" || lang === "es" || lang === "fr"
 							? `e2e-cues-${lang}.json3`
 							: "e2e-cues.json3",
 					),
@@ -4749,14 +4749,11 @@ test("Я1: изучаемые языки отмечаются и сохраня�
 		await expect(option("de")).toHaveAttribute("aria-disabled", "true");
 		await option("de").click({ force: true });
 		await waitStored(panel, { "words-ex:learning": ["de"] });
-		// Клик мимо закрывает список; в «Meanings in» пока два языка.
+		// Клик мимо закрывает список; в «Meanings in» с Я4a-2 — все 31 язык.
 		await panel.getByRole("heading", { name: "Language" }).click();
 		await expect(sheet.getByRole("option")).toHaveCount(0);
 		await panel.getByTestId("language-meanings").click();
-		await expect(sheet.getByRole("option")).toHaveText([
-			/English$/,
-			/Russian$/,
-		]);
+		await expect(sheet.getByRole("option")).toHaveCount(31);
 		await panel.getByTestId("language-meanings").click();
 		await panel.getByTestId("language-done").click();
 		await expect(panel.getByTestId("language-row")).toContainText(
@@ -7655,5 +7652,112 @@ test("Я4a: вопрос о цене на немецком ролике; «да�
 			.toContain(`перевод ${DE_TRACK}: из кэша 0, переведено 5`);
 		await peekGerman(page);
 		await expect(ruText(page)).toHaveText("gemini: Was ist das?");
+	});
+});
+
+// Я4a-2: «Meanings in» — любой из 31. Значения не на русском и не на английском: строка переводчика,
+// «+» уносит её, ответы ИИ — «в следующих версиях» (до Я4b), реплики — облачным шаблоном пары.
+test("Я4a-2: «Meanings in» — 31 язык; немецкий сохраняется, под листом — пометка", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await panel.getByTestId("language-row").click();
+		const sheet = panel.getByTestId("language-sheet");
+		await expect(panel.getByTestId("language-later-note")).toHaveCount(0);
+		await panel.getByTestId("language-meanings").click();
+		await expect(sheet.getByRole("option")).toHaveCount(31);
+		await panel.getByTestId("language-meanings-de").click();
+		await waitStored(panel, { "words-ex:meanings": "de" });
+		await expect(panel.getByTestId("language-meanings")).toHaveText("German");
+		await expect(panel.getByTestId("language-later-note")).toHaveText(
+			"Word meanings come from the translator; AI explanations and chat in German will come in a later version.",
+		);
+		await panel.getByTestId("language-done").click();
+		await expect(panel.getByTestId("language-row")).toContainText(
+			"English → German",
+		);
+	});
+});
+
+test("Я4a-2: французский ролик, Meanings in German — Gemini fr→de", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		await storeSettings(context, {
+			[LEARNING]: ["fr"],
+			"words-ex:meanings": "de",
+		});
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-fr",
+			ready: "5 фраз для e2ya-fr (youtube:e2ya-fr:fr.human)",
+		});
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2ya-fr:fr.human: из кэша 0, переведено 5");
+		await setTime(page, 8500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Qu'est-ce que c'est ?");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("gemini: Qu'est-ce que c'est ?");
+		for (const system of api.systems) {
+			expect(system).toContain("French");
+			expect(system).toContain("German");
+			expect(system).not.toContain("Russian");
+		}
+		// Значения идиом — по-немецки.
+		expect(
+			api.systems.some((s) =>
+				s.includes('"meaning" — a short explanation in German'),
+			),
+		).toBe(true);
+		const rows = await readAll(context, "translations");
+		expect(
+			rows
+				.map((r) => String(r.key))
+				.filter((k) => k.startsWith("youtube:e2ya-fr")),
+		).toEqual(["youtube:e2ya-fr:fr.human:gemini:gemini-3.5-flash-lite:1:de"]);
+	});
+});
+
+test("Я4a-2: английский ролик, Meanings in German — попап и «+» по строке Chrome, ответы ИИ позже", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeClaudeApi(context, { idioms: () => [] });
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		await storeSettings(context, { "words-ex:meanings": "de" });
+		const { page, logs } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2w:en.human: из кэша 0, переведено 5");
+		// Реплики — шаблоном en → de.
+		expect(api.systems.every((s) => s.includes("German"))).toBe(true);
+		const translations = await readAll(context, "translations");
+		expect(
+			translations.map((r) => String(r.key)).filter((k) => k.endsWith(":de")),
+		).toHaveLength(1);
+		await peekFirst(page);
+		// Русских слов словаря нет: строка Chrome en → de.
+		await word(page, "ran").hover();
+		await expect(popup(page)).toHaveAttribute(
+			"data-state",
+			"unknown",
+			DICT_LOAD,
+		);
+		await expect(popup(page)).toContainText("de: ran");
+		await expect(popup(page)).not.toContainText("бежать");
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		await expect
+			.poll(async () => (await readWords(context))[0]?.meaning)
+			.toBe("de: ran");
+		const [saved] = await readWords(context);
+		expect(saved).toMatchObject({ lang: "de", generalMeanings: [] });
+		// Клик — пометка «позже», запросов к ИИ нет.
+		await word(page, "away").click();
+		await expect(page.getByTestId("explanation-text")).toHaveText(
+			"AI answers in German will come in a later version",
+		);
+		expect(api.lookup).toBe(0);
+		expect(api.explain).toBe(0);
 	});
 });

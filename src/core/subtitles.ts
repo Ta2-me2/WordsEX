@@ -44,8 +44,11 @@ export interface SubtitlesDraft {
 	lines: SubtitleLine[];
 	marked: MarkedTerm[];
 	fresh: MarkedTerm[];
-	/** Язык значений (27h): `en` — «перевод» в файлах — простой английский. Нет — русский. */
-	lang?: "en";
+	/**
+	 * Язык значений (27h, Я4a-2): «перевод» в файлах — на нём; `en` — простой английский. Нет —
+	 * русский.
+	 */
+	lang?: LangCode;
 }
 
 /** Хранилище экспорта субтитров; БД живёт в фоне. */
@@ -349,10 +352,11 @@ const SUFFIX: Record<SubtitleKind, string> = {
 
 /**
  * Хвост имени файла вида: `en-ru.srt`, `md`, `new-words.txt`. Значения по-английски (27h) —
- * `simple` вместо `ru`: `en-simple.srt`, `simple.txt`.
+ * `simple` вместо `ru`: `en-simple.srt`, `simple.txt`; другой язык значений (Я4a-2) — его код:
+ * `en-de.srt`, `de.txt`.
  */
 export const fileSuffix = (kind: SubtitleKind, lang: LangCode = "ru") =>
-	lang === "en" ? SUFFIX[kind].replace(/\bru\b/, "simple") : SUFFIX[kind];
+	SUFFIX[kind].replace(/\bru\b/, lang === "en" ? "simple" : lang);
 
 /** Текст файла вида; пусто — файлу нечего содержать. */
 function contentOf(

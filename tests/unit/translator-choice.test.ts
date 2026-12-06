@@ -17,6 +17,7 @@ import { chooseTranslator } from "../../src/adapters/translators/choice";
 import { geminiInfo } from "../../src/adapters/translators/gemini";
 import { customInfo } from "../../src/adapters/translators/openai";
 import { MEANINGS_KEY } from "../../src/core/i18n";
+import { PAIR_PROMPT_VERSION } from "../../src/core/llm/prompt-pair";
 import type { Translator } from "../../src/core/ports";
 import type { TranslatorInfo } from "../../src/core/translation";
 
@@ -44,8 +45,26 @@ describe("chooseTranslator", () => {
 			to: "en",
 		});
 		expect(choose({ [MEANINGS_KEY]: "ru" })).toEqual(PACK_RU);
-		// Ещё не готовый язык значений (Я4a) — по умолчанию русский.
-		expect(choose({ [MEANINGS_KEY]: "de" })).toEqual(PACK_RU);
+		// Я4a-2: любой из 31 — Chrome переводит на него.
+		expect(choose({ [MEANINGS_KEY]: "de" })).toEqual({
+			kind: "pack",
+			to: "de",
+		});
+	});
+
+	it("облачный со значениями по-немецки — с английского шаблоном en → de (Я4a-2)", () => {
+		expect(
+			infoOf({
+				[PROVIDER_KEY]: "anthropic",
+				[ANTHROPIC_KEY]: "k",
+				[MEANINGS_KEY]: "de",
+			}),
+		).toEqual({
+			...CLAUDE_INFO,
+			from: "en",
+			lang: "de",
+			promptVersion: PAIR_PROMPT_VERSION,
+		});
 	});
 
 	it("облачный со значениями по-английски — `lang: en` в info, как в 27h", () => {

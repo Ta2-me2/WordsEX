@@ -41,10 +41,11 @@ const choose = (values: Record<string, unknown>) =>
 	chooseTranslator(values, cloud);
 
 describe("выбор переводчика", () => {
-	it("по умолчанию — русский, мусор — тоже", () => {
+	it("по умолчанию — русский, мусор — тоже; любой из 31 — он сам (Я4a-2)", () => {
 		expect(meaningsOf(undefined)).toBe("ru");
-		expect(meaningsOf("de")).toBe("ru");
+		expect(meaningsOf("klingon")).toBe("ru");
 		expect(meaningsOf("en")).toBe("en");
+		expect(meaningsOf("de")).toBe("de");
 	});
 
 	// Я3: «нужен ключ» Gemini при Chrome решает runner по языку дорожки (en → en), см. translate-runner.

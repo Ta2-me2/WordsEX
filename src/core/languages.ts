@@ -48,10 +48,17 @@ export const isLangCode = (v: unknown): v is LangCode =>
 
 /**
  * Языки, на которых уже работают значения: перевод реплик, попап, слова в Words. Лист «Language»
- * предлагает только их, `meaningsOf` другие не принимает. Остальные добавляет этап, на котором для
- * них заработает перевод (Я3, Я4a; решение пользователя 04.12.2026, п. 273).
+ * предлагает только их, `meaningsOf` другие не принимает. С Я4a-2 — все 31: облачный перевод знает
+ * любую пару, попап берёт строку переводчика (п. 273, 278).
  */
-export const MEANINGS_READY: readonly LangCode[] = ["en", "ru"];
+export const MEANINGS_READY: readonly LangCode[] = LANG_CODES;
+
+/**
+ * Ответы ИИ по реплике — значение слова в сцене, объяснение, чаты — на этом языке значений уже есть.
+ * Шаблонов для других языков ещё нет (Я4b): там они «в следующих версиях», а не по-русски.
+ */
+export const answersReady = (code: LangCode): boolean =>
+	code === "en" || code === "ru";
 
 const displayNames = new Map<UiLang, Intl.DisplayNames>();
 

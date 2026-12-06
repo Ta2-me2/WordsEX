@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { youtubeUrlAt } from "../../adapters/platforms/video-url";
 import { saveFile } from "../../adapters/words/download";
-import { meaningsLang, t } from "../../core/i18n";
+import { meaningsLang, t, uiLang } from "../../core/i18n";
+import { langName } from "../../core/languages";
 import {
 	exportSubtitles,
 	fileSuffix,
@@ -76,14 +77,14 @@ const FORMATS = (): { id: Format; label: string; about: string }[] => [
 	},
 ];
 
-// «Перевод» — на языке значений (27h): русский или простой английский.
+// «Перевод» — на языке значений (27h, Я4a-2): простой английский или язык значений по имени.
 const LANG_LABELS = (): Record<Lang, string> => ({
 	en: t("Original", "Оригинал"),
 	"en-ru": t("Both", "Оба"),
 	ru:
 		meaningsLang.value === "en"
 			? t("Simple English", "Простой английский")
-			: t("Russian", "Русский"),
+			: langName(meaningsLang.value, uiLang.value),
 });
 
 function readChoice(): Choice {

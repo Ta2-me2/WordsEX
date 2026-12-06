@@ -15,7 +15,7 @@ import {
 } from "../collection";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
-import { meaningsLang } from "../i18n";
+import { answersLaterText, meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import { type KnownWord, litWords } from "../known";
 import {
@@ -377,7 +377,9 @@ export function createPopup(
 					set(
 						answer.kind === "text"
 							? { state: "ready", text: answer.text }
-							: { state: "needs-key", text: "" },
+							: answer.kind === "later"
+								? { state: "later", text: answersLaterText(answer.lang) }
+								: { state: "needs-key", text: "" },
 					);
 					if (import.meta.env.DEV && answer.kind === "text")
 						console.info(
@@ -470,7 +472,13 @@ export function createPopup(
 					set(
 						answer.kind === "text"
 							? { role: "assistant", text: answer.text, state: "ready" }
-							: { role: "assistant", text: "", state: "needs-key" },
+							: answer.kind === "later"
+								? {
+										role: "assistant",
+										text: answersLaterText(answer.lang),
+										state: "later",
+									}
+								: { role: "assistant", text: "", state: "needs-key" },
 					),
 				(error: unknown) => {
 					console.warn("[Words EX] ответ в чате не пришёл", error);

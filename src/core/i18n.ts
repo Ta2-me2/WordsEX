@@ -4,6 +4,7 @@ import {
 	isLangCode,
 	LANG_CODES,
 	type LangCode,
+	langName,
 	MEANINGS_READY,
 } from "./languages";
 
@@ -64,10 +65,19 @@ export function mbText(mb: number | undefined): string {
 
 // Язык значений (этап 27h, «Meanings in» как в Words): на нём перевод реплик, значения в попапе,
 // объяснения и чат ИИ, значения слов в Words. Английский — для тех, кто учит без перевода:
-// реплика пересказывается простым английским. С блоком Я — код из 31 языка Words, но пока только
-// те, для которых работает перевод (`MEANINGS_READY`, Я1).
+// реплика пересказывается простым английским. С блоком Я — код из 31 языка Words (`MEANINGS_READY`,
+// с Я4a-2 — все).
 
 export const MEANINGS_KEY = "words-ex:meanings";
+
+/** Ответов ИИ на этом языке значений ещё нет (Я4a-2, до Я4b): пометка в попапе и в Practice. */
+export const answersLaterText = (lang: LangCode): string => {
+	const name = langName(lang, uiLang.value);
+	return t(
+		`AI answers in ${name} will come in a later version`,
+		`Ответы ИИ на языке «${name}» — в следующих версиях`,
+	);
+};
 
 export const DEFAULT_MEANINGS: LangCode = "ru";
 

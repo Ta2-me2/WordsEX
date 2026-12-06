@@ -1,6 +1,6 @@
 import type { Cue } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
-import type { LangCode } from "./languages";
+import { answersReady, type LangCode } from "./languages";
 import type { LookupAnswer, Translator } from "./ports";
 import type { ChatRequest, SceneRequest } from "./translation";
 
@@ -79,15 +79,20 @@ export const explainKey = (req: SceneRequest, lang: LangCode = "ru") =>
 		]),
 	);
 
-/** Ответ слоя 2: текст (из кэша или от LLM) или «нужен ключ». */
+/**
+ * Ответ слоя 2: текст (из кэша или от LLM), «нужен ключ» или «позже» — на этом языке значений
+ * ответов ИИ ещё нет (Я4a-2, до Я4b).
+ */
 export type SceneAnswer =
 	| { kind: "text"; text: string; cached: boolean }
-	| { kind: "needs-key" };
+	| { kind: "needs-key" }
+	| { kind: "later"; lang: LangCode };
 
-/** Значение сохранённого слова: начальная форма и её значение или «нужен ключ». */
+/** Значение сохранённого слова: начальная форма и её значение, «нужен ключ» или «позже». */
 export type MeaningAnswer =
 	| ({ kind: "word"; cached: boolean } & LookupAnswer)
-	| { kind: "needs-key" };
+	| { kind: "needs-key" }
+	| { kind: "later"; lang: LangCode };
 
 // Кэш — не главное: не прочитался или не записался — запрос всё равно идёт, ответ всё равно показан.
 async function quietly<T>(what: string, job: Promise<T>): Promise<T | null> {
@@ -116,12 +121,19 @@ export function createScene({
 	/** Язык значений (27h): по нему — свой кэш. */
 	lang?: () => LangCode;
 }) {
+	// Промпты слоя 2 — русские и английские: на другом языке значений ответ ушёл бы по-русски.
+	const later = (): { kind: "later"; lang: LangCode } | null => {
+		const code = lang();
+		return answersReady(code) ? null : { kind: "later", lang: code };
+	};
 	return {
 		async meaning(
 			req: SceneRequest & { term: string },
 			lemma: string,
 			signal?: AbortSignal,
 		): Promise<MeaningAnswer> {
+			const notYet = later();
+			if (notYet) return notYet;
 			const key = await lookupKey(lemma, req.cue, lang());
 			const cached = await quietly("чтение", store.getLookup(key));
 			signal?.throwIfAborted();
@@ -154,6 +166,8 @@ export function createScene({
 			signal?: AbortSignal,
 			onText?: (delta: string) => void,
 		): Promise<SceneAnswer> {
+			const notYet = later();
+			if (notYet) return notYet;
 			const key = await explainKey(req, lang());
 			const cached = await quietly("чтение", store.getExplanation(key));
 			signal?.throwIfAborted();
@@ -182,6 +196,8 @@ export function createScene({
 			signal?: AbortSignal,
 			onText?: (delta: string) => void,
 		): Promise<SceneAnswer> {
+			const notYet = later();
+			if (notYet) return notYet;
 			const t = translator();
 			if (!t?.chat) return { kind: "needs-key" };
 			const text = await t.chat(req, signal, onText);

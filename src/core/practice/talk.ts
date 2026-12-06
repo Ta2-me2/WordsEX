@@ -5,7 +5,7 @@ import {
 	type ReadonlySignal,
 	signal,
 } from "@preact/signals";
-import { t } from "../i18n";
+import { answersLaterText, t } from "../i18n";
 import type { ChatLine, ChatView } from "../overlay/WordPopup";
 import type { Scene } from "../scene";
 import type { SceneContext } from "../session";
@@ -38,8 +38,11 @@ export interface PracticeTalk {
 	destroy(): void;
 }
 
+// «Позже» (Я4a-2) — тоже не ответ: пара «вопрос — пометка» в разговор не идёт.
 const failed = (line: ChatLine | undefined) =>
-	line?.state === "error" || line?.state === "needs-key";
+	line?.state === "error" ||
+	line?.state === "needs-key" ||
+	line?.state === "later";
 
 export function createTalk(deps: {
 	runner: Pick<PracticeRunner, "game" | "deck">;
@@ -136,6 +139,14 @@ export function createTalk(deps: {
 			if (answer.kind === "text") {
 				set({ role: "assistant", text: answer.text, state: "ready" });
 				return true;
+			}
+			if (answer.kind === "later") {
+				set({
+					role: "assistant",
+					text: answersLaterText(answer.lang),
+					state: "later",
+				});
+				return false;
 			}
 			set({ role: "assistant", text: "", state: "needs-key" });
 			return false;
