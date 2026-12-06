@@ -47,8 +47,12 @@ import {
 import {
 	asrSystem,
 	batchSystem,
+	chatSystem,
 	divideSystem,
+	explainSystem,
 	isTemplatePair,
+	lookupSystem,
+	practiceSystem,
 	prepSystem,
 } from "./prompt-pair";
 import { translateWithSplit } from "./split";
@@ -105,17 +109,29 @@ export function createLlmTranslator(
 ): Translator {
 	// Значения по-английски (27h) — свой набор промптов; схемы и разбор те же.
 	const en = info.lang === "en";
-	// Другие пары (Я4a) — реплики шаблоном по паре. Слой 2 попапа и чаты — пока по `lang` (Я4b).
+	// Другие пары — шаблоны по паре: реплики (Я4a), слой 2 попапа и чаты (Я4b).
 	const pair = { from: info.from ?? "en", to: info.lang ?? "ru" } as const;
 	const template = isTemplatePair(pair);
 	const P = {
 		prep: template ? prepSystem(pair) : en ? PREP_SYSTEM_EN : PREP_SYSTEM,
 		batch: template ? batchSystem(pair) : en ? BATCH_SYSTEM_EN : BATCH_SYSTEM,
 		asr: template ? asrSystem(pair) : en ? ASR_SYSTEM_EN : ASR_SYSTEM,
-		lookup: en ? LOOKUP_SYSTEM_EN : LOOKUP_SYSTEM,
-		explain: en ? EXPLAIN_SYSTEM_EN : EXPLAIN_SYSTEM,
-		chat: en ? CHAT_SYSTEM_EN : CHAT_SYSTEM,
-		practice: en ? PRACTICE_SYSTEM_EN : PRACTICE_SYSTEM,
+		lookup: template
+			? lookupSystem(pair)
+			: en
+				? LOOKUP_SYSTEM_EN
+				: LOOKUP_SYSTEM,
+		explain: template
+			? explainSystem(pair)
+			: en
+				? EXPLAIN_SYSTEM_EN
+				: EXPLAIN_SYSTEM,
+		chat: template ? chatSystem(pair) : en ? CHAT_SYSTEM_EN : CHAT_SYSTEM,
+		practice: template
+			? practiceSystem(pair)
+			: en
+				? PRACTICE_SYSTEM_EN
+				: PRACTICE_SYSTEM,
 		divide: template
 			? divideSystem(pair)
 			: en

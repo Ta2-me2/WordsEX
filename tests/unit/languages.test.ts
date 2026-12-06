@@ -5,7 +5,6 @@ import { learningOf, meaningsOf } from "../../src/core/i18n";
 import { knownTerms } from "../../src/core/known";
 import { presentTerms } from "../../src/core/known-sync";
 import {
-	answersReady,
 	chromeCode,
 	chromeNever,
 	isLangCode,
@@ -138,13 +137,6 @@ describe("настройки языка", () => {
 		expect(meaningsOf("de")).toBe("de");
 		expect(meaningsOf("xx")).toBe("ru");
 		expect(meaningsOf(undefined)).toBe("ru");
-	});
-
-	it("ответы ИИ по реплике — пока только на русском и английском (Я4b)", () => {
-		expect(answersReady("ru")).toBe(true);
-		expect(answersReady("en")).toBe(true);
-		expect(answersReady("de")).toBe(false);
-		expect(answersReady("ja")).toBe(false);
 	});
 });
 

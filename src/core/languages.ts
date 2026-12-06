@@ -53,13 +53,6 @@ export const isLangCode = (v: unknown): v is LangCode =>
  */
 export const MEANINGS_READY: readonly LangCode[] = LANG_CODES;
 
-/**
- * Ответы ИИ по реплике — значение слова в сцене, объяснение, чаты — на этом языке значений уже есть.
- * Шаблонов для других языков ещё нет (Я4b): там они «в следующих версиях», а не по-русски.
- */
-export const answersReady = (code: LangCode): boolean =>
-	code === "en" || code === "ru";
-
 const displayNames = new Map<UiLang, Intl.DisplayNames>();
 
 /** «German», «Немецкий» — на языке интерфейса, с заглавной: по-русски `Intl` отдаёт «немецкий». */

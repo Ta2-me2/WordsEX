@@ -5,7 +5,8 @@ import {
 	type ReadonlySignal,
 	signal,
 } from "@preact/signals";
-import { answersLaterText, t } from "../i18n";
+import { t } from "../i18n";
+import { langOfTrackKey } from "../languages";
 import type { ChatLine, ChatView } from "../overlay/WordPopup";
 import type { Scene } from "../scene";
 import type { SceneContext } from "../session";
@@ -38,11 +39,8 @@ export interface PracticeTalk {
 	destroy(): void;
 }
 
-// «Позже» (Я4a-2) — тоже не ответ: пара «вопрос — пометка» в разговор не идёт.
 const failed = (line: ChatLine | undefined) =>
-	line?.state === "error" ||
-	line?.state === "needs-key" ||
-	line?.state === "later";
+	line?.state === "error" || line?.state === "needs-key";
 
 export function createTalk(deps: {
 	runner: Pick<PracticeRunner, "game" | "deck">;
@@ -114,6 +112,7 @@ export function createTalk(deps: {
 		set({ role: "assistant", text: "", state: "streaming" });
 		const ctx = context.peek();
 		const { cue } = phrase;
+		const from = langOfTrackKey(ctx?.trackKey);
 		let got = "";
 		try {
 			// Отмены нет: запрос оплачен, токены должны лечь в `usage`.
@@ -122,6 +121,8 @@ export function createTalk(deps: {
 					cue,
 					...neighborsOf(ctx?.cues ?? [cue], [cue], EXPLAIN_CONTEXT),
 					...(ctx?.videoKey && { videoKey: ctx.videoKey }),
+					// Язык дорожки (Я4b): чат игры — на паре «он → язык значений».
+					...(from && { from }),
 					dictation: dictationReport(phrase.text, stage.result, {
 						revealed: stage.turn.revealed,
 						forgiven: stage.forgiven,
@@ -139,14 +140,6 @@ export function createTalk(deps: {
 			if (answer.kind === "text") {
 				set({ role: "assistant", text: answer.text, state: "ready" });
 				return true;
-			}
-			if (answer.kind === "later") {
-				set({
-					role: "assistant",
-					text: answersLaterText(answer.lang),
-					state: "later",
-				});
-				return false;
 			}
 			set({ role: "assistant", text: "", state: "needs-key" });
 			return false;

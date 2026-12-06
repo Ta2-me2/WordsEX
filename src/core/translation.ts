@@ -167,6 +167,8 @@ export interface SceneRequest {
 	after: readonly Cue[];
 	/** Слово как в реплике. */
 	term?: string;
+	/** Язык реплики (Я4b): по нему пара промптов и ключ кэша; нет — английский. */
+	from?: LangCode;
 	prep?: Prep;
 	/** Чья реплика: по нему фон пишет токены и цену в `usage`. */
 	videoKey?: string;

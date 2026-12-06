@@ -4,7 +4,6 @@ import {
 	isLangCode,
 	LANG_CODES,
 	type LangCode,
-	langName,
 	MEANINGS_READY,
 } from "./languages";
 
@@ -69,15 +68,6 @@ export function mbText(mb: number | undefined): string {
 // с Я4a-2 — все).
 
 export const MEANINGS_KEY = "words-ex:meanings";
-
-/** Ответов ИИ на этом языке значений ещё нет (Я4a-2, до Я4b): пометка в попапе и в Practice. */
-export const answersLaterText = (lang: LangCode): string => {
-	const name = langName(lang, uiLang.value);
-	return t(
-		`AI answers in ${name} will come in a later version`,
-		`Ответы ИИ на языке «${name}» — в следующих версиях`,
-	);
-};
 
 export const DEFAULT_MEANINGS: LangCode = "ru";
 

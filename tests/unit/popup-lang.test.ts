@@ -25,7 +25,7 @@ function setup(trackKey: string) {
 		),
 	);
 	const fallback = vi.fn(async () => "строка");
-	const explain = vi.fn();
+	const explain = vi.fn(async (_req: unknown) => ({ kind: "needs-key" }));
 	const words: PopupWords = {
 		lookup: { lookupWords } as unknown as PopupWords["lookup"],
 		fallback,
@@ -33,6 +33,8 @@ function setup(trackKey: string) {
 			explain,
 			chat: vi.fn(),
 			meaning: vi.fn(),
+			// Без ключа: «+» на неанглийской дорожке нет (Я4b).
+			asks: () => false,
 		} as unknown as NonNullable<PopupWords["scene"]>,
 		collection: {
 			saved: signal([]),
@@ -60,8 +62,8 @@ function setup(trackKey: string) {
 	return { popup, word, lookupWords, fallback, explain };
 }
 
-describe("попап на неанглийской дорожке (Я2a, Я3)", () => {
-	it("немецкая дорожка: английский словарь не спрашивается, строка от Chrome de→ru, без «+»", async () => {
+describe("попап на неанглийской дорожке (Я2a, Я3, Я4b)", () => {
+	it("немецкая дорожка без ключа: английский словарь не спрашивается, строка от Chrome de→ru, без «+»", async () => {
 		uiLang.value = "en";
 		meaningsLang.value = "ru";
 		const s = setup("youtube:abc:de.human");
@@ -73,9 +75,11 @@ describe("попап на неанглийской дорожке (Я2a, Я3)", 
 		expect(s.popup.view.value?.card).toEqual({ kind: "unknown", word: "Was" });
 		expect(s.popup.view.value?.fallback).toBe("строка");
 		expect(s.popup.view.value).not.toHaveProperty("save");
+		// Объяснение — на паре de (Я4b); без ключа — «нужен ключ».
 		s.popup.hover.click(0, s.word);
 		await tick();
-		expect(s.explain).not.toHaveBeenCalled();
+		expect(s.explain.mock.calls[0]?.[0]).toMatchObject({ from: "de" });
+		expect(s.popup.view.value?.explain?.state).toBe("needs-key");
 	});
 
 	it("значения по-английски — та же строка, но от пары de→en", async () => {

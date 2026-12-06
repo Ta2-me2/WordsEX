@@ -7,21 +7,32 @@ import type { LangCode } from "../../src/core/languages";
 import {
 	ASR_SYSTEM,
 	BATCH_SYSTEM,
+	CHAT_SYSTEM,
 	DIVIDE_SYSTEM,
+	EXPLAIN_SYSTEM,
 	LOOKUP_SYSTEM,
+	PRACTICE_SYSTEM,
 	PREP_SYSTEM,
 } from "../../src/core/llm/prompt";
 import {
 	ASR_SYSTEM_EN,
 	BATCH_SYSTEM_EN,
+	CHAT_SYSTEM_EN,
+	EXPLAIN_SYSTEM_EN,
+	LOOKUP_SYSTEM_EN,
+	PRACTICE_SYSTEM_EN,
 	PREP_SYSTEM_EN,
 } from "../../src/core/llm/prompt-en";
 import {
 	asrSystem,
 	batchSystem,
+	chatSystem,
 	divideSystem,
+	explainSystem,
 	isTemplatePair,
+	lookupSystem,
 	PAIR_PROMPT_VERSION,
+	practiceSystem,
 	prepSystem,
 } from "../../src/core/llm/prompt-pair";
 import {
@@ -122,6 +133,62 @@ describe("шаблоны промптов", () => {
 	});
 });
 
+describe("шаблоны слоя 2 и чатов (Я4b)", () => {
+	const scene = (from: LangCode, to: LangCode) =>
+		[lookupSystem, explainSystem, chatSystem, practiceSystem].map((f) =>
+			f(pair(from, to)),
+		);
+
+	it("de → ru: говорит по-русски о немецкой реплике", () => {
+		for (const system of scene("de", "ru")) {
+			expect(system).toContain("German");
+			expect(system).toContain("Russian");
+			expect(system).not.toContain("English");
+		}
+		expect(lookupSystem(pair("de", "ru"))).toMatch(
+			/the Russian translation of that headword/,
+		);
+		expect(explainSystem(pair("de", "ru"))).toMatch(/Explain in Russian,/);
+		expect(chatSystem(pair("de", "ru"))).toMatch(/Answer in Russian,/);
+		expect(practiceSystem(pair("de", "ru"))).toMatch(
+			/If a listed word is not German/,
+		);
+	});
+
+	it("лемма — как в словаре языка дорожки: заглавные немецких существительных не теряются", () => {
+		expect(lookupSystem(pair("de", "ru"))).toMatch(
+			/the way a German dictionary does: lowercase, except for names and words German always capitalises/,
+		);
+		expect(lookupSystem(pair("de", "ru"))).not.toMatch(/do for doing/);
+	});
+
+	it("en → de: английские примеры остаются, ответы — по-немецки", () => {
+		expect(lookupSystem(pair("en", "de"))).toMatch(/do for doing/);
+		expect(lookupSystem(pair("en", "de"))).toMatch(/the German translation/);
+		expect(explainSystem(pair("en", "de"))).toMatch(/'er for "her"/);
+		expect(explainSystem(pair("en", "de"))).toMatch(/Explain in German,/);
+		expect(chatSystem(pair("en", "de"))).toMatch(/English words you explain/);
+	});
+
+	it("X → X — простым языком, без перевода", () => {
+		expect(lookupSystem(pair("de", "de"))).toMatch(
+			/at most 8 simple German words/,
+		);
+		expect(explainSystem(pair("de", "de"))).toMatch(/Explain in simple German/);
+		expect(chatSystem(pair("de", "de"))).toMatch(
+			/still answer in simple German/,
+		);
+		expect(practiceSystem(pair("de", "de"))).toMatch(
+			/You help a German learner/,
+		);
+	});
+
+	it("метка, по которой поддельный API узнаёт значение в сцене", () => {
+		for (const p of [pair("de", "ru"), pair("en", "de"), pair("ja", "ja")])
+			expect(lookupSystem(p)).toContain('Return "lemma"');
+	});
+});
+
 describe("info пары и ключ кэша", () => {
 	const base = CLAUDE_INFO;
 
@@ -204,16 +271,48 @@ describe("промпты переводчика по паре", () => {
 		]);
 	});
 
-	it("de → ru — шаблоны пары; значение в сцене — пока прежнее (Я4b)", async () => {
+	it("de → ru — шаблоны пары, и у реплик, и у значения в сцене (Я4b)", async () => {
 		const de = await systems(pairInfo(CLAUDE_INFO, pair("de", "ru")));
 		const p = pair("de", "ru");
 		expect(de).toEqual([
 			prepSystem(p),
 			batchSystem(p),
 			asrSystem(p),
-			LOOKUP_SYSTEM,
+			lookupSystem(p),
 		]);
 		expect(divideSystem(p)).not.toBe(DIVIDE_SYSTEM);
+	});
+
+	it("слой 2 и чаты: en → ru и en → en — прежние строки, другие пары — шаблоны", async () => {
+		const scene = async (info: TranslatorInfo) => {
+			sent.length = 0;
+			const t = make(info);
+			const req = { cue, before: [], after: [], term: "das" };
+			await t.lookup?.(req).catch(() => {});
+			await t.explain?.(req).catch(() => {});
+			await t.chat?.({ ...req, turns: [] }).catch(() => {});
+			await t.chat?.({ ...req, turns: [], dictation: "x" }).catch(() => {});
+			return sent.map((r) => r.system);
+		};
+		expect(await scene(pairInfo(CLAUDE_INFO, pair("en", "ru")))).toEqual([
+			LOOKUP_SYSTEM,
+			EXPLAIN_SYSTEM,
+			CHAT_SYSTEM,
+			PRACTICE_SYSTEM,
+		]);
+		expect(await scene(pairInfo(CLAUDE_INFO, pair("en", "en")))).toEqual([
+			LOOKUP_SYSTEM_EN,
+			EXPLAIN_SYSTEM_EN,
+			CHAT_SYSTEM_EN,
+			PRACTICE_SYSTEM_EN,
+		]);
+		for (const p of [pair("de", "ru"), pair("en", "de"), pair("de", "de")])
+			expect(await scene(pairInfo(CLAUDE_INFO, p))).toEqual([
+				lookupSystem(p),
+				explainSystem(p),
+				chatSystem(p),
+				practiceSystem(p),
+			]);
 	});
 });
 

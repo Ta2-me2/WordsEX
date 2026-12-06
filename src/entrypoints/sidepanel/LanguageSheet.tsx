@@ -11,7 +11,6 @@ import {
 	uiLang,
 } from "../../core/i18n";
 import {
-	answersReady,
 	LANG_CODES,
 	type LangCode,
 	langName,
@@ -214,9 +213,9 @@ function Sheet({ onClose }: { onClose(): void }) {
 						)}
 					</p>
 				)}
-				{!answersReady(meanings) && (
-					<p class="footnote" data-testid="language-later-note">
-						{meaningsNote(meanings, learning, ui)}
+				{meanings !== "en" && learning.includes(meanings) && (
+					<p class="footnote" data-testid="language-simple-note">
+						{simpleNote(meanings, ui)}
 					</p>
 				)}
 				<div class="actions">
@@ -235,26 +234,14 @@ function Sheet({ onClose }: { onClose(): void }) {
 }
 
 /**
- * Язык значений не русский и не английский (Я4a-2): значения слов — строкой переводчика, ответы
- * ИИ — позже (Я4b). Совпал с изучаемым — реплики на нём пересказываются простым языком.
+ * Язык значений совпал с изучаемым (Я4a-2): реплики на нём пересказываются простым языком, а
+ * Chrome такую пару не переводит — нужен ключ. Английскому — своя подсказка выше.
  */
-function meaningsNote(
-	meanings: LangCode,
-	learning: readonly LangCode[],
-	ui: UiLang,
-): string {
+function simpleNote(meanings: LangCode, ui: UiLang): string {
 	const name = langName(meanings, ui);
-	const same = learning.includes(meanings)
-		? t(
-				` Lines in ${name} are retold in simple ${name} — needs a Gemini or Claude key.`,
-				` Реплики на языке «${name}» пересказываются простым языком — нужен ключ Gemini или Claude.`,
-			)
-		: "";
-	return (
-		t(
-			`Word meanings come from the translator; AI explanations and chat in ${name} will come in a later version.`,
-			`Значения слов — от переводчика; объяснения и чат ИИ на языке «${name}» — в следующих версиях.`,
-		) + same
+	return t(
+		`Lines in ${name} are retold in simple ${name}; word meanings and AI answers are in simple ${name}. Needs a Gemini or Claude key.`,
+		`Реплики на языке «${name}» пересказываются простым языком, значения слов и ответы ИИ — на нём же. Нужен ключ Gemini или Claude.`,
 	);
 }
 

@@ -244,7 +244,7 @@ export function startWebSession(deps: {
 			lookup: db,
 			fallback: translateWord(pack),
 			scene: createScene({
-				translator: () => cloudOf(choice),
+				translator: (from) => cloudOf(choice, from),
 				store: db,
 				lang: () => meaningsLang.peek(),
 			}),

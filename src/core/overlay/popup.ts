@@ -15,7 +15,7 @@ import {
 } from "../collection";
 import { type Cue, tokenize } from "../cues";
 import { type DictEntry, dictKey } from "../dictionary";
-import { answersLaterText, meaningsLang } from "../i18n";
+import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
 import { type KnownWord, litWords } from "../known";
 import {
@@ -128,11 +128,21 @@ export function createPopup(
 	// Статьи словосочетаний — по фразе на вкладку; `null` — ещё ищется.
 	const phrases = signal(new Map<string, DictEntry[] | null>());
 	// Дорожка не на английском (Я2a): словарь её языка — с Я6, английский тут обманет
-	// (немецкое «was» — не «был»). До него попап — строка от Chrome по паре (Я3), без «+» и объяснений.
+	// (немецкое «was» — не «был»). До него попап — строка от Chrome по паре (Я3); объяснение и чат —
+	// облачным на паре (Я4b). «+» — только с облачным: начальную форму слова без словаря даёт ИИ.
 	const foreign = computed((): LangCode | null => {
 		const lang = langOfTrackKey(context.value?.trackKey);
 		return lang && lang !== "en" ? lang : null;
 	});
+	const foreignSaves = computed(() => {
+		const lang = foreign.value;
+		return Boolean(lang && words.scene?.asks(lang));
+	});
+	// Запросы слоя 2 несут язык реплики: по нему пара промптов и ключ кэша.
+	const fromOf = () => {
+		const lang = foreign.peek();
+		return lang ? { from: lang } : {};
+	};
 	const pairOf = (): LangPair => ({
 		from: foreign.peek() ?? "en",
 		to: meaningsLang.peek(),
@@ -210,6 +220,21 @@ export function createPopup(
 				}
 			: {}),
 	});
+	// Неанглийская дорожка: строка переводчика, объяснение по клику, «+» — с облачным (Я4b).
+	const foreignView = (
+		at: Pick<PopupView, "left" | "top" | "phrase">,
+		cue: Cue,
+		word: string,
+	): PopupView => {
+		const save = foreignSaves.value ? saveOf([dictKey(word)]) : undefined;
+		return {
+			...at,
+			card: { kind: "unknown", word },
+			fallback: fallbackOf(word),
+			...(expanded.value ? explainOf(explainId(cue, word)) : {}),
+			...(save && { save }),
+		};
+	};
 	const view = computed((): PopupView | null => {
 		const hover = hovered.value;
 		const cue = shown.value;
@@ -218,13 +243,11 @@ export function createPopup(
 			// Выделенное мышью словосочетание (F5): словарь, нет статьи — Chrome. Идиом тут нет.
 			const phrase = phraseOf(cue, sel.from, sel.to);
 			if (foreign.value)
-				return {
-					left: sel.left,
-					top: sel.top,
-					phrase: true,
-					card: { kind: "unknown", word: phrase },
-					fallback: fallbackOf(phrase),
-				};
+				return foreignView(
+					{ left: sel.left, top: sel.top, phrase: true },
+					cue,
+					phrase,
+				);
 			const found = phrases.value.get(dictKey(phrase));
 			const explain = expanded.value ? explainOf(explainId(cue, phrase)) : {};
 			const at = { left: sel.left, top: sel.top, phrase: true };
@@ -248,12 +271,7 @@ export function createPopup(
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
 		if (foreign.value)
-			return {
-				left: hover.left,
-				top: hover.top,
-				card: { kind: "unknown", word: token.text },
-				fallback: fallbackOf(token.text),
-			};
+			return foreignView({ left: hover.left, top: hover.top }, cue, token.text);
 		const hit = idiomAt(idioms.value, hover.i);
 		const idiom = hit && {
 			text: idiomText(cue.text, hit.idiom),
@@ -349,7 +367,7 @@ export function createPopup(
 	const explainTerm = (term: string | undefined) => {
 		const scene = words.scene;
 		const cue = shown.peek();
-		if (!scene || !cue || !term || foreign.peek()) return;
+		if (!scene || !cue || !term) return;
 		expanded.value = true;
 		const id = explainId(cue, term);
 		const old = explanations.peek().get(id);
@@ -363,6 +381,7 @@ export function createPopup(
 			term,
 			...neighborsOf(ctx?.cues ?? [cue], [cue], EXPLAIN_CONTEXT),
 			...(ctx?.videoKey && { videoKey: ctx.videoKey }),
+			...fromOf(),
 		};
 		let text = "";
 		set({ state: "streaming", text });
@@ -377,9 +396,7 @@ export function createPopup(
 					set(
 						answer.kind === "text"
 							? { state: "ready", text: answer.text }
-							: answer.kind === "later"
-								? { state: "later", text: answersLaterText(answer.lang) }
-								: { state: "needs-key", text: "" },
+							: { state: "needs-key", text: "" },
 					);
 					if (import.meta.env.DEV && answer.kind === "text")
 						console.info(
@@ -453,6 +470,7 @@ export function createPopup(
 			term,
 			...neighborsOf(ctx?.cues ?? [cue], [cue], EXPLAIN_CONTEXT),
 			...(ctx?.videoKey && { videoKey: ctx.videoKey }),
+			...fromOf(),
 			turns: [
 				{ role: "assistant", text: explanation.text },
 				...turns
@@ -472,13 +490,7 @@ export function createPopup(
 					set(
 						answer.kind === "text"
 							? { role: "assistant", text: answer.text, state: "ready" }
-							: answer.kind === "later"
-								? {
-										role: "assistant",
-										text: answersLaterText(answer.lang),
-										state: "later",
-									}
-								: { role: "assistant", text: "", state: "needs-key" },
+							: { role: "assistant", text: "", state: "needs-key" },
 					),
 				(error: unknown) => {
 					console.warn("[Words EX] ответ в чате не пришёл", error);
@@ -629,6 +641,7 @@ export function createPopup(
 		const { term, meaning, lemma, idiom } = what;
 		const { videoKey } = ctx;
 		const exampleTranslation = ruOf(cue.id);
+		const learning = langOfTrackKey(ctx.trackKey) ?? "en";
 		const before = marked.peek();
 		saving = true;
 		collection
@@ -638,7 +651,7 @@ export function createPopup(
 				term,
 				meaning,
 				...(exampleTranslation && { exampleTranslation }),
-				learning: langOfTrackKey(ctx.trackKey) ?? "en",
+				learning,
 			})
 			.then(
 				async (id) => {
@@ -655,11 +668,12 @@ export function createPopup(
 								term,
 								...neighborsOf(ctx.cues, [cue], LOOKUP_CONTEXT),
 								videoKey,
+								...(learning !== "en" && { from: learning }),
 							},
 							lemma,
 						);
 						if (answer.kind === "word")
-							await collection.refine(id, { term, meaning }, answer);
+							await collection.refine(id, { term, meaning }, answer, learning);
 					} finally {
 						// Значение уточнено (или уточнять нечего, или не вышло): слово уходит в Words (М4).
 						collection

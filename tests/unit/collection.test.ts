@@ -301,6 +301,41 @@ describe("createCollection", () => {
 		});
 	});
 
+	it("add: слово не с английской дорожки — леммы и форма как есть, без английского словаря (Я4b)", async () => {
+		const { rows, collection } = setup();
+		await collection.add({
+			videoKey: "youtube:de",
+			learning: "de",
+			cue,
+			term: "Was",
+			meaning: "строка",
+		});
+		// Ни статьи, ни служебного «was» → «быть»: немецкое «Was» — не английское.
+		expect(rows[0]).toMatchObject({
+			term: "Was",
+			lemmas: ["was"],
+			generalMeanings: [],
+			learning: "de",
+		});
+		expect(rows[0]).not.toHaveProperty("ipa");
+	});
+
+	it("refine: слово не с английской дорожки — без английского словаря, его омограф не мешает (Я4b)", async () => {
+		const { store, collection } = setup();
+		// В английском словаре «see» есть: немецкому слову его значения и IPA не нужны.
+		await collection.refine(
+			"id",
+			{ term: "sah", meaning: "видел" },
+			{ lemma: "see", meaning: "видеть" },
+			"de",
+		);
+		expect(store.refineWord).toHaveBeenCalledWith("id", "видел", {
+			term: "see",
+			lemma: "see",
+			meaning: "видеть",
+		});
+	});
+
 	it("refine: стяжение остаётся собой, даже если LLM назвала be", async () => {
 		const { store, collection } = setup();
 		await collection.refine(

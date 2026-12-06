@@ -40,7 +40,13 @@ afterEach(() => {
 });
 
 function setup(
-	opts: { ai?: boolean; ready?: boolean; cues?: Cue[]; words?: AsrWord[] } = {},
+	opts: {
+		ai?: boolean;
+		ready?: boolean;
+		cues?: Cue[];
+		words?: AsrWord[];
+		trackKey?: string;
+	} = {},
 ) {
 	const cues = opts.cues ?? cuesOf(TEXTS);
 	let ms = 0;
@@ -82,6 +88,7 @@ function setup(
 	const context = signal<SceneContext | null>({
 		videoKey: "youtube:a",
 		cues: [...new Set(deck.phrases.map(({ cue }) => cue))],
+		...(opts.trackKey && { trackKey: opts.trackKey }),
 	});
 	const talk = createTalk({
 		runner,
@@ -179,6 +186,19 @@ describe("createTalk", () => {
 		s.talk.on.ask("why?");
 		expect(s.chat).not.toHaveBeenCalled();
 		expect(s.talk.chat.value).toBeNull();
+	});
+
+	it("язык дорожки — в запросе: чат игры на паре «он → язык значений» (Я4b)", () => {
+		const s = setup({ trackKey: "youtube:a:de.human" });
+		s.reach(1);
+		s.check("blue cats run");
+		s.talk.explain();
+		expect(s.last()?.req.from).toBe("de");
+		const en = setup({ trackKey: "youtube:a:en.human" });
+		en.reach(1);
+		en.check("blue cats run");
+		en.talk.explain();
+		expect(en.last()?.req.from).toBe("en");
 	});
 
 	it("ошибка → объяснение: один запрос с отчётом, сценой и вопросом", () => {

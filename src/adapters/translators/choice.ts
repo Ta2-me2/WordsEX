@@ -158,10 +158,16 @@ export function loadTranslatorChoice(): ReadonlySignal<TranslatorChoice> {
 	return choice;
 }
 
-/** Облачный переводчик по настройкам — для слоя 2 попапа (F5, F13); Chrome и без ключа — `null`. */
+/**
+ * Облачный переводчик пары «язык реплики → язык значений» по настройкам — для слоя 2 попапа и
+ * чатов (F5, F13, Я4b); Chrome и без ключа — `null`. Читает `value`: в `computed` попапа следит
+ * за ключом.
+ */
 export function cloudOf(
 	choice: ReadonlySignal<TranslatorChoice>,
+	from: LangCode = "en",
 ): Translator | null {
-	const current = choice.peek();
-	return current.kind === "cloud" ? current.translator : null;
+	const current = choice.value;
+	if (current.kind !== "cloud") return null;
+	return current.forLang?.(from) ?? current.translator;
 }

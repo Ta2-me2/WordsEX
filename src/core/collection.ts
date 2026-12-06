@@ -236,8 +236,15 @@ export function createCollection(deps: {
 		/** Сохраняет слово и возвращает `id`. Ошибка записи — исключение. */
 		async add(word: NewWord): Promise<string> {
 			const { term, cue } = word;
-			const entries = (await deps.lookup.lookupWords([term]))[term] ?? [];
-			const card = wordCard(term, entries, meaningsLang.peek());
+			// Словарь и служебные слова пока только английские (свои у языка — Я6): слово другой
+			// дорожки их не спрашивает, иначе немецкое «Was» станет английским «be» (Я4b).
+			const english = word.learning === "en";
+			const entries = english
+				? ((await deps.lookup.lookupWords([term]))[term] ?? [])
+				: [];
+			const card = english
+				? wordCard(term, entries, meaningsLang.peek())
+				: null;
 			const ipa = entries[0]?.ipa;
 			const id = crypto.randomUUID();
 			await deps.store.addWord({
@@ -249,7 +256,7 @@ export function createCollection(deps: {
 				term: baseForm(term, entries),
 				lemmas: termLemmas(term, entries),
 				meaning: word.meaning,
-				generalMeanings: card.kind === "words" ? card.words : [],
+				generalMeanings: card?.kind === "words" ? card.words : [],
 				...(ipa && { ipa }),
 				example: cue.text,
 				...(word.exampleTranslation && {
@@ -272,22 +279,30 @@ export function createCollection(deps: {
 		/**
 		 * Ответ LLM после сохранения: начальная форма и её значение в этой реплике. Правку значения
 		 * в панели не затирает. Стяжение остаётся собой (`termLemmas`). Статья — той формы, что
-		 * назвала LLM: у `saw` в смысле «видел» IPA и значения от `see`.
+		 * назвала LLM: у `saw` в смысле «видел» IPA и значения от `see`. `learning` — язык дорожки:
+		 * у слова не с английской словарь не спрашиваем, как и в `add` (Я4b).
 		 */
 		async refine(
 			id: string,
 			word: { term: string; meaning: string },
 			{ lemma, meaning }: LookupAnswer,
+			learning: LangCode = "en",
 		) {
-			const base = contraction(dictKey(word.term)) ? word.term : lemma;
-			const entries = (await deps.lookup.lookupWords([base]))[base] ?? [];
-			const card = wordCard(base, entries, meaningsLang.peek());
+			const english = learning === "en";
+			const base =
+				english && contraction(dictKey(word.term)) ? word.term : lemma;
+			const entries = english
+				? ((await deps.lookup.lookupWords([base]))[base] ?? [])
+				: [];
+			const card = english
+				? wordCard(base, entries, meaningsLang.peek())
+				: null;
 			const ipa = entries[0]?.ipa;
 			await deps.store.refineWord(id, word.meaning, {
 				term: base,
 				lemma: dictKey(base),
 				meaning,
-				...(card.kind === "words" && { generalMeanings: card.words }),
+				...(card?.kind === "words" && { generalMeanings: card.words }),
 				...(ipa && { ipa }),
 			});
 		},

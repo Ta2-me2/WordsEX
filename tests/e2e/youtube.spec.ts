@@ -7440,11 +7440,15 @@ test("Я3: немецкий ролик без ключа переводится 
 			`${DE_TRACK}:chrome:de-ru:1`,
 		);
 		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
-		// Словаря немецкого ещё нет (Я6): строка от Chrome той же пары, без «+» и английского словаря.
+		// Словаря немецкого ещё нет (Я6): строка от Chrome той же пары, без английского словаря. «+» —
+		// только с облачным (Я4b): начальную форму без словаря даёт ИИ.
 		await word(page, "Was").hover();
 		await expect(popup(page)).toContainText("ru: Was");
 		await expect(popup(page)).not.toContainText("dictionary will come");
 		await expect(popup(page).getByTestId("word-add")).toHaveCount(0);
+		// Объяснение — на паре de (Я4b); без ключа — «нужен ключ».
+		await word(page, "Was").click();
+		await expect(explanation(page)).toHaveText("key needed");
 	});
 });
 
@@ -7656,23 +7660,21 @@ test("Я4a: вопрос о цене на немецком ролике; «да�
 });
 
 // Я4a-2: «Meanings in» — любой из 31. Значения не на русском и не на английском: строка переводчика,
-// «+» уносит её, ответы ИИ — «в следующих версиях» (до Я4b), реплики — облачным шаблоном пары.
-test("Я4a-2: «Meanings in» — 31 язык; немецкий сохраняется, под листом — пометка", async () => {
+// «+» уносит её, реплики — облачным шаблоном пары. Ответы ИИ — шаблоном пары (Я4b).
+test("Я4a-2: «Meanings in» — 31 язык; немецкий сохраняется, пометки «позже» нет (Я4b)", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const panel = await context.newPage();
 		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 		await panel.getByRole("tab", { name: "Settings" }).click();
 		await panel.getByTestId("language-row").click();
 		const sheet = panel.getByTestId("language-sheet");
-		await expect(panel.getByTestId("language-later-note")).toHaveCount(0);
 		await panel.getByTestId("language-meanings").click();
 		await expect(sheet.getByRole("option")).toHaveCount(31);
 		await panel.getByTestId("language-meanings-de").click();
 		await waitStored(panel, { "words-ex:meanings": "de" });
 		await expect(panel.getByTestId("language-meanings")).toHaveText("German");
-		await expect(panel.getByTestId("language-later-note")).toHaveText(
-			"Word meanings come from the translator; AI explanations and chat in German will come in a later version.",
-		);
+		// Немецкий не изучается: реплики переводятся, подсказки о пересказе нет.
+		await expect(panel.getByTestId("language-simple-note")).toHaveCount(0);
 		await panel.getByTestId("language-done").click();
 		await expect(panel.getByTestId("language-row")).toContainText(
 			"English → German",
@@ -7720,7 +7722,7 @@ test("Я4a-2: французский ролик, Meanings in German — Gemini f
 	});
 });
 
-test("Я4a-2: английский ролик, Meanings in German — попап и «+» по строке Chrome, ответы ИИ позже", async () => {
+test("Я4a-2, Я4b: английский ролик, Meanings in German — «+» по строке Chrome, уточнение и объяснение ИИ по-немецки", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const api = await fakeClaudeApi(context, { idioms: () => [] });
 		await chooseProvider(context, id, "anthropic", TEST_KEY);
@@ -7747,17 +7749,91 @@ test("Я4a-2: английский ролик, Meanings in German — попап
 		await expect(popup(page)).not.toContainText("бежать");
 		await add(page).click();
 		await expect(added(page)).toBeVisible();
+		// Сохранено по строке Chrome; начальную форму и значение в сцене уточняет ИИ — по-немецки (Я4b).
 		await expect
 			.poll(async () => (await readWords(context))[0]?.meaning)
-			.toBe("de: ran");
+			.toBe("в сцене: ran");
 		const [saved] = await readWords(context);
 		expect(saved).toMatchObject({ lang: "de", generalMeanings: [] });
-		// Клик — пометка «позже», запросов к ИИ нет.
-		await word(page, "away").click();
-		await expect(page.getByTestId("explanation-text")).toHaveText(
-			"AI answers in German will come in a later version",
+		expect(api.lookup).toBe(1);
+		expect(api.systems.at(-1)).toMatch(
+			/the German translation of that headword/,
 		);
-		expect(api.lookup).toBe(0);
-		expect(api.explain).toBe(0);
+		// Клик — объяснение потоком, по-немецки о английской реплике.
+		await word(page, "away").click();
+		await expect(page.getByTestId("explanation-text")).toContainText(
+			"Объяснение (away)",
+			{ timeout: 4000 },
+		);
+		expect(api.explain).toBe(1);
+		expect(api.systems.at(-1)).toMatch(/Explain in German,/);
+		expect(api.systems.at(-1)).toContain("English TV episode");
+	});
+});
+
+// Я4b: ответы ИИ на любой паре — значение в сцене, объяснение и чат на языке значений о реплике
+// на языке дорожки. На неанглийской дорожке «+» — только с облачным: форму слова даёт ИИ.
+test("Я4b: немецкий ролик с ключом — объяснение, чат и «+» на паре de→ru", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const api = await fakeGeminiApi(context);
+		await chooseProvider(context, id, "gemini", GEMINI_KEY);
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain(`перевод ${DE_TRACK}: из кэша 0, переведено 5`);
+		await peekGerman(page);
+
+		// Клик — объяснение по-русски о немецкой реплике.
+		await word(page, "ist").click();
+		await expect(page.getByTestId("explanation-text")).toHaveText(
+			"Объяснение (ist): Was ist das?",
+			{ timeout: 4000 },
+		);
+		expect(api.explain).toBe(1);
+		const explainPrompt = api.systems.at(-1) ?? "";
+		expect(explainPrompt).toMatch(/Explain in Russian,/);
+		expect(explainPrompt).toContain("German TV episode");
+		expect(explainPrompt).not.toContain("English");
+
+		// Вопрос в чате — тоже на паре.
+		// Чат открывается кликом по готовому ответу: поток должен закончиться.
+		await expect(explanation(page)).toHaveAttribute("data-state", "ready");
+		await page.getByTestId("explanation-text").click();
+		await expect(page.getByTestId("chat-input")).toBeFocused();
+		await page.keyboard.type("Warum?");
+		await page.keyboard.press("Enter");
+		await expect(page.getByTestId("chat-answer")).toHaveText("Ответ: Warum?", {
+			timeout: 4000,
+		});
+		expect(api.chat).toBe(1);
+		expect(api.systems.at(-1)).toMatch(/Answer in Russian,/);
+		expect(api.systems.at(-1)).toContain("German");
+		await page.getByTestId("chat-input").press("Escape");
+
+		// «+» есть: слово дорожки, начальную форму и значение ставит ИИ.
+		await page.mouse.move(5, 5, { steps: 3 });
+		await word(page, "Was").hover();
+		await expect(popup(page)).toContainText("ru: Was");
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		await expect
+			.poll(async () => (await readWords(context))[0]?.meaning)
+			.toBe("в сцене: Was");
+		const [saved] = await readWords(context);
+		expect(saved).toMatchObject({
+			learning: "de",
+			term: "base-Was",
+			generalMeanings: [],
+		});
+		expect(saved).not.toHaveProperty("ipa");
+		expect(api.lookup).toBe(1);
+		expect(api.systems.at(-1)).toMatch(
+			/the Russian translation of that headword/,
+		);
+		expect(api.systems.at(-1)).toContain("German");
 	});
 });

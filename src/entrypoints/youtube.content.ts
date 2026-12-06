@@ -174,7 +174,7 @@ export default defineContentScript({
 			onSettingsChange([SUBTITLE_STYLE_KEY], cb),
 		);
 		const scene = createScene({
-			translator: () => cloudOf(choice),
+			translator: (from) => cloudOf(choice, from),
 			store: db,
 			lang: () => meaningsLang.peek(),
 		});

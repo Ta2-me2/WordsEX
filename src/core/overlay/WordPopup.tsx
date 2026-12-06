@@ -7,12 +7,9 @@ import { parseInline } from "./markdown";
 import { isolate } from "./power";
 import { useSmoothText } from "./smooth";
 
-/**
- * Объяснение реплики (F13): текст растёт потоком, пока `streaming`. `later` — на этом языке
- * значений ответов ИИ ещё нет (Я4a-2), `text` — пометка об этом.
- */
+/** Объяснение реплики (F13): текст растёт потоком, пока `streaming`. */
 export interface ExplainView {
-	state: "streaming" | "ready" | "needs-key" | "error" | "later";
+	state: "streaming" | "ready" | "needs-key" | "error";
 	text: string;
 }
 
