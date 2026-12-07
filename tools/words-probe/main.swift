@@ -50,19 +50,40 @@ do {
 
     // Второй импорт того же файла в профиль, где первый уже лёг: Words не должен ничего добавлять.
     var imported = library
+    plan.profiles.forEach { imported.upsert($0) }
     plan.decks.forEach { imported.upsert($0) }
     plan.entries.forEach { imported.upsert($0) }
+    // Профиль, созданный первым импортом, теперь в библиотеке: второй импорт ложится в него.
+    let againDestinations = Dictionary(uniqueKeysWithValues: package.manifest.profiles.map {
+        ($0.id, PackageImport.suggestedDestination(for: $0, in: imported))
+    })
     let again = PackageImport.plan(
         package.manifest,
         into: imported,
-        destinations: destinations,
+        destinations: againDestinations,
         mediaInPackage: package.mediaFiles
     )
     print("повторный импорт: новых \(again.entries.count), колод \(again.decks.count), дополнить \(again.updates.count), дублей \(again.duplicates)")
 
     var problems: [String] = []
     if !again.isEmpty { problems.append("повторный импорт что-то меняет") }
-    if plan.profiles.count != 0 { problems.append("профиль en→ru не найден") }
+    // В библиотеке есть только en→ru (Я7a): пакет другой пары создаёт свой профиль с той же парой.
+    for profile in package.manifest.profiles {
+        let pair = "\(profile.learningCode)→\(profile.nativeCode)"
+        let created = plan.profiles.filter {
+            $0.learningCode == profile.learningCode && $0.nativeCode == profile.nativeCode
+        }
+        if pair == "en→ru" {
+            if !created.isEmpty { problems.append("профиль en→ru не найден") }
+        } else if created.count != 1 {
+            problems.append("профиль \(pair) не создан")
+        } else {
+            print("новый профиль «\(created[0].name)» \(pair)")
+        }
+    }
+    if plan.entries.contains(where: { entry in !library.profiles.contains { $0.id == entry.profileID } && !plan.profiles.contains { $0.id == entry.profileID } }) {
+        problems.append("слово без профиля")
+    }
     // Запись без значения Words нарочно не берёт (`Plan.incomplete`): фраза, у которой нет перевода.
     let noMeaning = package.manifest.entries.count {
         $0.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

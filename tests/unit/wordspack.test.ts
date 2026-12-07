@@ -310,6 +310,31 @@ describe("структура пакета совпадает с эталоном
 	});
 });
 
+// Я7a: профиль пакета — пара слов, имя — изучаемый язык по-английски.
+describe("профиль по паре (Я7a)", () => {
+	it("en → ru — прежний «English»", () => {
+		expect(written().manifest.profiles).toMatchObject([
+			{ name: "English", learningCode: "en", nativeCode: "ru" },
+		]);
+	});
+
+	it("de → ru — «German», de → en и es → de — свои коды", () => {
+		const profile = (
+			learningCode: "de" | "es",
+			nativeCode: "ru" | "en" | "de",
+		) => written({ ...FULL, learningCode, nativeCode }).manifest.profiles;
+		expect(profile("de", "ru")).toMatchObject([
+			{ name: "German", learningCode: "de", nativeCode: "ru" },
+		]);
+		expect(profile("de", "en")).toMatchObject([
+			{ name: "German", learningCode: "de", nativeCode: "en" },
+		]);
+		expect(profile("es", "de")).toMatchObject([
+			{ name: "Spanish", learningCode: "es", nativeCode: "de" },
+		]);
+	});
+});
+
 describe("поля и колоды (F9)", () => {
 	it("слово: поля по таблице", () => {
 		const { manifest } = written();

@@ -57,6 +57,7 @@ import {
 	UI_LANG_KEY,
 } from "../core/i18n";
 import { createKnown } from "../core/known";
+import { langOfTrackKey } from "../core/languages";
 import { mountOverlay } from "../core/overlay/mount";
 import type { PopupWords } from "../core/overlay/popup";
 import { mountPowerButton } from "../core/overlay/power";
@@ -362,6 +363,9 @@ export default defineContentScript({
 					runner,
 					add: addPracticeTime,
 					native: () => meaningsLang.peek(),
+					// Время — в профиль языка клипа (Я7a): немецкая дорожка → `de → …`.
+					learning: () =>
+						langOfTrackKey(practiceKey.peek() ?? undefined) ?? "en",
 					send: () => void requestBridgeSync(),
 				});
 				practicePopup ??= createPracticePopup(words, translation);

@@ -2,6 +2,7 @@ import { strToU8, type Zippable, zipSync } from "fflate";
 import * as v from "valibot";
 import { timeCode } from "../../core/collection";
 import type { ExportPack, WordsFile } from "../../core/export";
+import { langName } from "../../core/languages";
 import type { WordsSink } from "../../core/ports";
 import {
 	deckPath,
@@ -186,7 +187,8 @@ export function createWordspackSink(deps: {
 				profiles: [
 					{
 						id: profileID,
-						name: "English",
+						// Имя нового профиля в Words — изучаемый язык по-английски: German (Я7a).
+						name: langName(pack.learningCode ?? "en", "en"),
 						learningCode: pack.learningCode ?? "en",
 						nativeCode: pack.nativeCode ?? "ru",
 					},

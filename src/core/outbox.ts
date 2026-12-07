@@ -31,6 +31,8 @@ export type OutboxRow =
 			peekKeys: string[];
 			/** Язык значений на момент сбора (27h): пакет — в профиль этого языка. Нет — русский. */
 			lang?: LangCode;
+			/** Изучаемый язык слов и фраз пакета (Я7a): профиль `learning → lang`. Нет — английский. */
+			learning?: LangCode;
 	  };
 
 export type AddRow = Extract<OutboxRow, { kind: "add" }>;

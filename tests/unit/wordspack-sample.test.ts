@@ -16,7 +16,7 @@ import { collectExport, markExported, openVideo } from "../../src/db/library";
 import { openDb } from "../../src/db/schema";
 import { seedClips, seedSeries, wordRow } from "./series-data";
 
-// Образцы для ручной проверки в Words (ROADMAP, этап 19): `npm run wordspack:sample` пишет три
+// Образцы для ручной проверки в Words (ROADMAP, этап 19): `npm run wordspack:sample` пишет четыре
 // пакета в `.output/wordspack/`, `npm run wordspack:probe` читает их кодом Words. Обычный
 // `npm test` образцов не пишет. Слова редкие нарочно: слово, которое уже есть в профиле, Words
 // не создаст заново.
@@ -159,6 +159,32 @@ const packs: ExportPack[] = [
 		],
 		clips,
 	},
+	// Я7a: немецкий ролик — пакет пары de → ru, Words создаёт профиль German.
+	{
+		video: {
+			platform: "youtube",
+			videoId: "de-sample",
+			title: "Ein Tag in Berlin",
+			channel: "Deutsch mit Anna",
+			durationMs: 0,
+		},
+		words: [
+			word({
+				term: "Zeile",
+				meaning: "строка",
+				ipa: "/ˈt͡saɪ̯lə/",
+				generalMeanings: ["строка", "ряд"],
+				example: "Lies die nächste Zeile.",
+				exampleTranslation: "Прочитай следующую строку.",
+				learning: "de",
+				audioKey: "w",
+			}),
+		],
+		phrases: [phrase("Wie geht's dir heute?", 60_000, "Как ты сегодня?", "p")],
+		clips,
+		learningCode: "de",
+		nativeCode: "ru",
+	},
 ];
 
 it.runIf(process.env.WORDSPACK_SAMPLE)("пишет образцы пакетов", () => {
@@ -169,7 +195,7 @@ it.runIf(process.env.WORDSPACK_SAMPLE)("пишет образцы пакетов
 		const file = sink.write(pack);
 		writeFileSync(resolve(dir, file.name), file.bytes);
 	}
-	expect(packs).toHaveLength(3);
+	expect(packs).toHaveLength(4);
 });
 
 // Серия из БД, как её собирает кнопка в панели (этап 20): 10 слов и 5 фраз, потом новое слово и

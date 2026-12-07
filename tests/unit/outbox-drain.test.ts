@@ -312,6 +312,27 @@ describe("createOutboxDrain", () => {
 			warn.mockRestore();
 		});
 
+		it("пакет несёт пару (Я7a): learning: de → de, без поля — en", async () => {
+			const german = setup(
+				[{ ...pack(), learning: "de", lang: "en" }],
+				ok,
+				ok,
+				[],
+				draft,
+			);
+			await german.drain.drain();
+			expect(german.written[0]).toMatchObject({
+				learningCode: "de",
+				nativeCode: "en",
+			});
+			const old = setup([pack()], ok, ok, [], draft);
+			await old.drain.drain();
+			expect(old.written[0]).toMatchObject({
+				learningCode: "en",
+				nativeCode: "ru",
+			});
+		});
+
 		it("порядок: add, pack, remove", async () => {
 			const t = setup([add("a"), pack(), rem("a")], ok, ok, ["a"], draft);
 			await t.drain.drain();

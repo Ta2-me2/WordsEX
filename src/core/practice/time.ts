@@ -30,7 +30,7 @@ export function keepTime(deps: {
 	add(time: PracticeTime): Promise<void>;
 	/** «Meanings in» сейчас. */
 	native(): LangCode;
-	/** Изучаемый язык игры (Я1). Нет — английский; язык клипа подключит Я8. */
+	/** Изучаемый язык игры — язык дорожки клипа (Я7a). Нет — английский. */
 	learning?: () => LangCode;
 	/** Повод фону отправить накопленное. */
 	send(): void;

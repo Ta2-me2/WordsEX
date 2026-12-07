@@ -1,7 +1,8 @@
 import type { AudioLine } from "../core/audio-plan";
+import type { PeekRow } from "../core/diary";
 import type { ExportDraft } from "../core/export";
 import { phraseCards } from "../core/export";
-import type { LangCode } from "../core/languages";
+import { type LangCode, langOfTrackKey } from "../core/languages";
 import type { AddRow, OutboxRow, PackRow } from "../core/outbox";
 import { draftOf, getVideo, peeksOf, wordsOf } from "./library";
 import type { WordsDb } from "./schema";
@@ -146,28 +147,38 @@ export async function enqueuePack(
 	const peeks = await peeksOf(db, videoKey);
 	const plannedPeeks = new Set(lines.flatMap((line) => line.peekKeys));
 	// Все слова серии, чей клип ещё не уходил: потерянный пакет догоняется следующим сбором.
-	const wordIds = words
-		.filter(
-			(word) =>
-				word.audioKey &&
-				word.audioKey !== word.clipSentKey &&
-				(word.lang ?? "ru") === lang,
-		)
-		.map((word) => word.id);
-	const peekKeys = phraseCards(peeks, words)
-		.filter(
-			(peek) => !peek.sentDeck || (plannedPeeks.has(peek.key) && peek.audioKey),
-		)
-		.map((peek) => peek.key);
-	if (!wordIds.length && !peekKeys.length) return false;
-	await db.outbox.add({
-		kind: "pack",
-		videoKey,
-		wordIds,
-		peekKeys,
-		...(lang !== "ru" && { lang }),
-	});
-	return true;
+	const pending = words.filter(
+		(word) =>
+			word.audioKey &&
+			word.audioKey !== word.clipSentKey &&
+			(word.lang ?? "ru") === lang,
+	);
+	const cards = phraseCards(peeks, words).filter(
+		(peek) => !peek.sentDeck || (plannedPeeks.has(peek.key) && peek.audioKey),
+	);
+	// Пачка на изучаемый язык (Я7a): слово — в профиль своего `learning`, фраза — языка дорожки.
+	const peekLang = (peek: PeekRow): LangCode =>
+		langOfTrackKey(peek.trackKey) ?? "en";
+	const learnings = [
+		...new Set([
+			...pending.map((word) => word.learning),
+			...cards.map(peekLang),
+		]),
+	];
+	for (const learning of learnings)
+		await db.outbox.add({
+			kind: "pack",
+			videoKey,
+			wordIds: pending
+				.filter((word) => word.learning === learning)
+				.map((word) => word.id),
+			peekKeys: cards
+				.filter((peek) => peekLang(peek) === learning)
+				.map((peek) => peek.key),
+			...(lang !== "ru" && { lang }),
+			...(learning !== "en" && { learning }),
+		});
+	return learnings.length > 0;
 }
 
 /** Что уходит пакетом сбора по свежей БД; нечего отправлять — `null`. */
@@ -185,8 +196,9 @@ export async function packDraft(
 				word.sentDeck &&
 				word.sentTerm &&
 				word.audioKey &&
-				// Голос — к слову в профиле того же языка (27h).
-				(word.lang ?? "ru") === (row.lang ?? "ru"),
+				// Голос — к слову в профиле той же пары (27h, Я7a).
+				(word.lang ?? "ru") === (row.lang ?? "ru") &&
+				word.learning === (row.learning ?? "en"),
 		)
 		.map((word) => ({ ...word, term: word.sentTerm as string }));
 	const peeks = phraseCards(await peeksOf(db, row.videoKey), all).filter(

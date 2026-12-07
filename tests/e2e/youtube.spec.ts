@@ -8086,3 +8086,118 @@ test("Я6: Meanings in English — английское значение из с
 		await expect(lemmaLine(page)).toHaveText("die Zeile");
 	});
 });
+
+// Блок Я, этап Я7a: слова и время немецкого ролика уходят в Words в профиль своей пары.
+const profilesOf = (dataDir: string, name: string) => {
+	const files = unzipSync(
+		new Uint8Array(readFileSync(join(dataDir, "Inbox", name))),
+	);
+	return (
+		JSON.parse(new TextDecoder().decode(files["words.json"])) as {
+			profiles: { name: string; learningCode: string; nativeCode: string }[];
+		}
+	).profiles.map(({ name, learningCode, nativeCode }) => ({
+		name,
+		learningCode,
+		nativeCode,
+	}));
+};
+const GERMAN_PROFILE = { name: "German", learningCode: "de", nativeCode: "ru" };
+
+test("Я7a: немецкий ролик — «+» уходит в Words профилем German de → ru, ✓ — remove с de", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openGermanWithDict(context);
+			await peekCue(page, "Erste Zeile.");
+			await saveWord(page, "Zeile");
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			const [first] = inboxFiles(bridge.dataDir);
+			expect(profilesOf(bridge.dataDir, first ?? "")).toEqual([GERMAN_PROFILE]);
+			await expect
+				.poll(async () => (await readWords(context))[0]?.sentTerm)
+				.toBe("Zeile");
+
+			await added(page).click();
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(2);
+			const second = inboxFiles(bridge.dataDir)[1] ?? "";
+			expect(second).toMatch(/\.wordsremove$/);
+			const body = JSON.parse(
+				readFileSync(join(bridge.dataDir, "Inbox", second), "utf8"),
+			) as {
+				items: { learningCode: string; nativeCode: string; term: string }[];
+			};
+			expect(body.items).toMatchObject([
+				{ learningCode: "de", nativeCode: "ru", term: "Zeile" },
+			]);
+		},
+		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("Я7a: «Собрать аудио» на немецком ролике — пакет с клипом слова и фразой тоже de → ru", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, id, bridge) => {
+			const { page } = await openGermanWithDict(context);
+			await peekCue(page, "Erste Zeile.");
+			await saveWord(page, "Zeile");
+			await page.mouse.move(5, 5, { steps: 3 });
+			await peekGerman(page);
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 30_000 })
+				.toHaveLength(1);
+			await useTone(context);
+			const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+			await collectButton(panel).click();
+			await page.bringToFront();
+			await expect
+				.poll(() => inboxFiles(bridge.dataDir), { timeout: 60_000 })
+				.toHaveLength(2);
+			const second = inboxFiles(bridge.dataDir)[1] ?? "";
+			expect(profilesOf(bridge.dataDir, second)).toEqual([GERMAN_PROFILE]);
+			const { manifest } = packEntries(bridge.dataDir, second);
+			expect(
+				manifest.entries.find((e) => e.kind !== "phrase")?.exampleAudio?.file,
+			).toMatch(/^Media\//);
+			expect(manifest.entries.find((e) => e.kind === "phrase")?.term).toBe(
+				"Was ist das?",
+			);
+		},
+		{
+			snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z"),
+			args: AUTOPLAY,
+		},
+	);
+});
+
+test("Я7a: время Practice на немецком клипе уходит в Words парой de → ru", async () => {
+	test.setTimeout(90_000);
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			features(bridge.dataDir, ["keys", "time"]);
+			const { page } = await openGermanWithDict(context);
+			await enterPractice(page);
+			await page.keyboard.press("Enter");
+			await answer(page, "Erste Zeile");
+			await page.getByTestId("practice-stop").click();
+			await expect.poll(() => practiceTraces(page)).toBe(0);
+			await expect
+				.poll(async () => (await studyTime(context))?.days[0])
+				.toMatchObject({ learningCode: "de", nativeCode: "ru", day: today() });
+			await returnToTab(page);
+			await expect.poll(() => timeFiles(bridge.dataDir)).toHaveLength(1);
+			const [name = ""] = timeFiles(bridge.dataDir);
+			expect(readTime(bridge.dataDir, name).items).toMatchObject([
+				{ learningCode: "de", nativeCode: "ru", day: today() },
+			]);
+		},
+		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});

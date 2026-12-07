@@ -396,6 +396,71 @@ describe("packDraft", () => {
 	});
 });
 
+// Я7a: пакет сбора — в профиль изучаемого языка слов и фраз.
+describe("пакет сбора по изучаемому языку (Я7a)", () => {
+	const de = "youtube:v:de.human";
+	const meta: VideoMeta = {
+		platform: "youtube",
+		videoId: "v",
+		title: "Видео",
+		channel: "Канал",
+		durationMs: 0,
+	};
+
+	it("немецкие слова и фразы — пачка с learning: de; английская — без поля", async () => {
+		await db.words.put(word("a", { audioKey: "k1", learning: "de" }));
+		await db.peeks.put(peek("3", { trackKey: de }));
+		expect(await enqueuePack(db, "youtube:v", [])).toBe(true);
+		expect(await tasks()).toMatchObject([
+			{
+				kind: "pack",
+				wordIds: ["a"],
+				peekKeys: ["youtube:v:3"],
+				learning: "de",
+			},
+		]);
+		await db.outbox.clear();
+		await db.words.put(word("b", { audioKey: "k2", cueId: "2" }));
+		await db.words.delete("a");
+		await db.peeks.clear();
+		await enqueuePack(db, "youtube:v", []);
+		const [row] = await tasks();
+		expect(row).toMatchObject({ wordIds: ["b"] });
+		expect(row && "learning" in row).toBe(false);
+	});
+
+	it("слова двух языков в серии — две пачки, каждая со своими словами и фразами", async () => {
+		await db.words.bulkPut([
+			word("a", { audioKey: "k1", learning: "de" }),
+			word("b", { audioKey: "k2", cueId: "2", startMs: 20_000, endMs: 21_000 }),
+		]);
+		await db.peeks.bulkPut([
+			peek("3", { trackKey: de }),
+			peek("4", { trackKey: "youtube:v:en.human" }),
+		]);
+		await enqueuePack(db, "youtube:v", []);
+		expect(await tasks()).toMatchObject([
+			{ wordIds: ["a"], peekKeys: ["youtube:v:3"], learning: "de" },
+			{ wordIds: ["b"], peekKeys: ["youtube:v:4"] },
+		]);
+	});
+
+	it("packDraft берёт только слова своего изучаемого языка; старая запись без learning — английские", async () => {
+		await openVideo(db, meta);
+		await db.words.bulkPut([
+			sentWord("a", { learning: "de", sentTerm: "Zeile" }),
+			sentWord("b"),
+		]);
+		const german = await packDraft(
+			db,
+			pack({ wordIds: ["a", "b"], learning: "de" }),
+		);
+		expect(german?.words.map((w) => w.id)).toEqual(["a"]);
+		const old = await packDraft(db, pack({ wordIds: ["a", "b"] }));
+		expect(old?.words.map((w) => w.id)).toEqual(["b"]);
+	});
+});
+
 describe("finishTask и очередь с pack", () => {
 	it("pack: фразам — exportedAt и sentDeck, остальным и словам — ничего; запись удалена", async () => {
 		await db.words.put(word("a"));

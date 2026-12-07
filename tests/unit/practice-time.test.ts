@@ -25,7 +25,10 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function setup(add?: (time: PracticeTime) => Promise<void>) {
+function setup(
+	add?: (time: PracticeTime) => Promise<void>,
+	learning?: () => LangCode,
+) {
 	vi.useFakeTimers();
 	let ms = 0;
 	let at = 0;
@@ -54,6 +57,7 @@ function setup(add?: (time: PracticeTime) => Promise<void>) {
 			await add?.(one);
 		},
 		native: () => native,
+		...(learning && { learning }),
 		send,
 		now: () => clock,
 	});
@@ -100,6 +104,20 @@ describe("localDay", () => {
 });
 
 describe("keepTime", () => {
+	it("язык клипа (Я7a): немецкая дорожка — de → ru; сменилась на английскую — en", () => {
+		let lang: LangCode = "de";
+		const s = setup(undefined, () => lang);
+		s.play(0, "red cats", 2000);
+		s.next();
+		lang = "en";
+		s.play(1, "red dogs", 3000);
+		s.next();
+		expect(s.added).toEqual([
+			{ learningCode: "de", nativeCode: "ru", day: "2026-12-02", ms: 2000 },
+			{ learningCode: "en", nativeCode: "ru", day: "2026-12-02", ms: 3000 },
+		]);
+	});
+
 	it("на «Next», а не на «Check»; чтение результата не в счёт", () => {
 		const s = setup();
 		s.play(0, "red cats", 4000);

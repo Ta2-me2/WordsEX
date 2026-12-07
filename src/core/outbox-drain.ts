@@ -87,6 +87,7 @@ export function createOutboxDrain(deps: {
 						phrases: draft.phrases,
 						clips: new Map(Object.entries(draft.clips)),
 						nativeCode: row.lang ?? "ru",
+						learningCode: row.learning ?? "en",
 					});
 					phrases = {
 						peekKeys: draft.peekKeys,
