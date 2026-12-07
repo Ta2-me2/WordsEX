@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { serveAudioCollect } from "../adapters/audio/collect-background";
+import { createLangDictionaries } from "../adapters/dictionaries";
 import { serveWeb } from "../adapters/platforms/web/background";
 import { serveWebProbe } from "../adapters/platforms/web/probe-background";
 import {
@@ -27,8 +28,11 @@ import { serveOutbox } from "../adapters/words/bridge-push";
 import { serveBridgeSync } from "../adapters/words/bridge-sync";
 import { serveKeySync } from "../adapters/words/key-push";
 import { serveStudyTime } from "../adapters/words/time-push";
+import { DICTS_KEY } from "../core/dict-state";
 import type { DictBundle, DictMeta } from "../core/dictionary";
 import {
+	LEARNING_KEY,
+	learningOf,
 	loadMeanings,
 	loadUiLang,
 	MEANINGS_KEY,
@@ -178,6 +182,42 @@ async function loadDictionary(db: WordsDb) {
 		);
 }
 
+/**
+ * Словари других языков (Я6): из `dictionaries/<язык>` расширения — в IndexedDB при первом видео
+ * на языке. Снятые с изучения языки удаляются при старте и при смене настройки.
+ */
+function serveLangDictionaries(db: WordsDb) {
+	const dicts = createLangDictionaries({
+		db,
+		// Путь собран из кода языка: в списке `PublicPath` WXT он есть, но литералом его не назвать.
+		meta: (lang) =>
+			fetchJson<DictMeta>(`/dictionaries/${lang}.meta.json` as PublicPath),
+		bundle: (lang) =>
+			fetchJson<DictBundle>(
+				`/dictionaries/${lang}.json.gz` as PublicPath,
+				true,
+			),
+		learning: async () =>
+			learningOf(await extensionSettings().get(LEARNING_KEY)),
+		publish: (states) => browser.storage.local.set({ [DICTS_KEY]: states }),
+		stored: async () => (await browser.storage.local.get(DICTS_KEY))[DICTS_KEY],
+		log: (line) => console.info(line),
+	});
+	dicts
+		.start()
+		.catch((error: unknown) =>
+			console.warn("[Words EX] словари языков: сверка не вышла", error),
+		);
+	onSettingsChange([LEARNING_KEY], () => {
+		dicts
+			.prune()
+			.catch((error: unknown) =>
+				console.warn("[Words EX] словари языков: сверка не вышла", error),
+			);
+	});
+	return dicts;
+}
+
 export default defineBackground(() => {
 	console.info("[Words EX] background");
 	// Язык интерфейса (этап 27): ошибки фона видны в панели.
@@ -205,7 +245,7 @@ export default defineBackground(() => {
 	// Время Practice — в статистику Words (М10).
 	const sendTime = serveStudyTime();
 	const syncWords = serveBridgeSync(db, dictionary, afterLinked, sendTime);
-	serveDb(db, dictionary, syncWords, drain);
+	serveDb(db, dictionary, syncWords, drain, serveLangDictionaries(db));
 	drain();
 	serveTabStatus();
 	serveAudioCollect(db, drain);

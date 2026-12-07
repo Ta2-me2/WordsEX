@@ -4,6 +4,7 @@ import type { WordRow } from "../core/collection";
 import type { PeekRow } from "../core/diary";
 import type { DictEntry } from "../core/dictionary";
 import type { KnownRow } from "../core/known";
+import type { LangCode } from "../core/languages";
 import type { OutboxRow } from "../core/outbox";
 import type { PracticeRow } from "../core/practice/memory";
 import type { ExplanationRow, LookupRow } from "../core/scene";
@@ -25,6 +26,9 @@ export type WordsDb = Dexie & {
 	dictionary: EntityTable<DictEntry, "lemma">;
 	forms: EntityTable<FormRow, "form">;
 	meta: EntityTable<MetaRow, "key">;
+	/** Словари других языков (Я6): статьи и формы корзинами по хешу ключа. */
+	langLemmas: Table<LangLemmaRow, [string, number], LangLemmaRow>;
+	langForms: Table<LangFormRow, [string, number], LangFormRow>;
 	lookups: EntityTable<LookupRow, "key">;
 	explanations: EntityTable<ExplanationRow, "key">;
 	words: EntityTable<WordRow, "id">;
@@ -42,7 +46,21 @@ export interface FormRow {
 	lemmas: string[];
 }
 
-/** Служебные записи БД. `dictionary` — какая версия словаря загружена и когда. */
+/** Корзина статей словаря языка (Я6): леммы с одним хешем ключа. */
+export interface LangLemmaRow {
+	lang: LangCode;
+	bucket: number;
+	lemmas: Record<string, Omit<DictEntry, "lemma">>;
+}
+
+/** Корзина словоформ языка (Я6): форма → леммы. */
+export interface LangFormRow {
+	lang: LangCode;
+	bucket: number;
+	forms: Record<string, string[]>;
+}
+
+/** Служебные записи БД. `dictionary` — какая версия словаря загружена и когда, `dictionary:<язык>` — то же у словаря языка (Я6). */
 export interface MetaRow {
 	key: string;
 	version: string;
@@ -92,5 +110,11 @@ export function openDb(name = "words-ex"): WordsDb {
 					word.learning ??= "en";
 				}),
 		);
+	// Этап Я6: словари других языков — только изучаемых, грузятся при первом видео на языке; статьи
+	// и формы — корзинами по хешу ключа (`db/dictionary.ts`). Таблицы английского (v4) — как были.
+	db.version(13).stores({
+		langLemmas: "[lang+bucket]",
+		langForms: "[lang+bucket]",
+	});
 	return db;
 }

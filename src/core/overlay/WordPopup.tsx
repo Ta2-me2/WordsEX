@@ -43,6 +43,8 @@ export interface PopupView {
 	idiom?: { text: string; meaning: string };
 	/** Выделенное мышью словосочетание (этап 16). */
 	phrase?: boolean;
+	/** Словарь языка дорожки ещё грузится (Я6): «German dictionary: 40 %». */
+	dictProgress?: string;
 	/** Можно сохранить (F6): `ids` — записи этого слова, есть — вместо «+» стоит ✓. Нет поля — кнопки нет. */
 	save?: { ids: string[]; known?: boolean };
 }
@@ -413,6 +415,11 @@ export function WordPopup({
 					{line}
 				</div>
 			))}
+			{current.dictProgress && (
+				<div class="dict-progress" data-testid="dict-progress">
+					{current.dictProgress}
+				</div>
+			)}
 			{explain && <Explanation explain={explain} chat={current.chat} on={on} />}
 			{current.save && (
 				<Foot

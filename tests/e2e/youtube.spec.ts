@@ -7837,3 +7837,142 @@ test("Я4b: немецкий ролик с ключом — объяснение
 		expect(api.systems.at(-1)).toContain("German");
 	});
 });
+
+// Блок Я, этап Я6a: словарь языка видео грузится в IndexedDB при первом видео на нём (DECISIONS п. 283).
+const DE_DICT_VERSION = (
+	JSON.parse(readFileSync("public/dictionaries/de.meta.json", "utf8")) as {
+		version: string;
+	}
+).version;
+
+/** Журнал фона: строки «словарь de … загружен». */
+async function workerLogs(context: BrowserContext) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	const lines: string[] = [];
+	worker.on("console", (m) => lines.push(m.text()));
+	return lines;
+}
+
+const dictLoaded = (lines: readonly string[], lang: string) =>
+	lines.filter((l) => l.startsWith(`[Words EX] словарь ${lang} `));
+
+/** Корзин словаря языка в `langLemmas`: `getAll` всех статей тяжёл, считаем по ключам. */
+async function langRows(context: BrowserContext, lang: string) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	return worker.evaluate(
+		(code) =>
+			new Promise<number>((done, fail) => {
+				const open = indexedDB.open("words-ex");
+				open.onerror = () => fail(open.error);
+				open.onsuccess = () => {
+					const db = open.result;
+					const count = db
+						.transaction("langLemmas")
+						.objectStore("langLemmas")
+						.count(IDBKeyRange.bound([code], [code, []]));
+					count.onerror = () => fail(count.error);
+					count.onsuccess = () => {
+						db.close();
+						done(count.result);
+					};
+				};
+			}),
+		lang,
+	);
+}
+
+test("Я6a: немецкий ролик сам грузит словарь de; повтор не грузит; сняли немецкий — словарь удалён", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const logs = await workerLogs(context);
+		await storeSettings(context, { [LEARNING]: ["en", "de"] });
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect
+			.poll(() => dictLoaded(logs, "de").join("\n"), { timeout: 30_000 })
+			.toMatch(/^\[Words EX\] словарь de \w+ загружен за \d+ мс$/);
+		expect(await readDb(context, "meta", "dictionary:de")).toMatchObject({
+			version: DE_DICT_VERSION,
+		});
+		// Корзины статей (4 096 на язык): у немецкого заполнены почти все.
+		expect(await langRows(context, "de")).toBeGreaterThan(4_000);
+		// Готов — строк прогресса нет ни в попапе, ни в «Серии».
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-subtitles")).toBeVisible();
+		await expect(panel.getByTestId("episode-dictionary")).toHaveCount(0);
+		await peekGerman(page);
+		await word(page, "Was").hover();
+		await expect(popup(page)).toBeVisible();
+		await expect(popup(page).getByTestId("dict-progress")).toHaveCount(0);
+		// Тот же ролик ещё раз — словарь уже в базе.
+		await page.reload();
+		await setPower(page, true);
+		await peekGerman(page);
+		await word(page, "Was").hover();
+		await expect(popup(page)).toBeVisible();
+		expect(dictLoaded(logs, "de")).toHaveLength(1);
+		// Английский словарь на месте.
+		expect(await readDb(context, "meta", "dictionary")).not.toBeNull();
+		// Немецкий сняли — словаря в базе нет.
+		await storeSettings(context, { [LEARNING]: ["en"] });
+		await expect.poll(() => langRows(context, "de")).toBe(0);
+		expect(await readDb(context, "meta", "dictionary:de")).toBeNull();
+	});
+});
+
+test("Я6a: немецкий не среди изучаемых — словарь не грузится", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const logs = await workerLogs(context);
+		const { page, logs: pageLogs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: "нет подходящих субтитров для e2ya-de",
+		});
+		// Выбор в панели открывает немецкие субтитры, но язык не изучается: словаря нет.
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await pickVideoLang(panel, "de");
+		await expect.poll(() => pageLogs.join("\n")).toContain(deReady("e2ya-de"));
+		await peekGerman(page);
+		await word(page, "Was").hover();
+		await expect(popup(page)).toContainText("ru: Was");
+		await page.waitForTimeout(500);
+		expect(dictLoaded(logs, "de")).toEqual([]);
+		expect(await langRows(context, "de")).toBe(0);
+	});
+});
+
+// Замер (Я6a): сколько грузятся словари de, fi, tr. `DICT_TIMING=1 npx playwright test -g "Я6a: замер"`.
+test("Я6a: замер загрузки словарей", async () => {
+	test.skip(!process.env.DICT_TIMING, "только по DICT_TIMING=1");
+	test.setTimeout(600_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const logs = await workerLogs(context);
+		const langs = ["de", "fi", "tr"];
+		await storeSettings(context, { [LEARNING]: ["en", ...langs] });
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		for (const lang of langs) {
+			await panel.evaluate(
+				(code) =>
+					(
+						globalThis as unknown as {
+							chrome: { runtime: { sendMessage(m: object): Promise<unknown> } };
+						}
+					).chrome.runtime.sendMessage({
+						channel: "words-ex:db",
+						op: "ensureDict",
+						lang: code,
+					}),
+				lang,
+			);
+			await expect
+				.poll(() => dictLoaded(logs, lang).length, { timeout: 300_000 })
+				.toBe(1);
+			console.log(dictLoaded(logs, lang)[0]);
+		}
+	});
+});

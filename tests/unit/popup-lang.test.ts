@@ -2,6 +2,8 @@
 import { signal } from "@preact/signals";
 import { describe, expect, it, vi } from "vitest";
 import type { Cue } from "../../src/core/cues";
+import type { DictState } from "../../src/core/dict-state";
+import { dictProgressText } from "../../src/core/dict-state";
 import { meaningsLang, uiLang } from "../../src/core/i18n";
 import { createPopup, type PopupWords } from "../../src/core/overlay/popup";
 import type { SceneContext } from "../../src/core/session";
@@ -9,7 +11,7 @@ import type { SceneContext } from "../../src/core/session";
 const tick = () => new Promise((done) => setTimeout(done));
 const CUE: Cue = { id: "1", startMs: 0, endMs: 2000, text: "Was ist das?" };
 
-function setup(trackKey: string) {
+function setup(trackKey: string, dict?: Record<string, unknown>) {
 	const lookupWords = vi.fn(async (list: readonly string[]) =>
 		Object.fromEntries(
 			list.map((w) => [
@@ -27,7 +29,7 @@ function setup(trackKey: string) {
 	const fallback = vi.fn(async () => "строка");
 	const explain = vi.fn(async (_req: unknown) => ({ kind: "needs-key" }));
 	const words: PopupWords = {
-		lookup: { lookupWords } as unknown as PopupWords["lookup"],
+		lookup: { lookupWords, ...dict } as unknown as PopupWords["lookup"],
 		fallback,
 		scene: {
 			explain,
@@ -101,5 +103,84 @@ describe("попап на неанглийской дорожке (Я2a, Я3, Я
 		expect(s.lookupWords).toHaveBeenCalled();
 		expect(s.popup.view.value?.card).toMatchObject({ kind: "words" });
 		expect(s.popup.view.value).toHaveProperty("save");
+	});
+});
+
+describe("словарь языка дорожки: загрузка и прогресс (Я6a)", () => {
+	function withDict(trackKey: string) {
+		const states = new Map<
+			string,
+			ReturnType<typeof signal<DictState | undefined>>
+		>();
+		const stateOf = (lang: string) => {
+			let one = states.get(lang);
+			if (!one) {
+				one = signal<DictState | undefined>(undefined);
+				states.set(lang, one);
+			}
+			return one;
+		};
+		const ensureDict = vi.fn(async (lang: string): Promise<DictState> => {
+			const loading: DictState = { state: "loading", done: 0 };
+			stateOf(lang).value = loading;
+			return loading;
+		});
+		const s = setup(trackKey, { ensureDict, dictState: stateOf });
+		return { ...s, ensureDict, stateOf };
+	}
+
+	it("немецкая дорожка: один запрос словаря, прогресс под строкой Chrome", async () => {
+		uiLang.value = "en";
+		meaningsLang.value = "ru";
+		const s = withDict("youtube:abc:de.human");
+		await tick();
+		expect(s.ensureDict).toHaveBeenCalledTimes(1);
+		expect(s.ensureDict).toHaveBeenCalledWith("de");
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value?.fallback).toBe("строка");
+		expect(s.popup.view.value?.dictProgress).toBe("German dictionary: 0 %");
+		s.stateOf("de").value = { state: "loading", done: 0.42 };
+		expect(s.popup.view.value?.dictProgress).toBe("German dictionary: 42 %");
+		s.stateOf("de").value = { state: "ready" };
+		expect(s.popup.view.value).not.toHaveProperty("dictProgress");
+		expect(s.ensureDict).toHaveBeenCalledTimes(1);
+	});
+
+	it("состояние пропало (фон перезапустился) — просит снова", async () => {
+		const s = withDict("youtube:abc:de.human");
+		await tick();
+		s.stateOf("de").value = undefined;
+		await tick();
+		expect(s.ensureDict).toHaveBeenCalledTimes(2);
+	});
+
+	it("не изучаемый язык (none) — без прогресса и без повторов", async () => {
+		const s = withDict("youtube:abc:de.human");
+		s.ensureDict.mockImplementation(async (lang: string) => {
+			s.stateOf(lang).value = { state: "none" };
+			return { state: "none" };
+		});
+		s.stateOf("de").value = undefined;
+		await tick();
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value).not.toHaveProperty("dictProgress");
+	});
+
+	it("английская дорожка словарь языка не просит", async () => {
+		const s = withDict("youtube:abc:en.human");
+		await tick();
+		expect(s.ensureDict).not.toHaveBeenCalled();
+	});
+
+	it("текст прогресса по-русски и без загрузки", () => {
+		uiLang.value = "ru";
+		expect(dictProgressText("de", { state: "loading", done: 0.999 })).toBe(
+			"Словарь (немецкий): 99 %",
+		);
+		expect(dictProgressText("de", { state: "ready" })).toBeNull();
+		expect(dictProgressText("de", undefined)).toBeNull();
+		uiLang.value = "en";
 	});
 });

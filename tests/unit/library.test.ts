@@ -286,7 +286,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(12);
+		expect(v2.verno).toBe(13);
 		await v2.delete();
 	});
 
@@ -304,7 +304,7 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(12);
+		expect(v3.verno).toBe(13);
 		await v3.delete();
 	});
 
@@ -324,7 +324,7 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(12);
+		expect(v4.verno).toBe(13);
 		await v4.delete();
 	});
 });
@@ -347,7 +347,7 @@ describe("схема 4 → 5", () => {
 		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v5.lookups.count()).toBe(0);
 		expect(await v5.explanations.count()).toBe(0);
-		expect(v5.verno).toBe(12);
+		expect(v5.verno).toBe(13);
 		await v5.delete();
 	});
 });
@@ -503,7 +503,7 @@ describe("схема 5 → 6", () => {
 		const v6 = openDb(name);
 		expect(await v6.explanations.get("e")).toMatchObject({ text: "Т." });
 		expect(await v6.words.count()).toBe(0);
-		expect(v6.verno).toBe(12);
+		expect(v6.verno).toBe(13);
 		await v6.delete();
 	});
 });
@@ -527,7 +527,7 @@ describe("схема 6 → 7", () => {
 		const v7 = openDb(name);
 		expect(await v7.words.get("w")).toMatchObject({ videoKey: "v" });
 		expect(await v7.peeks.count()).toBe(0);
-		expect(v7.verno).toBe(12);
+		expect(v7.verno).toBe(13);
 		await v7.delete();
 	});
 });
@@ -778,7 +778,7 @@ describe("схема 7 → 8", () => {
 		const v8 = openDb(name);
 		expect(await v8.peeks.get("v:1")).toMatchObject({ videoKey: "v" });
 		expect(await v8.audio.count()).toBe(0);
-		expect(v8.verno).toBe(12);
+		expect(v8.verno).toBe(13);
 		await v8.delete();
 	});
 });
@@ -925,7 +925,7 @@ describe("схема 8 → 9", () => {
 		const v9 = openDb(name);
 		expect(await v9.audio.get("a")).toMatchObject({ id: "a" });
 		expect(await v9.known.count()).toBe(0);
-		expect(v9.verno).toBe(12);
+		expect(v9.verno).toBe(13);
 		await v9.delete();
 	});
 });
@@ -952,7 +952,7 @@ describe("схема 9 → 10", () => {
 		const v10 = openDb(name);
 		expect(await v10.known.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v10.outbox.count()).toBe(0);
-		expect(v10.verno).toBe(12);
+		expect(v10.verno).toBe(13);
 		await v10.delete();
 	});
 });
@@ -985,7 +985,7 @@ describe("схема 10 → 11", () => {
 		expect(await v11.words.get("w1")).toMatchObject({ videoKey: "v" });
 		expect(await v11.outbox.count()).toBe(1);
 		expect(await v11.practice.count()).toBe(0);
-		expect(v11.verno).toBe(12);
+		expect(v11.verno).toBe(13);
 		await v11.delete();
 	});
 });
@@ -1032,10 +1032,61 @@ describe("схема 11 → 12", () => {
 			{ id: "w3", videoKey: "v", createdAt: 3, learning: "de" },
 		]);
 		expect(await v12.peeks.toArray()).toEqual([peek]);
-		expect(v12.verno).toBe(12);
+		expect(v12.verno).toBe(13);
 		await v12.delete();
 	});
 });
+
+describe("схема 12 → 13", () => {
+	it("БД версии 12 открывается как версия 13: данные на месте, таблицы словарей языков пусты", async () => {
+		const name = `upgrade-${n++}`;
+		const old = openDbAt12(name);
+		await old
+			.table("words")
+			.put({ id: "w1", videoKey: "v", createdAt: 1, learning: "en" });
+		await old
+			.table("dictionary")
+			.put({ lemma: "run", pos: ["verb"], senses: [] });
+		await old
+			.table("meta")
+			.put({ key: "dictionary", version: "v1", loadedAt: 1, rows: 1 });
+		old.close();
+
+		const v13 = openDb(name);
+		expect(v13.verno).toBe(13);
+		expect(await v13.words.toArray()).toEqual([
+			{ id: "w1", videoKey: "v", createdAt: 1, learning: "en" },
+		]);
+		expect((await v13.dictionary.get("run"))?.lemma).toBe("run");
+		expect((await v13.meta.get("dictionary"))?.version).toBe("v1");
+		expect(await v13.langLemmas.count()).toBe(0);
+		expect(await v13.langForms.count()).toBe(0);
+		await v13.delete();
+	});
+});
+
+/** Схема v12 как была до Я6. */
+function openDbAt12(name: string) {
+	const db = new Dexie(name);
+	db.version(12).stores({
+		videos: "key, lastOpenedAt",
+		tracks: "key, videoKey",
+		translations: "key, trackKey",
+		usage: "++id, videoKey, at",
+		dictionary: "lemma",
+		forms: "form",
+		meta: "key",
+		lookups: "key, createdAt",
+		explanations: "key",
+		words: "id, videoKey, createdAt",
+		peeks: "key, videoKey",
+		audio: "id",
+		known: "lemma",
+		outbox: "++seq, wordId",
+		practice: "key, updatedAt",
+	});
+	return db;
+}
 
 describe("прогресс Practice (F16)", () => {
 	const KEY = "youtube:a:en.human";

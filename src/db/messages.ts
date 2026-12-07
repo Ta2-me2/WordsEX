@@ -1,3 +1,4 @@
+import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import { browser } from "#imports";
 import { fromBase64, toBase64 } from "../adapters/audio/pcm";
 import type {
@@ -8,6 +9,12 @@ import type {
 } from "../core/collection";
 import type { Cue } from "../core/cues";
 import type { DiaryStore, NewPeek, PeekRow } from "../core/diary";
+import {
+	DICTS_KEY,
+	type DictState,
+	type DictStates,
+	dictStatesOf,
+} from "../core/dict-state";
 import type { DictEntry } from "../core/dictionary";
 import type { ExportClip, ExportDraft, ExportStore } from "../core/export";
 import type {
@@ -17,6 +24,7 @@ import type {
 	KnownSummary,
 	KnownTerms,
 } from "../core/known";
+import type { LangCode } from "../core/languages";
 import type {
 	CueFixer,
 	TranslationStore,
@@ -78,7 +86,14 @@ export type DbRequest =
 			prep: Prep;
 	  }
 	| { channel: "words-ex:db"; op: "usageOf"; videoKey: string }
-	| { channel: "words-ex:db"; op: "lookupWords"; words: string[] }
+	| {
+			channel: "words-ex:db";
+			op: "lookupWords";
+			words: string[];
+			/** Язык дорожки (Я6); нет или `en` — английский словарь. */
+			lang?: LangCode;
+	  }
+	| { channel: "words-ex:db"; op: "ensureDict"; lang: LangCode }
 	| { channel: "words-ex:db"; op: "getLookup"; key: string }
 	| { channel: "words-ex:db"; op: "putLookup"; row: LookupRow }
 	| { channel: "words-ex:db"; op: "getExplanation"; key: string }
@@ -175,6 +190,40 @@ async function call(req: DbRequest): Promise<unknown> {
 	if (!res) throw new Error("фон не ответил");
 	if (!res.ok) throw new Error(res.error);
 	return res.value;
+}
+
+// Состояния словарей языков (Я6): пишет фон, вкладки и панель читают из `storage.local`.
+let dictStates: ReadonlySignal<DictStates> | null = null;
+const perLang = new Map<LangCode, ReadonlySignal<DictState | undefined>>();
+
+function watchDictStates(): ReadonlySignal<DictStates> {
+	if (dictStates) return dictStates;
+	const states = signal<DictStates>({});
+	browser.storage.local.get(DICTS_KEY).then(
+		(saved) => {
+			states.value = dictStatesOf(saved[DICTS_KEY]);
+		},
+		() => undefined,
+	);
+	browser.storage.local.onChanged.addListener((changes) => {
+		const change = changes[DICTS_KEY];
+		if (change) states.value = dictStatesOf(change.newValue);
+	});
+	dictStates = states;
+	return states;
+}
+
+/** Состояние словаря языка — сигналом. */
+export function dictStateOf(
+	lang: LangCode,
+): ReadonlySignal<DictState | undefined> {
+	let one = perLang.get(lang);
+	if (!one) {
+		const all = watchDictStates();
+		one = computed(() => all.value[lang]);
+		perLang.set(lang, one);
+	}
+	return one;
 }
 
 /** Что панель читает из БД: видео и его токены (F12 «Серия»). */
@@ -300,11 +349,16 @@ export function createDbClient(): VideoStore &
 		putExplanation: async (row) => {
 			await call({ channel: CHANNEL, op: "putExplanation", row });
 		},
-		lookupWords: async (words) =>
-			(await call({ channel: CHANNEL, op: "lookupWords", words })) as Record<
-				string,
-				DictEntry[]
-			>,
+		lookupWords: async (words, lang) =>
+			(await call({
+				channel: CHANNEL,
+				op: "lookupWords",
+				words,
+				...(lang && lang !== "en" && { lang }),
+			})) as Record<string, DictEntry[]>,
+		ensureDict: async (lang) =>
+			(await call({ channel: CHANNEL, op: "ensureDict", lang })) as DictState,
+		dictState: dictStateOf,
 		getVideo: async (key) =>
 			(await call({
 				channel: CHANNEL,

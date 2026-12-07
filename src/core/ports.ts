@@ -1,9 +1,11 @@
+import type { ReadonlySignal } from "@preact/signals";
 import type { AsrWord } from "./asr";
 import type { Cue } from "./cues";
+import type { DictState } from "./dict-state";
 import type { DictEntry } from "./dictionary";
 import type { ExportPack, WordsFile } from "./export";
 import type { KnownPack } from "./known";
-import type { LangPair } from "./languages";
+import type { LangCode, LangPair } from "./languages";
 import type { RemoveItem } from "./outbox";
 import type {
 	BatchContext,
@@ -184,8 +186,18 @@ export interface LookupAnswer {
 }
 
 export interface WordLookup {
-	/** Слово как в реплике → статьи; неизвестное — `[]`. */
-	lookupWords(words: string[]): Promise<Record<string, DictEntry[]>>;
+	/**
+	 * Слово как в реплике → статьи; неизвестное — `[]`. `lang` — язык дорожки (Я6): словарь этого
+	 * языка, пока он не загружен — `{}` сразу; нет или `en` — английский.
+	 */
+	lookupWords(
+		words: string[],
+		lang?: LangCode,
+	): Promise<Record<string, DictEntry[]>>;
+	/** Загрузить словарь языка, если его ещё нет (Я6): ответ сразу, прогресс — в `dictState`. */
+	ensureDict?(lang: LangCode): Promise<DictState>;
+	/** Состояние словаря языка; нет записи — `undefined`. */
+	dictState?(lang: LangCode): ReadonlySignal<DictState | undefined>;
 }
 
 /** Приёмник слов (F9): куда уходит серия. Ядро не знает о формате файла. */

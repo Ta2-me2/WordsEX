@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { browser } from "#imports";
 import { createVideoLangStore } from "../../adapters/platforms/video-langs";
 import { tabStatusKey } from "../../adapters/tab-status";
+import { dictProgressText } from "../../core/dict-state";
 import {
 	costLine,
 	type EpisodeLang,
@@ -12,9 +13,9 @@ import {
 	videoTitle,
 } from "../../core/episode-status";
 import { t, uiLang } from "../../core/i18n";
-import { type LangCode, langName } from "../../core/languages";
+import { type LangCode, langName, langOfTrackKey } from "../../core/languages";
 import type { UsageTotal } from "../../core/usage";
-import { createDbClient } from "../../db/messages";
+import { createDbClient, dictStateOf } from "../../db/messages";
 import type { VideoRow } from "../../db/schema";
 import { CollectAudio } from "./CollectAudio";
 import { ExportSubtitles } from "./ExportSubtitles";
@@ -39,6 +40,19 @@ const db = createDbClient();
 
 // Сколько прошлых серий в выборе: последние открытые сверху (F12).
 const RECENT = 20;
+
+/** Словарь языка видео грузится (Я6): строка с прогрессом; готов — строки нет. */
+function DictLoading({ lang }: { lang: LangCode | null }) {
+	const state = lang && lang !== "en" ? dictStateOf(lang).value : undefined;
+	const text = lang && dictProgressText(lang, state);
+	if (!text) return null;
+	return (
+		<>
+			<dt>{t("Dictionary", "Словарь")}</dt>
+			<dd data-testid="episode-dictionary">{text}</dd>
+		</>
+	);
+}
 
 /** «Серия» (F12): видео активной вкладки, субтитры, прогресс перевода, токены и цена. */
 export function Episode() {
@@ -150,6 +164,9 @@ export function Episode() {
 						lang={status.lang}
 						onPicked={() => setTick((n) => n + 1)}
 					/>
+				)}
+				{live && status.subtitles.kind === "track" && (
+					<DictLoading lang={langOfTrackKey(status.subtitles.trackKey)} />
 				)}
 				{translation && (
 					<>

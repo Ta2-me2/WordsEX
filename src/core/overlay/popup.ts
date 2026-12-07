@@ -14,6 +14,7 @@ import {
 	termLemmas,
 } from "../collection";
 import { type Cue, tokenize } from "../cues";
+import { type DictState, dictProgressText } from "../dict-state";
 import { type DictEntry, dictKey } from "../dictionary";
 import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
@@ -138,6 +139,29 @@ export function createPopup(
 		const lang = foreign.value;
 		return Boolean(lang && words.scene?.asks(lang));
 	});
+	// Словарь языка дорожки (Я6): первый попап на языке просит фон его загрузить. Состояние пропало
+	// (фон перезапустился посреди загрузки) — просит снова.
+	const dictState = computed((): DictState | undefined => {
+		const lang = foreign.value;
+		return lang ? words.lookup.dictState?.(lang).value : undefined;
+	});
+	const asking = new Set<LangCode>();
+	effect(() => {
+		const lang = foreign.value;
+		if (!lang || !words.lookup.ensureDict || dictState.value) return;
+		if (asking.has(lang)) return;
+		asking.add(lang);
+		words.lookup
+			.ensureDict(lang)
+			.catch((error: unknown) =>
+				console.warn("[Words EX] словарь языка не запросился", error),
+			)
+			.finally(() => asking.delete(lang));
+	});
+	const dictProgress = computed(() => {
+		const lang = foreign.value;
+		return lang ? dictProgressText(lang, dictState.value) : null;
+	});
 	// Запросы слоя 2 несут язык реплики: по нему пара промптов и ключ кэша.
 	const fromOf = () => {
 		const lang = foreign.peek();
@@ -231,6 +255,7 @@ export function createPopup(
 			...at,
 			card: { kind: "unknown", word },
 			fallback: fallbackOf(word),
+			...(dictProgress.value && { dictProgress: dictProgress.value }),
 			...(expanded.value ? explainOf(explainId(cue, word)) : {}),
 			...(save && { save }),
 		};

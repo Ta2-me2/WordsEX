@@ -1,5 +1,7 @@
 import { browser } from "#imports";
 import { KNOWN_KEY, PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
+import type { DictState } from "../core/dict-state";
+import { type DictEntry, lookup } from "../core/dictionary";
 import { meaningsLang } from "../core/i18n";
 import {
 	type KnownSummary,
@@ -8,7 +10,12 @@ import {
 } from "../core/known";
 import type { LangCode } from "../core/languages";
 import { fixOcr } from "../core/ocr";
-import { dictionaryReader, lookupWord } from "./dictionary";
+import {
+	dictionaryReader,
+	langDictionaryReader,
+	langDictionaryVersion,
+	lookupWord,
+} from "./dictionary";
 import {
 	addWord,
 	collectExport,
@@ -53,11 +60,29 @@ import {
 import { markReady } from "./outbox";
 import type { WordsDb } from "./schema";
 
-/** Статьи словаря для слов реплики одним запросом (F5): `{ ran: [run] }`. */
-export async function lookupWords(db: WordsDb, words: string[]) {
+/**
+ * Статьи словаря для слов реплики одним запросом (F5): `{ ran: [run] }`. `lang` — язык дорожки
+ * (Я6): его словарь, а пока он не загружен (нет записи `meta`) — `{}` без ожидания.
+ */
+export async function lookupWords(
+	db: WordsDb,
+	words: string[],
+	lang: LangCode = "en",
+): Promise<Record<string, DictEntry[]>> {
 	const unique = [...new Set(words)];
-	const found = await Promise.all(unique.map((word) => lookupWord(db, word)));
-	return Object.fromEntries(unique.map((word, i) => [word, found[i]]));
+	let find = (word: string) => lookupWord(db, word);
+	if (lang !== "en") {
+		if (!(await langDictionaryVersion(db, lang))) return {};
+		const reader = langDictionaryReader(db, lang);
+		find = (word) => lookup(reader, word, lang);
+	}
+	const found = await Promise.all(unique.map(find));
+	return Object.fromEntries(unique.map((word, i) => [word, found[i] ?? []]));
+}
+
+/** Словари языков в фоне (Я6): загрузка по первому видео на языке. */
+export interface LangDictService {
+	ensure(lang: LangCode): Promise<DictState>;
 }
 
 // Слова изменились: вкладки и панель видят ключ в `storage.local` и перечитывают их.
@@ -74,12 +99,16 @@ async function handle(
 	dictionary: Promise<unknown>,
 	onVideoOpen?: () => void,
 	onOutbox?: () => void,
+	langDicts?: LangDictService,
 ): Promise<unknown> {
-	// Словарь ещё грузится при первом запуске — ждём его, а не отвечаем «нет в словаре».
+	// Словарь ещё грузится при первом запуске — ждём его, а не отвечаем «нет в словаре». Словарь
+	// языка не ждём: попап пока показывает строку Chrome и прогресс (Я6).
 	if (req.op === "lookupWords") {
-		await dictionary;
-		return lookupWords(db, req.words);
+		if (!req.lang || req.lang === "en") await dictionary;
+		return lookupWords(db, req.words, req.lang);
 	}
+	if (req.op === "ensureDict")
+		return langDicts ? langDicts.ensure(req.lang) : { state: "none" };
 	if (req.op === "knownLemmas") return knownLemmas(db);
 	// Чистка OCR ищет слова в словаре: ждём его, как `lookupWords` (F1).
 	if (req.op === "fixOcr") {
@@ -199,11 +228,12 @@ export function serveDb(
 	dictionary: Promise<unknown>,
 	onVideoOpen?: () => void,
 	onOutbox?: () => void,
+	langDicts?: LangDictService,
 ) {
 	browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		const req = msg as DbRequest | undefined;
 		if (req?.channel !== CHANNEL) return;
-		handle(db, req, dictionary, onVideoOpen, onOutbox).then(
+		handle(db, req, dictionary, onVideoOpen, onOutbox, langDicts).then(
 			(value) => sendResponse({ ok: true, value } satisfies DbResponse),
 			(error: unknown) =>
 				sendResponse({ ok: false, error: String(error) } satisfies DbResponse),

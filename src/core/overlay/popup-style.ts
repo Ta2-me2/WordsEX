@@ -9,6 +9,8 @@ export const POPUP_STYLE = `/* Попап — над словами (z-index): �
 	font: 500 20px/1.4 system-ui, sans-serif;
 }
 .pop .note { font-style: italic; opacity: 0.8; }
+/* Словарь языка грузится (Я6): мелкая приглушённая строка под переводом. */
+.pop .dict-progress { font: 400 14px/1.35 system-ui, sans-serif; opacity: 0.75; font-variant-numeric: tabular-nums; }
 /* Идиома (этап 16): выражение и значение над переводами слова, под чертой — само слово. */
 .pop .idiom-card { padding-bottom: 0.3em; margin-bottom: 0.3em; border-bottom: 1px solid rgba(255, 255, 255, 0.35); }
 .pop .idiom-expr { font-weight: 700; }
