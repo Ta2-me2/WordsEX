@@ -1,6 +1,12 @@
 import { signal } from "@preact/signals";
 import type { Cue, Token } from "./cues";
-import { contraction, type DictEntry, dictKey } from "./dictionary";
+import {
+	contraction,
+	type DictEntry,
+	dictKey,
+	mainEntry,
+	spelling,
+} from "./dictionary";
 import { meaningsLang, t } from "./i18n";
 import type { LangCode } from "./languages";
 import type { LookupAnswer, WordLookup } from "./ports";
@@ -87,10 +93,18 @@ export function termLemmas(
 	return lemmas.length ? lemmas : [key];
 }
 
-/** Начальная форма по словарю, до ответа LLM. Стяжение и слово без статьи — как есть. */
-export function baseForm(term: string, entries: readonly DictEntry[]): string {
+/**
+ * Начальная форма по словарю, до ответа LLM. Стяжение и слово без статьи — как есть. Написание
+ * статьи — как в словаре языка (`Zeile`, Я6b), у английского его нет — ключ леммы.
+ */
+export function baseForm(
+	term: string,
+	entries: readonly DictEntry[],
+	lang: LangCode = "en",
+): string {
 	if (contraction(dictKey(term))) return term;
-	return entries[0]?.lemma ?? term;
+	const entry = mainEntry(entries);
+	return entry ? spelling(entry, lang) : term;
 }
 
 // Сколько чужих слов может стоять между словами выражения: «pull it off», «gave it all up».
@@ -230,22 +244,24 @@ export function createCollection(deps: {
 				console.warn("[Words EX] слова не прочитались", error),
 		);
 	void refresh();
+	/** Статьи слова по словарю языка дорожки; у английского — прежний словарь. */
+	const entriesOf = async (term: string, learning: LangCode) =>
+		(
+			await (learning === "en"
+				? deps.lookup.lookupWords([term])
+				: deps.lookup.lookupWords([term], learning))
+		)[term] ?? [];
 	return {
 		saved,
 		refresh,
 		/** Сохраняет слово и возвращает `id`. Ошибка записи — исключение. */
 		async add(word: NewWord): Promise<string> {
 			const { term, cue } = word;
-			// Словарь и служебные слова пока только английские (свои у языка — Я6): слово другой
-			// дорожки их не спрашивает, иначе немецкое «Was» станет английским «be» (Я4b).
-			const english = word.learning === "en";
-			const entries = english
-				? ((await deps.lookup.lookupWords([term]))[term] ?? [])
-				: [];
-			const card = english
-				? wordCard(term, entries, meaningsLang.peek())
-				: null;
-			const ipa = entries[0]?.ipa;
+			// Словарь и служебные слова — языка дорожки (Я6b): немецкое «Was» — не английское «be»
+			// (Я4b). Словарь языка ещё не загружен — статей нет, слово ложится как в реплике.
+			const entries = await entriesOf(term, word.learning);
+			const card = wordCard(term, entries, meaningsLang.peek(), word.learning);
+			const ipa = mainEntry(entries)?.ipa;
 			const id = crypto.randomUUID();
 			await deps.store.addWord({
 				id,
@@ -253,10 +269,10 @@ export function createCollection(deps: {
 				cueId: cue.id,
 				startMs: cue.startMs,
 				endMs: cue.endMs,
-				term: baseForm(term, entries),
+				term: baseForm(term, entries, word.learning),
 				lemmas: termLemmas(term, entries),
 				meaning: word.meaning,
-				generalMeanings: card?.kind === "words" ? card.words : [],
+				generalMeanings: card.kind === "words" ? card.words : [],
 				...(ipa && { ipa }),
 				example: cue.text,
 				...(word.exampleTranslation && {
@@ -288,21 +304,18 @@ export function createCollection(deps: {
 			{ lemma, meaning }: LookupAnswer,
 			learning: LangCode = "en",
 		) {
-			const english = learning === "en";
 			const base =
-				english && contraction(dictKey(word.term)) ? word.term : lemma;
-			const entries = english
-				? ((await deps.lookup.lookupWords([base]))[base] ?? [])
-				: [];
-			const card = english
-				? wordCard(base, entries, meaningsLang.peek())
-				: null;
-			const ipa = entries[0]?.ipa;
+				learning === "en" && contraction(dictKey(word.term))
+					? word.term
+					: lemma;
+			const entries = await entriesOf(base, learning);
+			const card = wordCard(base, entries, meaningsLang.peek(), learning);
+			const ipa = mainEntry(entries)?.ipa;
 			await deps.store.refineWord(id, word.meaning, {
 				term: base,
 				lemma: dictKey(base),
 				meaning,
-				...(card?.kind === "words" && { generalMeanings: card.words }),
+				...(card.kind === "words" && { generalMeanings: card.words }),
 				...(ipa && { ipa }),
 			});
 		},

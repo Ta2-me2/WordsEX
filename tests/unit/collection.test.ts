@@ -27,6 +27,23 @@ const entry = (lemma: string, ru: string[] = ["слово"], ipa?: string) =>
 		...(ipa && { ipa }),
 	}) satisfies DictEntry;
 
+// Словарь немецкого в подделке поиска (Я6b): статьи по слову как в реплике.
+const ZEILE: DictEntry = {
+	lemma: "zeile",
+	head: "Zeile",
+	g: "f",
+	ipa: "/ˈt͡saɪ̯lə/",
+	pos: ["noun"],
+	senses: [{ pos: "noun", gloss: "line", ru: ["строка", "строчка"] }],
+};
+const SEHEN = entry("sehen", ["видеть", "смотреть"], "/ˈzeːən/");
+const GERMAN: Record<string, DictEntry[]> = {
+	Zeilen: [ZEILE],
+	Zeile: [ZEILE],
+	sah: [SEHEN],
+	sehen: [SEHEN],
+};
+
 const saved = (term: string, lemmas: string[]): SavedWord => ({
 	id: `w-${term}`,
 	lemmas,
@@ -221,6 +238,10 @@ describe("baseForm", () => {
 		expect(baseForm("doing", [entry("do")])).toBe("do");
 		expect(baseForm("gave up", [entry("give up")])).toBe("give up");
 		expect(baseForm("Tyler", [])).toBe("Tyler");
+		// Немецкое существительное без `head` — с заглавной; английское — ключ леммы.
+		const licht = { ...entry("licht"), pos: ["noun", "adj"] };
+		expect(baseForm("Licht", [licht], "de")).toBe("Licht");
+		expect(baseForm("Licht", [licht])).toBe("licht");
 		expect(baseForm("you're", [entry("you"), entry("be")])).toBe("you're");
 	});
 });
@@ -253,17 +274,20 @@ describe("createCollection", () => {
 			}),
 		};
 		const lookup = {
-			lookupWords: async (words: string[]) =>
+			lookupWords: vi.fn(async (words: string[], lang?: string) =>
 				Object.fromEntries(
 					words.map((w) => [
 						w,
-						w === "ran"
-							? [entry("run", ["бегать"], "/ræn/")]
-							: w === "see"
-								? [entry("see", ["видеть"], "/siː/")]
-								: [],
+						lang && lang !== "en"
+							? (GERMAN[w] ?? [])
+							: w === "ran"
+								? [entry("run", ["бегать"], "/ræn/")]
+								: w === "see"
+									? [entry("see", ["видеть"], "/siː/")]
+									: [],
 					]),
 				),
+			),
 		};
 		return {
 			rows,
@@ -320,6 +344,25 @@ describe("createCollection", () => {
 		expect(rows[0]).not.toHaveProperty("ipa");
 	});
 
+	it("add немецкого — по немецкому словарю: начальная форма как в словаре, род в лемме не нужен, IPA (Я6b)", async () => {
+		const { rows, collection } = setup();
+		await collection.add({
+			videoKey: "youtube:de",
+			learning: "de",
+			cue,
+			term: "Zeilen",
+			meaning: "строка, строчка",
+		});
+		expect(rows[0]).toMatchObject({
+			term: "Zeile",
+			lemmas: ["zeile"],
+			meaning: "строка, строчка",
+			generalMeanings: ["строка", "строчка"],
+			ipa: "/ˈt͡saɪ̯lə/",
+			learning: "de",
+		});
+	});
+
 	it("refine: слово не с английской дорожки — без английского словаря, его омограф не мешает (Я4b)", async () => {
 		const { store, collection } = setup();
 		// В английском словаре «see» есть: немецкому слову его значения и IPA не нужны.
@@ -333,6 +376,23 @@ describe("createCollection", () => {
 			term: "see",
 			lemma: "see",
 			meaning: "видеть",
+		});
+	});
+
+	it("refine немецкого — по немецкому словарю: общие значения и IPA формы от ИИ (Я6b)", async () => {
+		const { store, collection } = setup();
+		await collection.refine(
+			"id",
+			{ term: "sah", meaning: "видел" },
+			{ lemma: "sehen", meaning: "видеть" },
+			"de",
+		);
+		expect(store.refineWord).toHaveBeenCalledWith("id", "видел", {
+			term: "sehen",
+			lemma: "sehen",
+			meaning: "видеть",
+			generalMeanings: ["видеть", "смотреть"],
+			ipa: "/ˈzeːən/",
 		});
 	});
 

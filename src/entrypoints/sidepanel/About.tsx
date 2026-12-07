@@ -1,8 +1,19 @@
 import { browser } from "#imports";
-import { t } from "../../core/i18n";
+import { DICT_LANGS } from "../../core/dictionary";
+import { t, uiLang } from "../../core/i18n";
+import { langName } from "../../core/languages";
 
-// «О расширении» (F12, 27k): версия и авторство. Словарь попапа собран из английского Wiktionary
-// (SPEC §5 «Словарь»): CC BY-SA и GFDL требуют назвать источник и лицензию.
+// «О расширении» (F12, 27k): версия и авторство. Словари попапа — английского и 27 других языков
+// (Я5, Я6b) — собраны из английского Wiktionary (SPEC §5 «Словарь»): CC BY-SA и GFDL требуют
+// назвать источник и лицензию.
+
+/** Языки словарей по названию: «Arabic, Croatian, Czech…». */
+function dictLangs(): string {
+	const ui = uiLang.value;
+	return DICT_LANGS.map((code) => langName(code, ui))
+		.sort(new Intl.Collator(ui).compare)
+		.join(", ");
+}
 
 const link = (href: string, text: string) => (
 	<a href={href} target="_blank" rel="noreferrer">
@@ -24,8 +35,12 @@ export function About() {
 				</div>
 			</div>
 			<p class="footnote" data-testid="about-credits">
-				{t("Dictionary: ", "Словарь: ")}
+				{t("Dictionaries: ", "Словари: ")}
 				{link("https://en.wiktionary.org/", "Wiktionary")}
+				{t(
+					` (English edition) — English and ${DICT_LANGS.length} more languages (${dictLangs()})`,
+					` (английское издание) — английский и ещё ${DICT_LANGS.length} языков (${dictLangs()})`,
+				)}
 				{t(", via ", ", через ")}
 				{link("https://kaikki.org/", "kaikki.org")}
 				{t(" (wiktextract). License: ", " (wiktextract). Лицензия: ")}

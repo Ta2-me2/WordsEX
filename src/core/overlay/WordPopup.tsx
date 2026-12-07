@@ -79,6 +79,10 @@ function lines(view: PopupView): string[] {
 	return [view.fallback ?? t("not in the dictionary", "нет в словаре")];
 }
 
+/** Начальная форма с родом над переводами (Я6b): «die Zeile», «sein». */
+const lemmaOf = ({ card }: PopupView): string | undefined =>
+	card.kind === "words" || card.kind === "unknown" ? card.lemma : undefined;
+
 function explainText({ state, text }: ExplainView): string {
 	if (state === "needs-key") return NEEDS_KEY();
 	if (state === "error") return text ? `${text} (${FAILED()})` : FAILED();
@@ -405,6 +409,11 @@ export function WordPopup({
 				<div class="idiom-card" data-testid="idiom">
 					<div class="idiom-expr">{current.idiom.text}</div>
 					<div class="idiom-meaning">{current.idiom.meaning}</div>
+				</div>
+			)}
+			{lemmaOf(current) && (
+				<div class="word-lemma" data-testid="word-lemma">
+					{lemmaOf(current)}
 				</div>
 			)}
 			{lines(current).map((line) => (

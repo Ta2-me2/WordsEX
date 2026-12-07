@@ -184,3 +184,66 @@ describe("словарь языка дорожки: загрузка и прог
 		uiLang.value = "en";
 	});
 });
+
+describe("попап по словарю языка дорожки (Я6b)", () => {
+	function ready(trackKey: string) {
+		const state = signal<DictState | undefined>({ state: "ready" });
+		const ensureDict = vi.fn(
+			async (): Promise<DictState> => ({ state: "ready" }),
+		);
+		const s = setup(trackKey, { ensureDict, dictState: () => state });
+		return { ...s, state };
+	}
+
+	it("словарь готов: статьи реплики — по языку, карточка из словаря, без Chrome, «+» без ключа", async () => {
+		uiLang.value = "en";
+		meaningsLang.value = "ru";
+		const s = ready("youtube:abc:de.human");
+		await tick();
+		expect(s.lookupWords).toHaveBeenCalledWith(["Was", "ist", "das"], "de");
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value?.card).toEqual({
+			kind: "words",
+			word: "Was",
+			words: ["перевод"],
+		});
+		expect(s.fallback).not.toHaveBeenCalled();
+		expect(s.popup.view.value).not.toHaveProperty("dictProgress");
+		// Ключа нет (`asks` — false), а «+» есть: начальную форму дал словарь.
+		expect(s.popup.view.value?.save).toEqual({ ids: [] });
+	});
+
+	it("словарь догрузился, пока реплика на экране, — статьи запрашиваются заново, уже по нему", async () => {
+		const s = ready("youtube:abc:de.human");
+		s.state.value = { state: "loading", done: 0.5 };
+		await tick();
+		s.lookupWords.mockClear();
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value?.card).toEqual({ kind: "unknown", word: "Was" });
+		expect(s.popup.view.value?.dictProgress).toBe("German dictionary: 50 %");
+		s.state.value = { state: "ready" };
+		await tick();
+		expect(s.lookupWords).toHaveBeenCalledWith(["Was", "ist", "das"], "de");
+		expect(s.popup.view.value?.card).toMatchObject({ kind: "words" });
+	});
+
+	it("значения по-французски — строка переводчика по паре de→fr", async () => {
+		meaningsLang.value = "fr";
+		const s = ready("youtube:abc:de.human");
+		await tick();
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value?.card).toEqual({ kind: "unknown", word: "Was" });
+		expect(s.fallback).toHaveBeenCalledWith("Was", { from: "de", to: "fr" });
+		expect(s.popup.view.value?.fallback).toBe("строка");
+		meaningsLang.value = "ru";
+	});
+
+	it("английская дорожка — английский словарь без языка", async () => {
+		const s = ready("youtube:abc:en.human");
+		await tick();
+		expect(s.lookupWords).toHaveBeenCalledWith(["Was", "ist", "das"]);
+	});
+});

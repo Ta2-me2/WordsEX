@@ -1,4 +1,10 @@
-import { type DictEntry, dictKey } from "./dictionary";
+import {
+	type DictEntry,
+	dictKey,
+	langKey,
+	mainEntry,
+	spelling,
+} from "./dictionary";
 import { ARTICLE, functionWord } from "./function-words";
 import type { LangCode, LangPair } from "./languages";
 import type { TranslatorPack } from "./ports";
@@ -7,11 +13,12 @@ import type { TranslatorPack } from "./ports";
 // (живая проверка 14a: транскрипция, части речи и списки значений — перебор).
 
 export type WordCard =
-	| { kind: "words"; word: string; words: string[] }
+	| { kind: "words"; word: string; words: string[]; lemma?: string }
 	// Переводить нечего (артикль): пометка вместо перевода.
 	| { kind: "note"; word: string; note: string }
-	// Статьи нет — слово даст Translator (SPEC §5 «Словарь»).
-	| { kind: "unknown"; word: string };
+	// Статьи нет — слово даст Translator (SPEC §5 «Словарь»). `lemma` — начальная форма из словаря
+	// языка, когда переводов на языке значений у словаря нет (Я6b).
+	| { kind: "unknown"; word: string; lemma?: string };
 
 export const MAX_WORDS = 3;
 // Переводы длиннее — обороты из таблицы переводов («поставить в тупик»): в попап — только если больше нечего.
@@ -70,8 +77,12 @@ export function cleanGloss(gloss: string): string {
 		.trim();
 }
 
-function englishCard(word: string, entries: readonly DictEntry[]): WordCard {
-	if (functionWord(dictKey(word))?.[0] === ARTICLE)
+function englishCard(
+	word: string,
+	entries: readonly DictEntry[],
+	learning: LangCode = "en",
+): WordCard {
+	if (functionWord(keyOf(learning, word), learning)?.[0] === ARTICLE)
 		return { kind: "note", word, note: "article" };
 	const all: string[] = [];
 	const senses = Math.max(0, ...entries.map((e) => e.senses.length));
@@ -91,25 +102,44 @@ function englishCard(word: string, entries: readonly DictEntry[]): WordCard {
  * Значения не на русском и не на английском (Я4a-2): у словаря их нет, русские слова тут — чужие.
  * Артикль — пометкой, остальное — `unknown`: строку даст переводчик (п. 269).
  */
-function otherCard(word: string): WordCard {
-	return functionWord(dictKey(word))?.[0] === ARTICLE
+function otherCard(word: string, learning: LangCode = "en"): WordCard {
+	return functionWord(keyOf(learning, word), learning)?.[0] === ARTICLE
 		? { kind: "note", word, note: "article" }
 		: { kind: "unknown", word };
 }
 
+/** Ключ слова для служебных слов и словаря: у английского — `dictKey`, у языка — `langKey`. */
+const keyOf = (lang: LangCode, word: string) =>
+	lang === "en" ? dictKey(word) : langKey(lang, word);
+
 /**
  * Слово как в реплике и его статьи (`lookup`) → 1–3 перевода. Служебные слова — свои переводы,
  * а не словарные (`function-words.ts`). Нет переводов — `unknown`. Значения по-английски (27h) —
- * короткие определения из той же статьи.
+ * короткие определения из той же статьи. `learning` — язык дорожки (Я6b): его служебные слова,
+ * а у не английского — ещё строка начальной формы с родом (`lemmaLine`).
  */
 export function wordCard(
 	word: string,
 	entries: readonly DictEntry[],
 	lang: LangCode = "ru",
+	learning: LangCode = "en",
 ): WordCard {
-	if (lang === "en") return englishCard(word, entries);
-	if (lang !== "ru") return otherCard(word);
-	const own = functionWord(dictKey(word));
+	const card = baseCard(word, entries, lang, learning);
+	if (learning === "en" || card.kind === "note") return card;
+	if (functionWord(keyOf(learning, word), learning)) return card;
+	const lemma = lemmaLine(word, entries, learning);
+	return lemma ? { ...card, lemma } : card;
+}
+
+function baseCard(
+	word: string,
+	entries: readonly DictEntry[],
+	lang: LangCode,
+	learning: LangCode,
+): WordCard {
+	if (lang === "en") return englishCard(word, entries, learning);
+	if (lang !== "ru") return otherCard(word, learning);
+	const own = functionWord(keyOf(learning, word), learning);
 	if (own?.[0] === ARTICLE) return { kind: "note", word, note: ARTICLE };
 	if (own) return { kind: "words", word, words: [...own] };
 	const all = inOrder(entries);
@@ -126,6 +156,76 @@ export function wordCard(
 	return words.length
 		? { kind: "words", word, words }
 		: { kind: "unknown", word };
+}
+
+// Строка начальной формы (Я6b, решение пользователя 07.12.2026): серая, над переводами — только если
+// она что-то добавляет: лемма не равна слову (`ist` → sein) или у существительного есть род
+// (`Zeile` → die Zeile). Род — артиклем, где он однозначен; у языков без артиклей — пометкой.
+
+type Gender = "m" | "f" | "n" | "c";
+
+/** Определённый артикль по роду. Нет языка или рода — пометка «· f». */
+const GENDER_ARTICLES: Partial<
+	Record<LangCode, Partial<Record<Gender, string>>>
+> = {
+	de: { m: "der", f: "die", n: "das" },
+	es: { m: "el", f: "la" },
+	fr: { m: "le", f: "la" },
+	it: { m: "il", f: "la" },
+	pt: { m: "o", f: "a" },
+	nl: { m: "de", f: "de", c: "de", n: "het" },
+	sv: { c: "en", n: "ett" },
+	da: { c: "en", n: "et" },
+	nb: { m: "en", f: "ei", n: "et" },
+	el: { m: "ο", f: "η", n: "το" },
+};
+
+const VOWEL = /^[aeiouàâäéèêëîïíìôöóòûüúùh]/i;
+// Итальянский мужской — `lo` перед s + согласная, z, gn, ps, x, y.
+const IT_LO = /^(s[^aeiouàèéìòù]|z|gn|ps|x|y)/i;
+
+function articleOf(
+	lang: LangCode,
+	g: Gender,
+	word: string,
+): string | undefined {
+	const article = GENDER_ARTICLES[lang]?.[g];
+	if (!article) return undefined;
+	// Элизия перед гласной: l'homme, l'acqua.
+	if ((lang === "fr" || lang === "it") && VOWEL.test(word)) return "l'";
+	if (lang === "it" && g === "m" && IT_LO.test(word)) return "lo";
+	return article;
+}
+
+/** Род статьи с артиклем языка: `die Zeile`, `der/das Teil`; без артиклей — `книга · f`. */
+function withGender(lang: LangCode, head: string, g: string): string {
+	const genders = g.split("/") as Gender[];
+	const articles = genders.map((one) => articleOf(lang, one, head));
+	if (articles.every(Boolean)) {
+		const unique = [...new Set(articles)];
+		const article = unique.join("/");
+		return article === "l'" ? `l'${head}` : `${article} ${head}`;
+	}
+	return `${head} · ${g}`;
+}
+
+/**
+ * Начальная форма слова с родом для попапа (Я6b): по первой статье с русскими словами, нет таких —
+ * по первой. Словосочетание, слово без
+ * статьи и лемма, равная слову, без рода, — `null`.
+ */
+export function lemmaLine(
+	word: string,
+	entries: readonly DictEntry[],
+	lang: LangCode,
+): string | null {
+	const entry = mainEntry(entries);
+	if (!entry || /\s/.test(word.trim())) return null;
+	const head = spelling(entry, lang);
+	// Род — только у существительного: у `sein` он от «das Sein», а первым идёт глагол.
+	if (entry.g && entry.pos[0] === "noun")
+		return withGender(lang, head, entry.g);
+	return langKey(lang, head) === langKey(lang, word) ? null : head;
 }
 
 /**

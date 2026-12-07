@@ -128,9 +128,10 @@ export function createPopup(
 	const flashed = signal<ReadonlySet<number>>(NO_TOKENS);
 	// Статьи словосочетаний — по фразе на вкладку; `null` — ещё ищется.
 	const phrases = signal(new Map<string, DictEntry[] | null>());
-	// Дорожка не на английском (Я2a): словарь её языка — с Я6, английский тут обманет
-	// (немецкое «was» — не «был»). До него попап — строка от Chrome по паре (Я3); объяснение и чат —
-	// облачным на паре (Я4b). «+» — только с облачным: начальную форму слова без словаря даёт ИИ.
+	// Дорожка не на английском (Я2a): английский словарь тут обманет (немецкое «was» — не «был»).
+	// Словарь её языка готов (Я6b) — попап как у английского, по нему: начальная форма с родом,
+	// переводы, «+» без ключа. Пока он грузится или его нет (язык не изучается) — строка от Chrome
+	// по паре (Я3), «+» — только с облачным: начальную форму без словаря даёт ИИ (Я4b).
 	const foreign = computed((): LangCode | null => {
 		const lang = langOfTrackKey(context.value?.trackKey);
 		return lang && lang !== "en" ? lang : null;
@@ -158,6 +159,13 @@ export function createPopup(
 			)
 			.finally(() => asking.delete(lang));
 	});
+	const dictReady = computed(() => dictState.value?.state === "ready");
+	// Неанглийская дорожка без готового словаря: попап — строка Chrome.
+	const chromeOnly = computed(() => Boolean(foreign.value && !dictReady.value));
+	// Язык дорожки для словаря: статьи реплики и словосочетаний.
+	const trackLang = (): LangCode => foreign.peek() ?? "en";
+	// Статьи словосочетаний — по языку и фразе: немецкое и английское «die» — разные.
+	const phraseKey = (phrase: string) => `${trackLang()}|${dictKey(phrase)}`;
 	const dictProgress = computed(() => {
 		const lang = foreign.value;
 		return lang ? dictProgressText(lang, dictState.value) : null;
@@ -205,14 +213,28 @@ export function createPopup(
 		articles.value = null;
 		expanded.value = false;
 		flashed.value = NO_TOKENS;
-		if (!cue) return;
-		if (foreign.peek()) {
+		if (cue) fetchArticles(cue);
+	});
+	// Словарь языка догрузился, пока реплика на экране, — статьи заново, уже по нему.
+	effect(() => {
+		if (!dictReady.value) return;
+		const cue = shown.peek();
+		if (cue) fetchArticles(cue);
+	});
+
+	/** Статьи всех слов реплики — к наведению они уже в памяти. */
+	function fetchArticles(cue: Cue) {
+		if (chromeOnly.peek()) {
 			articles.value = {};
 			return;
 		}
 		const id = cue.id;
+		const lang = foreign.peek();
 		words.lookup
-			.lookupWords(tokenize(cue.text).map((token) => token.text))
+			.lookupWords(
+				tokenize(cue.text).map((token) => token.text),
+				...(lang ? [lang] : []),
+			)
 			.then(
 				(found) => {
 					if (cueId === id) articles.value = found;
@@ -222,7 +244,7 @@ export function createPopup(
 					if (cueId === id) articles.value = {};
 				},
 			);
-	});
+	}
 
 	const saveOf = (lemmas: string[]) => {
 		const saved = words.collection?.saved.value;
@@ -267,13 +289,13 @@ export function createPopup(
 		if (sel && cue) {
 			// Выделенное мышью словосочетание (F5): словарь, нет статьи — Chrome. Идиом тут нет.
 			const phrase = phraseOf(cue, sel.from, sel.to);
-			if (foreign.value)
+			if (chromeOnly.value)
 				return foreignView(
 					{ left: sel.left, top: sel.top, phrase: true },
 					cue,
 					phrase,
 				);
-			const found = phrases.value.get(dictKey(phrase));
+			const found = phrases.value.get(phraseKey(phrase));
 			const explain = expanded.value ? explainOf(explainId(cue, phrase)) : {};
 			const at = { left: sel.left, top: sel.top, phrase: true };
 			if (!found)
@@ -282,7 +304,7 @@ export function createPopup(
 					card: { kind: "loading", word: phrase },
 					...explain,
 				};
-			const card = wordCard(phrase, found, meaningsLang.value);
+			const card = wordCard(phrase, found, meaningsLang.value, trackLang());
 			const save = saveOf(termLemmas(phrase, found));
 			return {
 				...at,
@@ -295,7 +317,7 @@ export function createPopup(
 		if (!hover || !cue) return null;
 		const token = tokenize(cue.text)[hover.i];
 		if (!token) return null;
-		if (foreign.value)
+		if (chromeOnly.value)
 			return foreignView({ left: hover.left, top: hover.top }, cue, token.text);
 		const hit = idiomAt(idioms.value, hover.i);
 		const idiom = hit && {
@@ -316,6 +338,7 @@ export function createPopup(
 			token.text,
 			found[token.text] ?? [],
 			meaningsLang.value,
+			trackLang(),
 		);
 		// Артикль (`note`) в слова не берём; выражение — по статье всего выражения.
 		const save =
@@ -325,7 +348,7 @@ export function createPopup(
 					? saveOf(
 							termLemmas(
 								idiom.text,
-								phrases.value.get(dictKey(idiom.text)) ?? [],
+								phrases.value.get(phraseKey(idiom.text)) ?? [],
 							),
 						)
 					: saveOf(termLemmas(token.text, found[token.text] ?? []));
@@ -615,13 +638,14 @@ export function createPopup(
 
 	// Статья словосочетания или выражения: один запрос на фразу за вкладку.
 	function findPhrase(phrase: string) {
-		const key = dictKey(phrase);
+		const key = phraseKey(phrase);
 		if (phrases.peek().has(key)) return;
 		const set = (found: DictEntry[] | null) => {
 			phrases.value = new Map(phrases.peek()).set(key, found);
 		};
 		set(null);
-		words.lookup.lookupWords([phrase]).then(
+		const lang = foreign.peek();
+		words.lookup.lookupWords([phrase], ...(lang ? [lang] : [])).then(
 			(found) => set(found[phrase] ?? []),
 			(error: unknown) => {
 				console.warn("[Words EX] словарь не ответил", error);
@@ -646,7 +670,7 @@ export function createPopup(
 			now.idiom?.text ??
 			(sel ? phraseOf(cue, sel.from, sel.to) : now.card.word);
 		const entries =
-			phrases.peek().get(dictKey(term)) ?? articles.peek()?.[term];
+			phrases.peek().get(phraseKey(term)) ?? articles.peek()?.[term];
 		return {
 			term,
 			meaning: firstMeaning(now.card, now.fallback, now.idiom?.meaning),

@@ -250,6 +250,26 @@ export async function lookup(
 	return [];
 }
 
+/**
+ * Главная статья слова: первая с русскими словами, нет таких — первая (Я6b). У `casas` первой идёт
+ * фамилия «Casas», а нужна casa. В английском словаре все статьи с русскими словами — там это первая.
+ */
+export const mainEntry = (
+	entries: readonly DictEntry[],
+): DictEntry | undefined =>
+	entries.find((e) => e.senses.some((sense) => sense.ru.length)) ?? entries[0];
+
+/**
+ * Написание начальной формы: `head` статьи, нет его — ключ леммы. Немецкое существительное — всегда
+ * с заглавной: у `licht` одна статья на «Licht» и «licht», и `head` у неё нет (Я6b).
+ */
+export function spelling(entry: DictEntry, lang: LangCode = "en"): string {
+	if (entry.head) return entry.head;
+	if (lang === "de" && entry.pos[0] === "noun")
+		return entry.lemma.charAt(0).toUpperCase() + entry.lemma.slice(1);
+	return entry.lemma;
+}
+
 /** Словарь из файла в памяти. `hasOwn`: слова `constructor` и `__proto__` — не поля объекта. */
 export function bundleReader(bundle: DictBundle): DictReader {
 	return {

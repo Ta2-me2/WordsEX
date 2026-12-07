@@ -298,6 +298,9 @@ test("Настройки: «О расширении» — версия и авт
 		const credits = about.getByTestId("about-credits");
 		await expect(credits).toContainText("Wiktionary");
 		await expect(credits).toContainText("kaikki.org");
+		// Я6b: словари 27 языков — из того же Wiktionary.
+		await expect(credits).toContainText("English and 27 more languages");
+		await expect(credits).toContainText("German");
 		await expect(
 			credits.getByRole("link", { name: "CC BY-SA 4.0" }),
 		).toHaveAttribute(

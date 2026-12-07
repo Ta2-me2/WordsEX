@@ -4901,7 +4901,6 @@ test("конец серии: настройка снята — плашки не
 			.locator("video")
 			.evaluate((v: HTMLVideoElement) => v.duration * 1000);
 		await setTime(page, end - 2000);
-		await page.waitForTimeout(3000);
 		await expect(page.getByTestId("audio-prompt")).toHaveCount(0);
 	});
 });
@@ -7421,13 +7420,15 @@ async function peekGerman(page: Page) {
 	await page.keyboard.press("ArrowUp");
 }
 
-test("Я3: немецкий ролик без ключа переводится на русский; попап — строка Chrome без «+»", async () => {
+test("Я3, Я6: немецкий ролик без ключа переводится на русский; попап — по словарю de, с «+»", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
+		const dict = await workerLogs(context);
 		await storeSettings(context, { [LEARNING]: ["de"] });
 		const { page } = await openFakeYoutube(context, true, {
 			id: "e2ya-de",
 			ready: deReady("e2ya-de"),
 		});
+		await page.waitForTimeout(3000);
 		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
 		await expect(panel.getByTestId("episode-translation")).toHaveText(
 			"Chrome: 5 of 5 — done",
@@ -7440,20 +7441,22 @@ test("Я3: немецкий ролик без ключа переводится 
 			`${DE_TRACK}:chrome:de-ru:1`,
 		);
 		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
-		// Словаря немецкого ещё нет (Я6): строка от Chrome той же пары, без английского словаря. «+» —
-		// только с облачным (Я4b): начальную форму без словаря даёт ИИ.
+		// Словарь немецкого загружен (Я6): перевод — словарный, не строка Chrome и не английское «was»;
+		// «+» — без ключа, начальную форму даёт словарь. Строку Chrome без словаря проверяет «Я6a:».
+		await waitDict(dict);
 		await word(page, "Was").hover();
-		await expect(popup(page)).toContainText("ru: Was");
-		await expect(popup(page)).not.toContainText("dictionary will come");
-		await expect(popup(page).getByTestId("word-add")).toHaveCount(0);
+		await expect(popup(page)).toContainText("что");
+		await expect(popup(page)).not.toContainText("ru: Was");
+		await expect(popup(page).getByTestId("word-add")).toBeVisible();
 		// Объяснение — на паре de (Я4b); без ключа — «нужен ключ».
 		await word(page, "Was").click();
 		await expect(explanation(page)).toHaveText("key needed");
 	});
 });
 
-test("Я3: значения по-английски — немецкий ролик переводится de→en", async () => {
+test("Я3, Я6: значения по-английски — немецкий ролик переводится de→en, попап — английское значение словаря", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
+		const dict = await workerLogs(context);
 		await storeSettings(context, {
 			[LEARNING]: ["de"],
 			"words-ex:meanings": "en",
@@ -7474,8 +7477,10 @@ test("Я3: значения по-английски — немецкий рол�
 			`${DE_TRACK}:chrome:de-en:1`,
 		);
 		expect(Object.keys(row?.byCue ?? {})).toHaveLength(5);
+		await waitDict(dict);
 		await word(page, "Was").hover();
-		await expect(popup(page)).toContainText("en: Was");
+		await expect(popup(page)).toContainText("what");
+		await expect(popup(page)).not.toContainText("en: Was");
 	});
 });
 
@@ -7775,7 +7780,10 @@ test("Я4a-2, Я4b: английский ролик, Meanings in German — «+�
 // на языке дорожки. На неанглийской дорожке «+» — только с облачным: форму слова даёт ИИ.
 test("Я4b: немецкий ролик с ключом — объяснение, чат и «+» на паре de→ru", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
-		const api = await fakeGeminiApi(context);
+		const dict = await workerLogs(context);
+		// Без идиом: на дорожке со словарём попап берёт идиомы ИИ, как английский (Я6b),
+		// а подделка по умолчанию делает идиомой «Was ist».
+		const api = await fakeGeminiApi(context, { idioms: () => [] });
 		await chooseProvider(context, id, "gemini", GEMINI_KEY);
 		await storeSettings(context, { [LEARNING]: ["de"] });
 		const { page, logs } = await openFakeYoutube(context, true, {
@@ -7814,22 +7822,25 @@ test("Я4b: немецкий ролик с ключом — объяснение
 		expect(api.systems.at(-1)).toContain("German");
 		await page.getByTestId("chat-input").press("Escape");
 
-		// «+» есть: слово дорожки, начальную форму и значение ставит ИИ.
+		// «+»: слово ложится по словарю de (Я6b), потом ИИ ставит начальную форму и значение в сцене.
+		await waitDict(dict);
 		await page.mouse.move(5, 5, { steps: 3 });
 		await word(page, "Was").hover();
-		await expect(popup(page)).toContainText("ru: Was");
+		await expect(popup(page)).toContainText("что");
 		await add(page).click();
 		await expect(added(page)).toBeVisible();
 		await expect
 			.poll(async () => (await readWords(context))[0]?.meaning)
 			.toBe("в сцене: Was");
 		const [saved] = await readWords(context);
+		// Форма ИИ «base-Was» ищется в словаре de по частям через дефис, как у английского:
+		// значения — обеих частей, IPA — первой статьи (Base).
 		expect(saved).toMatchObject({
 			learning: "de",
 			term: "base-Was",
-			generalMeanings: [],
+			generalMeanings: expect.arrayContaining(["что"]),
+			ipa: "/ˈbaːzə/",
 		});
-		expect(saved).not.toHaveProperty("ipa");
 		expect(api.lookup).toBe(1);
 		expect(api.systems.at(-1)).toMatch(
 			/the Russian translation of that headword/,
@@ -7857,6 +7868,15 @@ async function workerLogs(context: BrowserContext) {
 
 const dictLoaded = (lines: readonly string[], lang: string) =>
 	lines.filter((l) => l.startsWith(`[Words EX] словарь ${lang} `));
+
+/**
+ * Ждём словарь языка. В свежем профиле фон сначала ~5 с пишет английский словарь одной
+ * транзакцией, словарь языка встаёт за ним.
+ */
+const waitDict = (lines: readonly string[], lang = "de") =>
+	expect
+		.poll(() => dictLoaded(lines, lang).length, { timeout: 15_000 })
+		.toBe(1);
 
 /** Корзин словаря языка в `langLemmas`: `getAll` всех статей тяжёл, считаем по ключам. */
 async function langRows(context: BrowserContext, lang: string) {
@@ -7974,5 +7994,95 @@ test("Я6a: замер загрузки словарей", async () => {
 				.toBe(1);
 			console.log(dictLoaded(logs, lang)[0]);
 		}
+	});
+});
+
+// Блок Я, этап Я6b — критерий Я6: попап немецкого ролика без ключа и без сети — по словарю языка.
+/** Немецкий ролик с готовым словарём `de`: изучаемый немецкий, журнал фона ждёт загрузку. */
+async function openGermanWithDict(
+	context: BrowserContext,
+	extra: Record<string, unknown> = {},
+) {
+	const logs = await workerLogs(context);
+	await storeSettings(context, { [LEARNING]: ["de"], ...extra });
+	const opened = await openFakeYoutube(context, true, {
+		id: "e2ya-de",
+		ready: deReady("e2ya-de"),
+	});
+	await waitDict(logs);
+	return opened;
+}
+
+const lemmaLine = (page: Page) => popup(page).getByTestId("word-lemma");
+
+test("Я6: немецкий ролик без ключа и без сети — попап: начальная форма с родом и значение; «+» уносит слово с IPA", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openGermanWithDict(context);
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Chrome: 5 of 5 — done",
+		);
+		await panel.close();
+		// Сеть выключена: всё, что дальше, — из IndexedDB расширения.
+		const online: string[] = [];
+		context.on("request", (req) => {
+			if (!req.url().startsWith("chrome-extension://")) online.push(req.url());
+		});
+		await context.setOffline(true);
+
+		await peekCue(page, "Erste Zeile.");
+		await word(page, "Zeile").hover();
+		await expect(lemmaLine(page)).toHaveText("die Zeile");
+		await expect(popup(page)).toContainText("строка");
+		// Строки Chrome (подделка пишет `ru: …`) нет: перевод — словарный.
+		await expect(popup(page)).not.toContainText("ru: Zeile");
+		await expect(popup(page).getByTestId("dict-progress")).toHaveCount(0);
+
+		// «+» без ключа: начальная форма, род в лемме не нужен, IPA — из словаря.
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		await expect.poll(async () => (await readWords(context)).length).toBe(1);
+		const [saved] = await readWords(context);
+		expect(saved).toMatchObject({
+			term: "Zeile",
+			lemmas: ["zeile"],
+			ipa: "/ˈt͡saɪ̯lə/",
+			learning: "de",
+			generalMeanings: ["строка", "массив", "строчка"],
+		});
+
+		await page.mouse.move(5, 5, { steps: 3 });
+		await peekGerman(page);
+		await word(page, "ist").hover();
+		await expect(lemmaLine(page)).toHaveText("sein");
+		await expect(popup(page)).toContainText("быть");
+		await expect(add(page)).toBeVisible();
+		// Служебное слово — свой перевод, без строки леммы.
+		await page.mouse.move(5, 5, { steps: 3 });
+		await word(page, "Was").hover();
+		await expect(popup(page)).toContainText("что");
+		await expect(lemmaLine(page)).toHaveCount(0);
+
+		expect(online).toEqual([]);
+		await context.setOffline(false);
+	});
+});
+
+test("Я6: Meanings in English — английское значение из словаря; French — строка переводчика и начальная форма", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openGermanWithDict(context, {
+			"words-ex:meanings": "en",
+		});
+		await peekCue(page, "Erste Zeile.");
+		await word(page, "Zeile").hover();
+		await expect(lemmaLine(page)).toHaveText("die Zeile");
+		await expect(popup(page)).toContainText("in a text or table");
+		await expect(popup(page)).not.toContainText("en: Zeile");
+
+		await storeSettings(context, { "words-ex:meanings": "fr" });
+		await page.mouse.move(5, 5, { steps: 3 });
+		await word(page, "Zeile").hover();
+		await expect(popup(page)).toContainText("fr: Zeile");
+		await expect(lemmaLine(page)).toHaveText("die Zeile");
 	});
 });
