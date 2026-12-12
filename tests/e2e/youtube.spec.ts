@@ -10,6 +10,7 @@ import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
 	AUTOPLAY,
 	bridgeSnapshot,
+	bridgeSnapshotDe,
 	chooseDisplay,
 	chooseProvider,
 	type FakeCloudOptions,
@@ -8199,5 +8200,117 @@ test("Я7a: время Practice на немецком клипе уходит в
 			]);
 		},
 		{ snapshot: bridgeSnapshot([], "2026-11-04T10:00:00Z") },
+	);
+});
+
+// Блок Я, этап Я7b — критерий Я7: известные слова из Words — по профилю языка видео.
+const settingsStatus = async (context: BrowserContext, id: string) => {
+	const panel = await context.newPage();
+	await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+	await panel.getByRole("tab", { name: "Settings" }).click();
+	return panel.getByTestId("known-status");
+};
+
+test("Я7: изучаемые en и de — немецкие известные горят на немецкой дорожке, английские — на английской", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id) => {
+			// «erste» в английском профиле и «every» в немецком: чужой профиль не горит.
+			const { page } = await openGermanWithDict(context, {
+				[LEARNING]: ["de", "en"],
+			});
+			await expect
+				.poll(async () =>
+					(await readKnown(context))
+						.map((row) => `${row.learning}:${row.lemma}`)
+						.sort(),
+				)
+				.toEqual(["de:every", "de:zeile", "en:erste", "en:run"]);
+			await peekCue(page, "Erste Zeile.");
+			await expect(savedWords(page)).toHaveText(["Zeile"], DICT_LOAD);
+
+			const english = await openFakeYoutube(context, true, SAVED_VIDEO);
+			await peekIdiomCue(english.page, 1);
+			await expect(savedWords(english.page)).toHaveText(["run"], DICT_LOAD);
+			await expect(await settingsStatus(context, id)).toContainText(
+				"Connected",
+			);
+		},
+		{
+			snapshot: bridgeSnapshotDe(
+				["run", "erste"],
+				["die Zeile", "every", "der"],
+				"2026-11-04T10:00:00Z",
+			),
+		},
+	);
+});
+
+test("Я7: профиля de в Words нет — без ошибки и без немецкой подсветки; английский горит", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id) => {
+			const { page } = await openGermanWithDict(context, {
+				[LEARNING]: ["de", "en"],
+			});
+			await expect(await settingsStatus(context, id)).toContainText(
+				"Connected",
+				{ timeout: 30_000 },
+			);
+			await expect
+				.poll(async () => (await readKnown(context)).map((row) => row.lemma))
+				.toEqual(["run"]);
+			await page.bringToFront();
+			await peekCue(page, "Erste Zeile.");
+			await expect(word(page, "Zeile")).toBeVisible();
+			await expect(savedWords(page)).toHaveCount(0);
+		},
+		{ snapshot: bridgeSnapshot(["run"], "2026-11-04T10:00:00Z") },
+	);
+});
+
+test("Я7: немецкое слово ушло в Words и там удалено — уходит из коллекции", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, _id, bridge) => {
+			const { page } = await openGermanWithDict(context, {
+				[LEARNING]: ["de", "en"],
+			});
+			await peekCue(page, "Erste Zeile.");
+			await saveWord(page, "Zeile");
+			await expect
+				.poll(async () => (await readWords(context))[0]?.exportedAt, {
+					timeout: 30_000,
+				})
+				.toBeGreaterThan(0);
+			// Слово в Words есть — остаётся.
+			writeFileSync(
+				join(bridge.dataDir, "snapshot.json"),
+				JSON.stringify(
+					bridgeSnapshotDe(["run"], ["Zeile"], "2030-01-01T00:00:00Z"),
+				),
+			);
+			await returnToTab(page);
+			await expect
+				.poll(() => bridge.log().filter((l) => l.op === "snapshot").length)
+				.toBeGreaterThan(1);
+			expect(await readWords(context)).toHaveLength(1);
+			// Удалили в Words — уходит.
+			writeFileSync(
+				join(bridge.dataDir, "snapshot.json"),
+				JSON.stringify(
+					bridgeSnapshotDe(["run"], ["Haus"], "2030-01-02T00:00:00Z"),
+				),
+			);
+			await returnToTab(page);
+			await expect.poll(async () => (await readWords(context)).length).toBe(0);
+			// Отмену в Words не ставим: там слова уже нет.
+			expect(
+				inboxFiles(bridge.dataDir).filter((n) => n.endsWith(".wordsremove")),
+			).toEqual([]);
+		},
+		{
+			snapshot: bridgeSnapshotDe(["run"], ["Haus"], "2026-11-04T10:00:00Z"),
+		},
 	);
 });

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	type KnownByLang,
 	type KnownPack,
 	type KnownSummary,
 	type KnownTerms,
+	type PresentByLang,
 	SYNC_VERSION,
 } from "../../src/core/known";
 import {
@@ -10,9 +12,11 @@ import {
 	createKnownSync,
 	linkOf,
 	MAX_RESTARTS,
+	presentByLang,
 	presentTerms,
 	readSnapshot,
 } from "../../src/core/known-sync";
+import type { LangCode } from "../../src/core/languages";
 import type {
 	BridgeResult,
 	SnapshotPage,
@@ -39,6 +43,8 @@ function setup(
 		summary?: KnownSummary;
 		apply?: () => Promise<void>;
 		onHello?: () => void;
+		/** Изучаемые языки (Я7b); нет — английский. */
+		learnings?: () => LangCode[];
 	} = {},
 ) {
 	const hello = vi.fn(
@@ -56,21 +62,28 @@ function setup(
 		hello: hello as unknown as WordsBridge["hello"],
 		snapshot,
 	} satisfies WordsBridge;
+	// Прежние проверки — про английский профиль: `applied` и `present` — его часть; всё — в `byLang`.
 	const applied: { terms: KnownTerms; changedAt: string }[] = [];
 	const present: ReadonlySet<string>[] = [];
+	const byLang: { terms: KnownByLang; present: PresentByLang }[] = [];
 	const links: BridgeLink[] = [];
 	const sync = createKnownSync({
 		bridge,
 		summary: async () => over.summary,
 		apply: async (terms, changedAt, terms2) => {
 			await over.apply?.();
-			applied.push({ terms, changedAt });
-			present.push(terms2);
+			applied.push({
+				terms: terms.en ?? { words: [], expressions: [] },
+				changedAt,
+			});
+			present.push(terms2.en ?? new Set());
+			byLang.push({ terms, present: terms2 });
 		},
 		setLink: async (link) => void links.push(link),
 		...(over.onHello && { onHello: over.onHello }),
+		...(over.learnings && { learnings: over.learnings }),
 	});
-	return { sync: sync.sync, hello, snapshot, applied, links, present };
+	return { sync: sync.sync, hello, snapshot, applied, links, present, byLang };
 }
 
 const summary = (
@@ -85,6 +98,76 @@ const summary = (
 });
 
 describe("createKnownSync", () => {
+	// Я7b: профили изучаемых языков.
+	const TWO: KnownPack = {
+		profiles: [
+			{ id: "p", learningCode: "en", nativeCode: "ru" },
+			{ id: "q", learningCode: "de", nativeCode: "ru" },
+		],
+		decks: [],
+		entries: [
+			{ profileID: "p", term: "run" },
+			{ profileID: "q", term: "die Zeile" },
+			{ profileID: "q", term: "Was ist das?", kind: "phrase" },
+		],
+	};
+	const two = async () => ({
+		ok: true as const,
+		value: { ...TWO, changedAt: AT2 },
+	});
+
+	it("изучаемые en и de (Я7b) — слова и написания обоих профилей", async () => {
+		const t = setup({ snapshot: two, learnings: () => ["en", "de"] });
+		expect(await t.sync()).toEqual({ link: "linked" });
+		expect(t.byLang[0]?.terms).toEqual({
+			en: { words: ["run"], expressions: [] },
+			de: { words: ["Zeile"], expressions: [] },
+		});
+		expect(
+			Object.fromEntries(
+				Object.entries(t.byLang[0]?.present ?? {}).map(([k, v]) => [
+					k,
+					[...(v ?? [])],
+				]),
+			),
+		).toEqual({ en: ["run"], de: ["die zeile", "was ist das?"] });
+	});
+
+	it("профиля de нет (Я7b) — связь есть, ошибки нет, немецкого нет", async () => {
+		const t = setup({ learnings: () => ["de", "en"] });
+		expect(await t.sync()).toEqual({ link: "linked" });
+		expect(Object.keys(t.byLang[0]?.terms ?? {})).toEqual(["en"]);
+		expect(Object.keys(t.byLang[0]?.present ?? {})).toEqual(["en"]);
+	});
+
+	it("профиля нет ни у одного изучаемого — no-profile", async () => {
+		const t = setup({ learnings: () => ["de"] });
+		expect(await t.sync()).toMatchObject({ link: "error", code: "no-profile" });
+		expect(t.applied).toEqual([]);
+	});
+
+	it("изучаемые сменились — snapshot заново; те же в другом порядке — нет", async () => {
+		const known = { ...summary(AT2), learnings: ["en", "de"] as LangCode[] };
+		const same = setup({ summary: known, learnings: () => ["de", "en"] });
+		await same.sync();
+		expect(same.snapshot).not.toHaveBeenCalled();
+		const changed = setup({ summary: known, learnings: () => ["en"] });
+		await changed.sync();
+		expect(changed.snapshot).toHaveBeenCalledTimes(1);
+		const fromOld = setup({
+			summary: summary(AT2),
+			learnings: () => ["en", "de"],
+		});
+		await fromOld.sync();
+		expect(fromOld.snapshot).toHaveBeenCalledTimes(1);
+	});
+
+	it("presentByLang — только языки с профилем этой пары", () => {
+		const present = presentByLang(TWO, ["en", "de", "fr"]);
+		expect(Object.keys(present)).toEqual(["en", "de"]);
+		expect(Object.keys(presentByLang(TWO, ["de"], "en"))).toEqual([]);
+	});
+
 	it("нет посредника или права — absent, snapshot не звали", async () => {
 		for (const code of ["no-host", "forbidden"]) {
 			const t = setup({ hello: async () => fail(code) });
@@ -381,7 +464,7 @@ describe("readSnapshot: страницы (М8)", () => {
 				}),
 			},
 			summary: async () => undefined,
-			apply: async (terms) => void applied.push(terms),
+			apply: async (terms) => void applied.push(terms.en as KnownTerms),
 			setLink: async () => undefined,
 		});
 		expect(await sync.sync()).toEqual({ link: "linked" });

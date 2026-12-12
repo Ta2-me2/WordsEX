@@ -1,8 +1,9 @@
 import {
+	type KnownByLang,
 	type KnownPack,
 	type KnownSummary,
-	type KnownTerms,
-	knownTerms,
+	knownByLang,
+	type PresentByLang,
 	SYNC_VERSION,
 } from "./known";
 import type { LangCode } from "./languages";
@@ -68,7 +69,7 @@ export async function readSnapshot(
 	};
 }
 
-/** Все написания профиля en→`native` в снимке, в нижнем регистре: слова, выражения, фразы. */
+/** Все написания профиля `learning → native` в снимке, в нижнем регистре: слова, выражения, фразы. */
 export function presentTerms(
 	pack: KnownPack,
 	native: LangCode = "ru",
@@ -86,24 +87,47 @@ export function presentTerms(
 	);
 }
 
+/** Написания профилей изучаемых языков (Я7b); языка без профиля в ответе нет. */
+export function presentByLang(
+	pack: KnownPack,
+	learnings: readonly LangCode[],
+	native: LangCode = "ru",
+): PresentByLang {
+	const out: PresentByLang = {};
+	for (const learning of learnings)
+		if (
+			pack.profiles.some(
+				(p) => p.learningCode === learning && p.nativeCode === native,
+			)
+		)
+			out[learning] = presentTerms(pack, native, learning);
+	return out;
+}
+
+/** Изучаемые языки сводки в одном порядке: `[de, en]` и `[en, de]` — одно и то же. */
+const sameLangs = (a: readonly LangCode[], b: readonly LangCode[]) =>
+	[...a].sort().join() === [...b].sort().join();
+
 export function createKnownSync(deps: {
 	bridge: WordsBridge;
 	/** Сводка текущего списка `known`. */
 	summary(): Promise<KnownSummary | undefined>;
 	/**
-	 * Заменить список словами из Words; пишет сводку с `changedAt`. `present` — все написания
-	 * профиля en→ru в нижнем регистре: по ним коллекция узнаёт удалённое в Words.
+	 * Заменить список словами из Words; пишет сводку с `changedAt`. `present` — написания профилей
+	 * изучаемых языков в нижнем регистре: по ним коллекция узнаёт удалённое в Words (Я7b).
 	 */
 	apply(
-		terms: KnownTerms,
+		terms: KnownByLang,
 		changedAt: string,
-		present: ReadonlySet<string>,
+		present: PresentByLang,
 	): Promise<void>;
 	setLink(link: BridgeLink): Promise<void>;
 	/** Words ответил. Чтение слов дальше может и не выйти: времени Practice оно не нужно (М10). */
 	onHello?: (hello: BridgeHello) => void;
 	/** Язык значений (27h): сверяемся с профилем Words этого языка. Нет — русский. */
 	native?: () => LangCode;
+	/** Изучаемые языки (Я7b): профиль каждого из них в Words. Нет — английский. */
+	learnings?: () => readonly LangCode[] | Promise<readonly LangCode[]>;
 }): { sync(): Promise<BridgeLink> } {
 	const finish = async (link: BridgeLink) => {
 		await deps.setLink(link);
@@ -123,17 +147,23 @@ export function createKnownSync(deps: {
 			};
 			const known = await deps.summary();
 			const native = deps.native?.() ?? "ru";
+			const learnings = (await deps.learnings?.()) ?? ["en"];
 			if (
 				known?.changedAt === hello.value.changedAt &&
 				known.syncVersion === SYNC_VERSION &&
-				(known.native ?? "ru") === native
+				(known.native ?? "ru") === native &&
+				sameLangs(known.learnings ?? ["en"], learnings)
 			)
 				return finish(linked);
 			const snap = await readSnapshot(deps.bridge);
 			if (!snap.ok) return finish(linkOf(snap.code, snap.error));
-			let terms: KnownTerms;
+			let terms: KnownByLang;
 			try {
-				terms = knownTerms(snap.value, { allowEmpty: true, native });
+				terms = knownByLang(snap.value, {
+					allowEmpty: true,
+					native,
+					learnings,
+				});
 			} catch (e) {
 				return finish({
 					link: "error",
@@ -141,11 +171,11 @@ export function createKnownSync(deps: {
 					error: e instanceof Error ? e.message : String(e),
 				});
 			}
-			// Профиля языка нет — `knownTerms` уже вернул ошибку выше: удалённое не ищем.
+			// Нет профиля ни у одного языка — ошибка выше; у языка без профиля удалённое не ищем.
 			await deps.apply(
 				terms,
 				snap.value.changedAt,
-				presentTerms(snap.value, native),
+				presentByLang(snap.value, learnings, native),
 			);
 			return finish(linked);
 		} catch (e) {

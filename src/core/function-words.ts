@@ -258,3 +258,14 @@ export const functionWord = (
 	lang: LangCode = "en",
 ): readonly string[] | undefined =>
 	lang === "en" ? WORDS.get(key) : LANG_WORDS.get(lang)?.get(key);
+
+const ARTICLE_SETS = new Map<LangCode, ReadonlySet<string>>(
+	Object.entries(ARTICLES).map(([lang, list]) => [
+		lang as LangCode,
+		new Set((list ?? "").split(" ").filter(Boolean)),
+	]),
+);
+
+/** Артикли языка (Я7b): термин Words «die Zeile» подсвечивается как «Zeile». Нет — пусто. */
+export const articlesOf = (lang: LangCode): ReadonlySet<string> =>
+	ARTICLE_SETS.get(lang) ?? new Set();

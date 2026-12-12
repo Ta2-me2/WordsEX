@@ -1,7 +1,7 @@
 import { type AudioRow, audioPlan } from "../core/audio-plan";
 import type { SavedWord, WordRefine, WordRow } from "../core/collection";
 import type { NewPeek, PeekRow } from "../core/diary";
-import { dictKey } from "../core/dictionary";
+import { type DictEntry, dictKey } from "../core/dictionary";
 import {
 	type ExportClip,
 	type ExportDraft,
@@ -10,12 +10,15 @@ import {
 } from "../core/export";
 import {
 	isLearned,
+	type KnownByLang,
 	type KnownLemma,
+	type KnownRow,
 	type KnownTerms,
 	knownRows,
 	knownTerm,
+	type PresentByLang,
 } from "../core/known";
-import type { LangCode } from "../core/languages";
+import { type LangCode, langOfTrackKey } from "../core/languages";
 import { READY_DELAY_MS, removeItemOf } from "../core/outbox";
 import {
 	applyPatch,
@@ -354,7 +357,7 @@ export function deleteWord(
 		db.peeks,
 		db.audio,
 		db.outbox,
-		db.known,
+		db.knownWords,
 		async () => {
 			const row = await db.words.get(id);
 			await db.words.delete(id);
@@ -377,8 +380,12 @@ export function deleteWord(
 				});
 				// Снимок Words мог уже принести это слово в `known` (после перезагрузки): гасим и его,
 				// иначе оно горит зелёным до следующей сверки.
-				const sent = dictKey(knownTerm(row.sentTerm));
-				await db.known.filter((known) => dictKey(known.term) === sent).delete();
+				const sent = dictKey(knownTerm(row.sentTerm, row.learning));
+				await db.knownWords
+					.where("learning")
+					.equals(row.learning ?? "en")
+					.filter((known) => dictKey(known.term) === sent)
+					.delete();
 			}
 			const key = row?.audioKey;
 			if (!key || !row) return;
@@ -406,11 +413,17 @@ export function deleteWord(
  */
 export async function forgetGoneFromWords(
 	db: WordsDb,
-	present: ReadonlySet<string>,
+	/**
+	 * Написания по изучаемым языкам (Я7b): только языки, чей профиль есть в снимке. Слова языка без
+	 * профиля не трогаем — Words ещё не создал его. Одно множество — английский профиль, как раньше.
+	 */
+	present: ReadonlySet<string> | PresentByLang,
 	changedAt: number,
 	/** Профиль снимка (27h): сверяем только слова, ушедшие в профиль этого языка. */
 	native: LangCode = "ru",
 ): Promise<number> {
+	const byLang: PresentByLang =
+		present instanceof Set ? { en: present } : (present as PresentByLang);
 	const queued = new Set(
 		(await db.outbox.toArray()).flatMap((task) =>
 			task.kind === "pack" ? task.wordIds : [task.wordId],
@@ -420,7 +433,8 @@ export async function forgetGoneFromWords(
 		(row) =>
 			row.sentTerm !== undefined &&
 			(row.lang ?? "ru") === native &&
-			!present.has(row.sentTerm.trim().toLowerCase()) &&
+			byLang[row.learning ?? "en"] !== undefined &&
+			!byLang[row.learning ?? "en"]?.has(row.sentTerm.trim().toLowerCase()) &&
 			!queued.has(row.id) &&
 			(row.exportedAt ?? 0) < changedAt,
 	);
@@ -557,31 +571,55 @@ export async function audioPlanOf(db: WordsDb, videoKey: string) {
 	return audioPlan(await wordsOf(db, videoKey), await peeksOf(db, videoKey));
 }
 
-/** Импорт из Words (F10): леммы по словарю, таблица заменяется целиком. */
+/** Статьи терминов в словаре языка (Я7b): у английского — свой словарь, у других — словарь Я6. */
+export type KnownFinder = (
+	lang: LangCode,
+	terms: string[],
+) => Promise<Record<string, DictEntry[]>>;
+
+const englishFinder =
+	(db: WordsDb): KnownFinder =>
+	async (_lang, terms) => {
+		const found = await Promise.all(terms.map((term) => lookupWord(db, term)));
+		return Object.fromEntries(terms.map((term, i) => [term, found[i] ?? []]));
+	};
+
+/**
+ * Импорт из Words (F10): леммы по словарю языка, таблица заменяется целиком. Язык без словаря —
+ * само слово (Я7b). `KnownTerms` без языка — английский профиль, как до Я7b.
+ */
 export async function importKnown(
 	db: WordsDb,
-	terms: KnownTerms,
+	terms: KnownTerms | KnownByLang,
 	now = Date.now(),
+	find: KnownFinder = englishFinder(db),
 ): Promise<number> {
-	const all = [...new Set([...terms.words, ...terms.expressions])];
-	const found = await Promise.all(all.map((term) => lookupWord(db, term)));
-	const rows = knownRows(
-		terms,
-		Object.fromEntries(all.map((term, i) => [term, found[i] ?? []])),
-		now,
-	);
-	await db.transaction("rw", db.known, async () => {
-		await db.known.clear();
-		await db.known.bulkPut(rows);
+	const byLang: KnownByLang =
+		"words" in terms && Array.isArray(terms.words)
+			? { en: terms as KnownTerms }
+			: (terms as KnownByLang);
+	const rows: KnownRow[] = [];
+	for (const [lang, list] of Object.entries(byLang) as [
+		LangCode,
+		KnownTerms,
+	][]) {
+		const all = [...new Set([...list.words, ...list.expressions])];
+		const found = await find(lang, all);
+		rows.push(...knownRows(list, found, now, lang));
+	}
+	await db.transaction("rw", db.knownWords, async () => {
+		await db.knownWords.clear();
+		await db.knownWords.bulkPut(rows);
 	});
 	return rows.length;
 }
 
-/** Леммы известных слов для подсветки на вкладках; выученные — с `mature` (М8). */
+/** Леммы известных слов для подсветки на вкладках; выученные — с `mature` (М8), язык — с Я7b. */
 export const knownLemmas = async (db: WordsDb): Promise<KnownLemma[]> =>
-	(await db.known.toArray()).map(({ lemma, mature }) => ({
+	(await db.knownWords.toArray()).map(({ lemma, mature, learning }) => ({
 		lemma,
 		...(mature && { mature }),
+		...(learning !== "en" && { learning }),
 	}));
 
 /**
@@ -618,7 +656,12 @@ export async function collectSubtitles(
 	// как в оверлее (М8): ни сами, ни отмеченные в Words EX.
 	const known = new Map<string, string[]>();
 	const learned = new Set<string>();
-	for (const row of await db.known.toArray())
+	// Известные — языка дорожки (Я7b).
+	const trackLang = langOfTrackKey(track?.key) ?? "en";
+	for (const row of await db.knownWords
+		.where("learning")
+		.equals(trackLang)
+		.toArray())
 		if (row.mature) learned.add(row.lemma);
 		else known.set(row.term, [...(known.get(row.term) ?? []), row.lemma]);
 	const terms: TermToFind[] = [

@@ -3,6 +3,7 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WordRow } from "../../src/core/collection";
 import type { NewPeek } from "../../src/core/diary";
+import type { DictEntry } from "../../src/core/dictionary";
 import type { BatchMark } from "../../src/core/translation";
 import type { TrackRecord, VideoMeta } from "../../src/core/video";
 import { ensureDictionary } from "../../src/db/dictionary";
@@ -286,7 +287,7 @@ describe("схема", () => {
 			"Cyberpunk: Edgerunners",
 		);
 		expect(await v2.translations.count()).toBe(0);
-		expect(v2.verno).toBe(13);
+		expect(v2.verno).toBe(14);
 		await v2.delete();
 	});
 
@@ -304,7 +305,7 @@ describe("схема", () => {
 		const v3 = openDb(name);
 		expect(await v3.translations.get("t")).toMatchObject({ trackKey: "k" });
 		expect(await v3.usage.count()).toBe(0);
-		expect(v3.verno).toBe(13);
+		expect(v3.verno).toBe(14);
 		await v3.delete();
 	});
 
@@ -324,7 +325,7 @@ describe("схема", () => {
 		expect(await v4.usage.count()).toBe(1);
 		expect(await v4.dictionary.count()).toBe(0);
 		expect(await v4.meta.get("dictionary")).toBeUndefined();
-		expect(v4.verno).toBe(13);
+		expect(v4.verno).toBe(14);
 		await v4.delete();
 	});
 });
@@ -347,7 +348,7 @@ describe("схема 4 → 5", () => {
 		expect(await v5.dictionary.get("run")).toMatchObject({ lemma: "run" });
 		expect(await v5.lookups.count()).toBe(0);
 		expect(await v5.explanations.count()).toBe(0);
-		expect(v5.verno).toBe(13);
+		expect(v5.verno).toBe(14);
 		await v5.delete();
 	});
 });
@@ -503,7 +504,7 @@ describe("схема 5 → 6", () => {
 		const v6 = openDb(name);
 		expect(await v6.explanations.get("e")).toMatchObject({ text: "Т." });
 		expect(await v6.words.count()).toBe(0);
-		expect(v6.verno).toBe(13);
+		expect(v6.verno).toBe(14);
 		await v6.delete();
 	});
 });
@@ -527,7 +528,7 @@ describe("схема 6 → 7", () => {
 		const v7 = openDb(name);
 		expect(await v7.words.get("w")).toMatchObject({ videoKey: "v" });
 		expect(await v7.peeks.count()).toBe(0);
-		expect(v7.verno).toBe(13);
+		expect(v7.verno).toBe(14);
 		await v7.delete();
 	});
 });
@@ -778,7 +779,7 @@ describe("схема 7 → 8", () => {
 		const v8 = openDb(name);
 		expect(await v8.peeks.get("v:1")).toMatchObject({ videoKey: "v" });
 		expect(await v8.audio.count()).toBe(0);
-		expect(v8.verno).toBe(13);
+		expect(v8.verno).toBe(14);
 		await v8.delete();
 	});
 });
@@ -924,8 +925,8 @@ describe("схема 8 → 9", () => {
 
 		const v9 = openDb(name);
 		expect(await v9.audio.get("a")).toMatchObject({ id: "a" });
-		expect(await v9.known.count()).toBe(0);
-		expect(v9.verno).toBe(13);
+		expect(await v9.knownWords.count()).toBe(0);
+		expect(v9.verno).toBe(14);
 		await v9.delete();
 	});
 });
@@ -950,9 +951,13 @@ describe("схема 9 → 10", () => {
 		v9.close();
 
 		const v10 = openDb(name);
-		expect(await v10.known.get("run")).toMatchObject({ lemma: "run" });
+		// Я7b: строки `known` переходят в `knownWords` английскими.
+		expect(await v10.knownWords.get(["en", "run"])).toMatchObject({
+			lemma: "run",
+			learning: "en",
+		});
 		expect(await v10.outbox.count()).toBe(0);
-		expect(v10.verno).toBe(13);
+		expect(v10.verno).toBe(14);
 		await v10.delete();
 	});
 });
@@ -985,7 +990,7 @@ describe("схема 10 → 11", () => {
 		expect(await v11.words.get("w1")).toMatchObject({ videoKey: "v" });
 		expect(await v11.outbox.count()).toBe(1);
 		expect(await v11.practice.count()).toBe(0);
-		expect(v11.verno).toBe(13);
+		expect(v11.verno).toBe(14);
 		await v11.delete();
 	});
 });
@@ -1032,7 +1037,7 @@ describe("схема 11 → 12", () => {
 			{ id: "w3", videoKey: "v", createdAt: 3, learning: "de" },
 		]);
 		expect(await v12.peeks.toArray()).toEqual([peek]);
-		expect(v12.verno).toBe(13);
+		expect(v12.verno).toBe(14);
 		await v12.delete();
 	});
 });
@@ -1053,7 +1058,7 @@ describe("схема 12 → 13", () => {
 		old.close();
 
 		const v13 = openDb(name);
-		expect(v13.verno).toBe(13);
+		expect(v13.verno).toBe(14);
 		expect(await v13.words.toArray()).toEqual([
 			{ id: "w1", videoKey: "v", createdAt: 1, learning: "en" },
 		]);
@@ -1062,6 +1067,50 @@ describe("схема 12 → 13", () => {
 		expect(await v13.langLemmas.count()).toBe(0);
 		expect(await v13.langForms.count()).toBe(0);
 		await v13.delete();
+	});
+});
+
+describe("схема 13 → 14", () => {
+	it("БД версии 13 открывается как версия 14: известные из known — в knownWords английскими", async () => {
+		const name = `upgrade-${n++}`;
+		const old = openDbAt12(name);
+		old.version(13).stores({
+			langLemmas: "[lang+bucket]",
+			langForms: "[lang+bucket]",
+		});
+		await old.table("known").bulkPut([
+			{ lemma: "run", term: "ran", source: "words", importedAt: 1 },
+			{
+				lemma: "see",
+				term: "see",
+				source: "words",
+				importedAt: 1,
+				mature: true,
+			},
+		]);
+		old.close();
+
+		const v14 = openDb(name);
+		expect(v14.verno).toBe(14);
+		expect(v14.tables.map((t) => t.name)).not.toContain("known");
+		expect(await v14.knownWords.toArray()).toEqual([
+			{
+				learning: "en",
+				lemma: "run",
+				term: "ran",
+				source: "words",
+				importedAt: 1,
+			},
+			{
+				learning: "en",
+				lemma: "see",
+				term: "see",
+				source: "words",
+				importedAt: 1,
+				mature: true,
+			},
+		]);
+		await v14.delete();
 	});
 });
 
@@ -1119,6 +1168,39 @@ describe("известные слова (F10)", () => {
 			forms: { ran: ["run"] },
 		}));
 
+	it("по языкам (Я7b): у каждого — свой поиск, строки с языком, прежние заменены", async () => {
+		await seed();
+		await importKnown(db, { words: ["run"], expressions: [] }, 1);
+		const asked: string[] = [];
+		await importKnown(
+			db,
+			{
+				en: { words: ["ran"], expressions: [] },
+				de: { words: ["Hand", "gemacht"], expressions: [] },
+			},
+			7,
+			async (lang, terms): Promise<Record<string, DictEntry[]>> => {
+				asked.push(`${lang}: ${terms.join(", ")}`);
+				return lang === "de"
+					? { gemacht: [{ lemma: "machen", pos: [], senses: [] }] }
+					: { ran: [{ lemma: "run", pos: [], senses: [] }] };
+			},
+		);
+		expect(asked).toEqual(["en: ran", "de: Hand, gemacht"]);
+		expect(
+			(await db.knownWords.toArray()).map((r) => [r.learning, r.lemma, r.term]),
+		).toEqual([
+			["de", "hand", "Hand"],
+			["de", "machen", "gemacht"],
+			["en", "run", "ran"],
+		]);
+		expect(await knownLemmas(db)).toEqual([
+			{ lemma: "hand", learning: "de" },
+			{ lemma: "machen", learning: "de" },
+			{ lemma: "run" },
+		]);
+	});
+
 	it("леммы по словарю, повторный импорт заменяет всё", async () => {
 		await seed();
 		await importKnown(db, { words: ["ran"], expressions: ["give up"] }, 5);
@@ -1126,7 +1208,7 @@ describe("известные слова (F10)", () => {
 			"give up",
 			"run",
 		]);
-		expect(await db.known.get("run")).toMatchObject({
+		expect(await db.knownWords.get(["en", "run"])).toMatchObject({
 			term: "ran",
 			source: "words",
 			importedAt: 5,
@@ -1253,7 +1335,8 @@ describe("collectSubtitles: зелёные и новые слова", () => {
 			db,
 			word({ id: "y", videoKey: "youtube:x", term: "fly", lemmas: ["fly"] }),
 		);
-		await db.known.put({
+		await db.knownWords.put({
+			learning: "en",
 			lemma: "hi",
 			term: "Hi",
 			source: "words",
@@ -1269,9 +1352,17 @@ describe("collectSubtitles: зелёные и новые слова", () => {
 			{ term: "run", meaning: "бежать", startMs: 1000 },
 		]);
 		// Выученные в Words (М8) не зелёные: ни сами, ни отмеченные в Words EX.
-		await db.known.bulkPut([
-			{ lemma: "hi", term: "Hi", source: "words", importedAt: 2, mature: true },
+		await db.knownWords.bulkPut([
 			{
+				learning: "en",
+				lemma: "hi",
+				term: "Hi",
+				source: "words",
+				importedAt: 2,
+				mature: true,
+			},
+			{
+				learning: "en",
 				lemma: "away",
 				term: "away",
 				source: "words",

@@ -1,7 +1,8 @@
 import { browser } from "#imports";
-import { meaningsLang } from "../../core/i18n";
+import { LEARNING_KEY, learningOf, meaningsLang } from "../../core/i18n";
 import { isKnownSummary } from "../../core/known";
 import { type BridgeLink, createKnownSync } from "../../core/known-sync";
+import type { LangCode } from "../../core/languages";
 import { forgetGoneFromWords } from "../../db/library";
 import type { WordsDb } from "../../db/schema";
 import { saveKnown, wordsChanged } from "../../db/serve";
@@ -22,7 +23,10 @@ export function serveBridgeSync(
 	afterLinked?: () => void,
 	/** После каждого удачного `hello`. */
 	onHello?: (features: readonly string[] | undefined) => void,
+	/** Словари языков (Я6): леммы известных слов другого языка — по его словарю (Я7b). */
+	langDicts?: { ready(lang: LangCode): Promise<boolean> },
 ): () => void {
+	const learnings = async () => learningOf(await settings.get(LEARNING_KEY));
 	const bridge = createNativeBridge(
 		sendTransport((host, message) =>
 			browser.runtime.sendNativeMessage(host, message as object),
@@ -35,10 +39,14 @@ export function serveBridgeSync(
 			return isKnownSummary(value) ? value : undefined;
 		},
 		native: () => meaningsLang.peek(),
+		learnings,
 		onHello: ({ features }) => onHello?.(features),
 		apply: async (terms, changedAt, present) => {
 			const native = meaningsLang.peek();
-			await saveKnown(db, dictionary, terms, "Words", changedAt, native);
+			await saveKnown(db, dictionary, terms, "Words", changedAt, native, {
+				learnings: await learnings(),
+				ready: async (lang) => (await langDicts?.ready(lang)) ?? false,
+			});
 			// Words — главный: удалённое там уходит и из коллекции (решение 06.11.2026).
 			const at = Date.parse(changedAt);
 			if (Number.isNaN(at)) return;

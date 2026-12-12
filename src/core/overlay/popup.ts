@@ -18,7 +18,7 @@ import { type DictState, dictProgressText } from "../dict-state";
 import { type DictEntry, dictKey } from "../dictionary";
 import { meaningsLang } from "../i18n";
 import { idiomAt, idiomSpan, idiomText } from "../idioms";
-import { type KnownWord, litWords } from "../known";
+import { type KnownWord, knownOfLang, litWords } from "../known";
 import {
 	type LangCode,
 	type LangPair,
@@ -251,7 +251,10 @@ export function createPopup(
 		return context.value?.videoKey && saved
 			? {
 					ids: savedFor(lemmas, saved),
-					...(knownFor(lemmas, words.known?.value ?? []) && { known: true }),
+					...(knownFor(
+						lemmas,
+						knownOfLang(words.known?.value ?? [], trackLang()),
+					) && { known: true }),
 				}
 			: undefined;
 	};
@@ -380,8 +383,11 @@ export function createPopup(
 		const cue = shown.value;
 		const found = articles.value;
 		const saved = words.collection?.saved.value ?? [];
+		// Известные из Words — профиля языка дорожки (Я7b).
 		const known =
-			words.knownHighlight?.value === false ? [] : (words.known?.value ?? []);
+			words.knownHighlight?.value === false
+				? []
+				: knownOfLang(words.known?.value ?? [], foreign.value ?? "en");
 		if (!cue || !found || (!saved.length && !known.length)) return NO_TOKENS;
 		return savedTokens(tokenize(cue.text), found, litWords(saved, known));
 	});

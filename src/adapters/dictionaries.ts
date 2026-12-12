@@ -119,7 +119,7 @@ export function createLangDictionaries(deps: LangDictDeps) {
 		if (changed) await publish();
 	}
 
-	return {
+	const api = {
 		/**
 		 * Словарь языка видео: готов — `ready`, иначе загрузка встаёт в очередь (языки — по одному)
 		 * и ответ сразу — `loading`. Не изучается или своего словаря нет — `none`.
@@ -157,6 +157,17 @@ export function createLangDictionaries(deps: LangDictDeps) {
 		prune,
 
 		/**
+		 * Словарь языка готов к поиску (Я7b): известные слова из Words ищут в нём леммы. Загрузку
+		 * ставит, как `ensure`, и ждёт её конца. Не изучается или словаря нет — `false`.
+		 */
+		async ready(lang: LangCode): Promise<boolean> {
+			const state = await api.ensure(lang);
+			if (state.state === "ready") return true;
+			await jobs.get(lang);
+			return states[lang]?.state === "ready";
+		},
+
+		/**
 		 * Старт фона: загрузки прежнего фона оборвались (запись `meta` — последней, база цела),
 		 * их `loading` снимаем — попап, не видя состояния, спросит `ensure` заново.
 		 */
@@ -177,6 +188,7 @@ export function createLangDictionaries(deps: LangDictDeps) {
 		/** Загрузка языка, если идёт (тесты). */
 		job: (lang: LangCode) => jobs.get(lang),
 	};
+	return api;
 }
 
 export type LangDictionaries = ReturnType<typeof createLangDictionaries>;

@@ -244,8 +244,17 @@ export default defineBackground(() => {
 	};
 	// Время Practice — в статистику Words (М10).
 	const sendTime = serveStudyTime();
-	const syncWords = serveBridgeSync(db, dictionary, afterLinked, sendTime);
-	serveDb(db, dictionary, syncWords, drain, serveLangDictionaries(db));
+	const langDicts = serveLangDictionaries(db);
+	const syncWords = serveBridgeSync(
+		db,
+		dictionary,
+		afterLinked,
+		sendTime,
+		langDicts,
+	);
+	// Изучаемые языки сменились (Я7b): известные слова — по профилям новых языков.
+	onSettingsChange([LEARNING_KEY], syncWords);
+	serveDb(db, dictionary, syncWords, drain, langDicts);
 	drain();
 	serveTabStatus();
 	serveAudioCollect(db, drain);

@@ -1,7 +1,7 @@
 import { type ReadonlySignal, signal } from "@preact/signals";
 import { type SavedWord, termLemmas } from "./collection";
 import { contraction, type DictEntry, dictKey } from "./dictionary";
-import { functionWord } from "./function-words";
+import { articlesOf, functionWord } from "./function-words";
 import { t } from "./i18n";
 import { type LangCode, langName } from "./languages";
 import { HEAR_SUFFIX } from "./video";
@@ -10,6 +10,8 @@ import { HEAR_SUFFIX } from "./video";
 
 /** Строка `known` (SPEC §5). Выражение — `lemma` с пробелом. */
 export interface KnownRow {
+	/** Изучаемый язык профиля Words, откуда слово (Я7b): ключ таблицы — `[learning+lemma]`. */
+	learning: LangCode;
 	lemma: string;
 	term: string;
 	source: "words";
@@ -28,11 +30,23 @@ export interface KnownTerms {
 /** Лемма известного слова для вкладки: `mature` — выучено, не подсвечивается (М8). */
 export interface KnownLemma {
 	lemma: string;
+	/** Язык профиля (Я7b); нет — английский. */
+	learning?: LangCode;
 	mature?: true;
 }
 
 /** Известное слово для оверлея: «+» не нужен; `mature` — без подсветки. */
-export type KnownWord = Pick<SavedWord, "lemmas"> & { mature?: true };
+export type KnownWord = Pick<SavedWord, "lemmas"> & {
+	mature?: true;
+	/** Язык профиля Words (Я7b): горит только на дорожке этого языка. Нет — английский. */
+	learning?: LangCode;
+};
+
+/** Известные слова языка дорожки (Я7b). */
+export const knownOfLang = (
+	known: readonly KnownWord[],
+	lang: LangCode,
+): KnownWord[] => known.filter((word) => (word.learning ?? "en") === lang);
 
 /** Сводка последнего импорта: строка статуса в панели и сигнал вкладкам. */
 export interface KnownSummary {
@@ -46,13 +60,16 @@ export interface KnownSummary {
 	syncVersion?: number;
 	/** Язык значений профиля (27h): сменился — снимок берём заново. Нет — русский. */
 	native?: LangCode;
+	/** Изучаемые языки сверки (Я7b): сменились — снимок берём заново. Нет — английский. */
+	learnings?: LangCode[];
 }
 
 /**
  * Растёт, когда сверка со снимком Words начинает делать больше: 1 — удалённое в Words уходит из
- * коллекции (06.11.2026); 2 — стадии слов, выученные не подсвечиваются (М8, 27.11.2026). Сводка со старой версией — повод взять снимок, даже если Words не менялся.
+ * коллекции (06.11.2026); 2 — стадии слов, выученные не подсвечиваются (М8, 27.11.2026); 3 — профили всех
+ * изучаемых языков (Я7b, 07.12.2026). Сводка со старой версией — повод взять снимок, даже если Words не менялся.
  */
-export const SYNC_VERSION = 2;
+export const SYNC_VERSION = 3;
 
 export const isKnownSummary = (v: unknown): v is KnownSummary =>
 	typeof v === "object" && v !== null && "file" in v && "words" in v;
@@ -82,17 +99,32 @@ export interface KnownImport {
 const MAX_WORDS = 4;
 const LEADING = new Set(["to", "a", "an", "the"]);
 
-/** Термин из Words как слово или выражение для подсветки; пусто — пропуск. */
-export function knownTerm(term: string): string {
+/**
+ * Термин из Words как слово или выражение для подсветки; пусто — пропуск. Артикль языка впереди
+ * («die Zeile», «l'homme») или после запятой («Zeile, die») — не часть слова (Я7b).
+ */
+export function knownTerm(term: string, lang: LangCode = "en"): string {
+	const lead = lang === "en" ? LEADING : articlesOf(lang);
 	let text = term
 		.replace(/\([^)]*\)/g, " ")
 		.replace(/\s+/g, " ")
 		.trim()
 		.replace(/[.!?,;:…]+$/, "")
 		.trim();
+	const tail = /^(.+?),\s*(\S+)$/.exec(text);
+	if (tail && lang !== "en" && lead.has((tail[2] ?? "").toLowerCase()))
+		text = tail[1] ?? text;
 	const parts = text.split(" ");
-	if (parts.length >= 2 && LEADING.has((parts[0] ?? "").toLowerCase()))
-		text = parts.slice(1).join(" ");
+	if (parts.length >= 2 && lead.has((parts[0] ?? "").toLowerCase()))
+		return parts.slice(1).join(" ");
+	const lower = text.toLowerCase();
+	for (const article of lead)
+		if (
+			article.endsWith("'") &&
+			lower.startsWith(article) &&
+			text.length > article.length
+		)
+			return text.slice(article.length);
 	return text;
 }
 
@@ -140,7 +172,7 @@ export function knownTerms(
 		if (!profiles.has(entry.profileID)) continue;
 		if (entry.kind === "phrase") continue;
 		if (entry.deckID && hear.has(entry.deckID)) continue;
-		const term = knownTerm(entry.term);
+		const term = knownTerm(entry.term, learning);
 		if (!term) continue;
 		const count = term.split(" ").length;
 		if (count > MAX_WORDS) continue;
@@ -150,7 +182,7 @@ export function knownTerms(
 			if (!known) mature.set(key, false);
 			continue;
 		}
-		if (count === 1 && functionWord(key)) continue;
+		if (count === 1 && functionWord(key, learning)) continue;
 		seen.add(key);
 		mature.set(key, known);
 		(count === 1 ? out.words : out.expressions).push(term);
@@ -169,16 +201,72 @@ export function knownTerms(
 	return out;
 }
 
-/** Леммы термина. Слово, которое само лемма, остаётся собой: учу «left» — не «leave». */
+/** Написания снимка в нижнем регистре по изучаемым языкам (Я7b): только языки с профилем. */
+export type PresentByLang = Partial<Record<LangCode, ReadonlySet<string>>>;
+
+/** Известные слова по изучаемым языкам (Я7b): язык — профиль `learning → native` в Words. */
+export type KnownByLang = Partial<Record<LangCode, KnownTerms>>;
+
+/**
+ * Слова профилей всех изучаемых языков (Я7b). Язык без профиля пропускается — профиль появится в
+ * Words с первым словом (решение пользователя 07.12.2026); нет профиля ни у одного языка — ошибка
+ * первого, как раньше у одного английского.
+ */
+export function knownByLang(
+	pack: KnownPack,
+	options: {
+		learnings: readonly LangCode[];
+		native?: LangCode;
+		allowEmpty?: boolean;
+	},
+): KnownByLang {
+	const native = options.native ?? "ru";
+	const learnings: readonly LangCode[] = options.learnings.length
+		? options.learnings
+		: ["en"];
+	const present = learnings.filter((learning) =>
+		pack.profiles.some(
+			(p) => p.learningCode === learning && p.nativeCode === native,
+		),
+	);
+	// Ни одного профиля — та же ошибка, что и раньше.
+	if (!present.length)
+		knownTerms(pack, { native, learning: learnings[0] ?? "en" });
+	const out: KnownByLang = {};
+	for (const learning of present)
+		out[learning] = knownTerms(pack, { native, learning, allowEmpty: true });
+	if (
+		!options.allowEmpty &&
+		Object.values(out).every((t) => !t?.words.length && !t?.expressions.length)
+	)
+		throw new Error(
+			t(
+				"The pack has no words to highlight",
+				"В пакете нет слов для подсветки",
+			),
+		);
+	return out;
+}
+
+/**
+ * Леммы термина. Слово, которое само лемма, остаётся собой: учу «left» — не «leave». У другого
+ * языка слова нет в словаре (или словаря нет) — горит само слово (Я7b).
+ */
 export function knownLemmas(
 	term: string,
 	entries: readonly DictEntry[],
+	lang: LangCode = "en",
 ): string[] {
 	const key = dictKey(term);
+	const service = (word: string) => functionWord(word, lang);
 	if (key.includes(" ")) return termLemmas(term, entries);
-	if (contraction(key) || entries.some((entry) => entry.lemma === key))
-		return functionWord(key) ? [] : [key];
-	return termLemmas(term, entries).filter((lemma) => !functionWord(lemma));
+	if (
+		(lang === "en" && contraction(key)) ||
+		entries.some((entry) => entry.lemma === key)
+	)
+		return service(key) ? [] : [key];
+	const lemmas = termLemmas(term, entries).filter((lemma) => !service(lemma));
+	return lemmas.length || lang === "en" ? lemmas : [key];
 }
 
 /**
@@ -189,14 +277,16 @@ export function knownRows(
 	terms: KnownTerms,
 	found: Record<string, DictEntry[]>,
 	now: number,
+	learning: LangCode = "en",
 ): KnownRow[] {
 	const mature = new Set(terms.mature ?? []);
 	const rows = new Map<string, KnownRow>();
 	for (const term of [...terms.words, ...terms.expressions])
-		for (const lemma of knownLemmas(term, found[term] ?? [])) {
+		for (const lemma of knownLemmas(term, found[term] ?? [], learning)) {
 			const old = rows.get(lemma);
 			if (old && !(old.mature && !mature.has(term))) continue;
 			rows.set(lemma, {
+				learning,
 				lemma,
 				term,
 				source: "words",
@@ -239,9 +329,10 @@ export function createKnown(deps: { store: KnownStore }) {
 	const refresh = () =>
 		deps.store.knownLemmas().then(
 			(rows) => {
-				words.value = rows.map(({ lemma, mature }) => ({
+				words.value = rows.map(({ lemma, mature, learning }) => ({
 					lemmas: [lemma],
 					...(mature && { mature }),
+					...(learning && learning !== "en" && { learning }),
 				}));
 			},
 			(error: unknown) =>

@@ -34,7 +34,8 @@ export type WordsDb = Dexie & {
 	words: EntityTable<WordRow, "id">;
 	peeks: EntityTable<PeekRow, "key">;
 	audio: EntityTable<AudioRow, "id">;
-	known: EntityTable<KnownRow, "lemma">;
+	/** Известные из Words по языкам (Я7b, v14); прежняя `known` (v9) снята. */
+	knownWords: Table<KnownRow, [LangCode, string], KnownRow>;
 	practice: EntityTable<PracticeRow, "key">;
 	/** Не `EntityTable`: запись — объединение, у `EntityTable` оно не вставляется. */
 	outbox: Table<OutboxRow, number, OutboxRow>;
@@ -116,5 +117,19 @@ export function openDb(name = "words-ex"): WordsDb {
 		langLemmas: "[lang+bucket]",
 		langForms: "[lang+bucket]",
 	});
+	// Этап Я7b: известные слова — по изучаемому языку профиля Words. Ключ `known` (v9) — одна лемма:
+	// немецкое и английское «hand» столкнулись бы, а сменить ключ Dexie не умеет — таблица новая,
+	// старые строки переходят в неё английскими.
+	db.version(14)
+		.stores({ known: null, knownWords: "[learning+lemma], learning" })
+		.upgrade(async (tx) => {
+			const rows = (await tx.table("known").toArray()) as Omit<
+				KnownRow,
+				"learning"
+			>[];
+			await tx
+				.table("knownWords")
+				.bulkPut(rows.map((row) => ({ ...row, learning: "en" })));
+		});
 	return db;
 }

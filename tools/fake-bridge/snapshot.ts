@@ -15,17 +15,37 @@ export interface FakeSnapshot {
 	}[];
 }
 
-/** Маленький образец: два изучаемых слова, выражение и два служебных. */
+/**
+ * Маленький образец: профиль en→ru — два изучаемых слова, выражение и два служебных; профиль de→ru
+ * (Я7b) — существительные с артиклем впереди и после запятой, глагол, служебное слово.
+ */
 export function smallSnapshot(at = "2026-11-04T12:00:00Z"): FakeSnapshot {
 	const profileID = randomUUID();
 	const deckID = randomUUID();
+	const german = randomUUID();
+	const germanDeck = randomUUID();
 	return {
 		changedAt: at,
-		profiles: [{ id: profileID, learningCode: "en", nativeCode: "ru" }],
-		decks: [{ id: deckID, name: "Сериал › S01E01" }],
-		entries: ["curmudgeonly", "bamboozle", "give up", "the", "run"].map(
-			(term) => ({ profileID, deckID, term }),
-		),
+		profiles: [
+			{ id: profileID, learningCode: "en", nativeCode: "ru" },
+			{ id: german, learningCode: "de", nativeCode: "ru" },
+		],
+		decks: [
+			{ id: deckID, name: "Сериал › S01E01" },
+			{ id: germanDeck, name: "Deutsch mit Anna › Ein Tag in Berlin" },
+		],
+		entries: [
+			...["curmudgeonly", "bamboozle", "give up", "the", "run"].map((term) => ({
+				profileID,
+				deckID,
+				term,
+			})),
+			...["die Zeile", "Haus, das", "machen", "der"].map((term) => ({
+				profileID: german,
+				deckID: germanDeck,
+				term,
+			})),
+		],
 	};
 }
 

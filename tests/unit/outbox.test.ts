@@ -177,13 +177,29 @@ describe("очередь отправки", () => {
 		await db.words.add(
 			word("a", { term: "ran", sentTerm: "run", sentDeck: "Канал › Видео" }),
 		);
-		await db.known.bulkPut([
-			{ lemma: "run", term: "run", source: "words", importedAt: 1 },
-			{ lemma: "ran", term: "Run", source: "words", importedAt: 1 },
-			{ lemma: "walk", term: "walk", source: "words", importedAt: 1 },
+		const row = (
+			lemma: string,
+			term: string,
+			learning: "en" | "de" = "en",
+		) => ({
+			learning,
+			lemma,
+			term,
+			source: "words" as const,
+			importedAt: 1,
+		});
+		await db.knownWords.bulkPut([
+			row("run", "run"),
+			row("ran", "Run"),
+			row("walk", "walk"),
+			// Я7b: немецкое «run» из профиля de — чужое, остаётся.
+			row("run", "run", "de"),
 		]);
 		await deleteWord(db, "a");
-		expect(await db.known.toCollection().primaryKeys()).toEqual(["walk"]);
+		expect(await db.knownWords.toCollection().primaryKeys()).toEqual([
+			["de", "run"],
+			["en", "walk"],
+		]);
 	});
 
 	it("слово без sent* и без очереди — отмена тихая", async () => {
@@ -539,6 +555,36 @@ describe("forgetGoneFromWords: Words — главный", () => {
 			sending: true,
 		});
 		expect(await forgetGoneFromWords(db, new Set(), CHANGED)).toBe(0);
+		expect(await db.words.count()).toBe(2);
+	});
+
+	it("по профилю языка слова (Я7b): удалённое в de уходит, английское сверяется с en", async () => {
+		await db.words.bulkPut([
+			sent("de-gone", "Zeile", { learning: "de" }),
+			sent("de-kept", "Haus", { learning: "de" }),
+			sent("en-kept", "run"),
+			sent("en-gone", "walk"),
+		]);
+		const n = await forgetGoneFromWords(
+			db,
+			{ en: new Set(["run"]), de: new Set(["haus"]) },
+			CHANGED,
+		);
+		expect(n).toBe(2);
+		expect((await db.words.toArray()).map((w) => w.id).sort()).toEqual([
+			"de-kept",
+			"en-kept",
+		]);
+	});
+
+	it("профиля de в снимке нет — немецкие слова не трогаем", async () => {
+		await db.words.bulkPut([
+			sent("de", "Zeile", { learning: "de" }),
+			sent("en", "walk"),
+		]);
+		expect(
+			await forgetGoneFromWords(db, { en: new Set(["walk"]) }, CHANGED),
+		).toBe(0);
 		expect(await db.words.count()).toBe(2);
 	});
 });

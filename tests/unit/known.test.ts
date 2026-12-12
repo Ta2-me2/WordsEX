@@ -153,7 +153,13 @@ describe("knownRows", () => {
 			5,
 		);
 		expect(rows).toEqual([
-			{ lemma: "run", term: "ran", source: "words", importedAt: 5 },
+			{
+				learning: "en",
+				lemma: "run",
+				term: "ran",
+				source: "words",
+				importedAt: 5,
+			},
 		]);
 	});
 });
@@ -300,8 +306,15 @@ describe("стадии из Words (М8)", () => {
 			5,
 		);
 		expect(rows).toEqual([
-			{ lemma: "run", term: "run", source: "words", importedAt: 5 },
 			{
+				learning: "en",
+				lemma: "run",
+				term: "run",
+				source: "words",
+				importedAt: 5,
+			},
+			{
+				learning: "en",
 				lemma: "see",
 				term: "see",
 				source: "words",

@@ -4,6 +4,7 @@ import type { DictState } from "../core/dict-state";
 import { type DictEntry, lookup } from "../core/dictionary";
 import { meaningsLang } from "../core/i18n";
 import {
+	type KnownByLang,
 	type KnownSummary,
 	type KnownTerms,
 	SYNC_VERSION,
@@ -203,20 +204,35 @@ async function handle(
 export async function saveKnown(
 	db: WordsDb,
 	dictionary: Promise<unknown>,
-	terms: KnownTerms,
+	terms: KnownTerms | KnownByLang,
 	file: string,
 	changedAt?: string,
 	native: LangCode = "ru",
+	/** Сверка по изучаемым языкам (Я7b): они — в сводку; словарь языка — дождаться перед леммами. */
+	langs?: {
+		learnings: readonly LangCode[];
+		ready(lang: LangCode): Promise<unknown>;
+	},
 ): Promise<KnownSummary> {
 	await dictionary;
-	await importKnown(db, terms);
+	const byLang: KnownByLang =
+		"words" in terms && Array.isArray(terms.words)
+			? { en: terms as KnownTerms }
+			: (terms as KnownByLang);
+	await importKnown(db, byLang, Date.now(), async (lang, words) => {
+		if (lang !== "en") await langs?.ready(lang);
+		return lookupWords(db, words, lang);
+	});
+	const lists = Object.values(byLang) as KnownTerms[];
+	const learnings = langs?.learnings ?? ["en"];
 	const summary: KnownSummary = {
-		words: terms.words.length,
-		expressions: terms.expressions.length,
+		words: lists.reduce((sum, list) => sum + list.words.length, 0),
+		expressions: lists.reduce((sum, list) => sum + list.expressions.length, 0),
 		file,
 		at: Date.now(),
 		...(changedAt && { changedAt, syncVersion: SYNC_VERSION }),
 		...(native !== "ru" && { native }),
+		...(learnings.join() !== "en" && { learnings: [...learnings] }),
 	};
 	await browser.storage.local.set({ [KNOWN_KEY]: summary });
 	return summary;

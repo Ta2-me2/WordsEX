@@ -974,7 +974,9 @@ export const readAudio = async (context: BrowserContext) =>
 	(await readAll(context, "audio")) as unknown as AudioRecord[];
 
 /** Строки таблицы `known` (этап 24). */
-export const readKnown = (context: BrowserContext) => readAll(context, "known");
+/** Известные из Words (Я7b: таблица `knownWords`, строки с языком профиля). */
+export const readKnown = (context: BrowserContext) =>
+	readAll(context, "knownWords");
 
 /**
  * `.wordspack` для импорта (этап 24): профили en→ru и de→ru, колоды «Friends» и
@@ -1159,6 +1161,27 @@ export const bridgeSnapshot = (terms: string[], changedAt: string) => ({
 	profiles: [{ id: "P", learningCode: "en", nativeCode: "ru" }],
 	decks: [{ id: "D", name: "Friends" }],
 	entries: terms.map((term) => ({ profileID: "P", deckID: "D", term })),
+});
+
+/** Снимок с профилями en→ru и de→ru (Я7b); `german` — термины немецкого профиля. */
+export const bridgeSnapshotDe = (
+	english: string[],
+	german: string[],
+	changedAt: string,
+) => ({
+	changedAt,
+	profiles: [
+		{ id: "P", learningCode: "en", nativeCode: "ru" },
+		{ id: "G", learningCode: "de", nativeCode: "ru" },
+	],
+	decks: [
+		{ id: "D", name: "Friends" },
+		{ id: "E", name: "Deutsch mit Anna" },
+	],
+	entries: [
+		...english.map((term) => ({ profileID: "P", deckID: "D", term })),
+		...german.map((term) => ({ profileID: "G", deckID: "E", term })),
+	],
 });
 
 /** Пакеты, дошедшие до посредника, по порядку имён. */
