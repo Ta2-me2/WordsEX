@@ -650,6 +650,14 @@ describe("коллекция слов (F6)", () => {
 		expect(saved.map((w) => w.id)).toEqual(["b", "a"]);
 		expect(saved[0]).toEqual({ id: "b", lemmas: word({}).lemmas });
 	});
+
+	it("savedWords: язык слова — у неанглийских (Я8a)", async () => {
+		await addWord(db, word({ id: "a", createdAt: 1 }));
+		await addWord(db, word({ id: "b", createdAt: 2, learning: "de" }));
+		const saved = await savedWords(db);
+		expect(saved.map((w) => w.learning)).toEqual(["de", undefined]);
+		expect(saved[1]).not.toHaveProperty("learning");
+	});
 });
 
 describe("экспорт серии (F6, F7)", () => {

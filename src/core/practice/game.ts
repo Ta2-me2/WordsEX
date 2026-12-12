@@ -219,8 +219,14 @@ function phraseAt(deck: Deck, index: number): Phrase {
 
 function newTurn(game: Game, deck: Deck, index: number): Turn {
 	const phrase = phraseAt(deck, index);
-	const { words, key } = phrase;
-	const asked = blanks(words, deck.level, key, askableOf(phrase, game.muted));
+	const { words, key, lang } = phrase;
+	const asked = blanks(
+		words,
+		deck.level,
+		key,
+		askableOf(phrase, game.muted),
+		lang,
+	);
 	return {
 		index,
 		asked,
@@ -508,12 +514,12 @@ function check(
 ): GameStep {
 	const { turn } = stage;
 	if (isBlank(turn)) return stay(game);
-	const { words } = phraseAt(deck, turn.index);
+	const { words, lang } = phraseAt(deck, turn.index);
 	const sounding = stage.kind === "phrase";
 	return to(game, {
 		kind: "marked",
 		turn,
-		result: markAnswer(words, turn.asked, turn.boxes),
+		result: markAnswer(words, turn.asked, turn.boxes, lang),
 		forgiven: false,
 		spentMs,
 		playing: sounding,
@@ -640,7 +646,7 @@ function mute(
 ): GameStep {
 	const { turn } = stage;
 	const phrase = phraseAt(deck, turn.index);
-	const { words, key } = phrase;
+	const { words, key, lang } = phrase;
 	const word = event.word === null ? null : compared(words[event.word] ?? "");
 	if (word === "") return stay(game);
 	const muted: Muted =
@@ -663,7 +669,9 @@ function mute(
 		return leave(gone, stage, deck, event.nowMs, event.at, why);
 	}
 	// На Half и Few могла уйти единственная клетка: выбираем другую.
-	const asked = left.length ? left : blanks(words, deck.level, key, askable);
+	const asked = left.length
+		? left
+		: blanks(words, deck.level, key, askable, lang);
 	const boxes = words.map((text, i) =>
 		asked.includes(i) ? (left.includes(i) ? (turn.boxes[i] ?? "") : "") : text,
 	);
@@ -671,7 +679,11 @@ function mute(
 	return stage.kind === "marked"
 		? to(
 				now,
-				{ ...stage, turn: next, result: markAnswer(words, asked, boxes) },
+				{
+					...stage,
+					turn: next,
+					result: markAnswer(words, asked, boxes, lang),
+				},
 				[why],
 			)
 		: to(now, { ...stage, turn: next }, [why]);
@@ -700,7 +712,7 @@ function edit(
 	event: GameEvent,
 ): GameStep {
 	const { turn } = stage;
-	const { words } = phraseAt(deck, turn.index);
+	const { words, lang } = phraseAt(deck, turn.index);
 	const put = (change: Partial<Turn>, effects: GameEffect[] = []) =>
 		to(game, { ...stage, turn: { ...turn, ...change } }, effects);
 	const give = (fill: Fill | null, change: Partial<Turn>) =>
@@ -724,11 +736,11 @@ function edit(
 			return put({ boxes }, [{ type: "focus", box: focus }]);
 		}
 		case "letter":
-			return give(giveLetter(words, turn.asked, turn.boxes), {
+			return give(giveLetter(words, turn.asked, turn.boxes, lang), {
 				letters: turn.letters + 1,
 			});
 		case "word":
-			return give(giveWord(words, turn.asked, turn.boxes), {
+			return give(giveWord(words, turn.asked, turn.boxes, lang), {
 				wordGiven: true,
 			});
 		case "meaning":

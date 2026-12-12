@@ -1,6 +1,7 @@
 import { type AsrWord, WORD_TAIL_MS } from "../asr";
 import { type Cue, tokenize } from "../cues";
 import { tokenTimes } from "../highlight";
+import type { LangCode } from "../languages";
 import { compared, wordsOf } from "./marking";
 import { isFiller, isSilent, type Muted, NO_MUTED } from "./sounds";
 
@@ -42,6 +43,8 @@ export interface Phrase {
 	key: string;
 	/** Одни междометия — не спрашиваем. */
 	filler: boolean;
+	/** Язык дорожки (Я8a): напевки, уровни и проверка. Нет — английский, как до Я8a. */
+	lang?: LangCode;
 }
 
 /** Круг — фразы с `from` до `to`, `to` не входит. */
@@ -130,6 +133,7 @@ export function buildPhrases(
 	cues: readonly Cue[],
 	words?: readonly AsrWord[],
 	durationMs?: number,
+	lang?: LangCode,
 ): Phrase[] {
 	const duration = durationMs || Number.POSITIVE_INFINITY;
 	const drafts = cues
@@ -180,7 +184,8 @@ export function buildPhrases(
 			text,
 			words: draft.words,
 			key: keyOf(draft.words),
-			filler: isFiller(draft.words),
+			filler: isFiller(draft.words, lang),
+			...(lang && lang !== "en" && { lang }),
 		};
 	});
 }

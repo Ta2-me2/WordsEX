@@ -81,6 +81,42 @@ export function createPracticeSettings(
 	};
 }
 
+// «Текст песни» на языках Words с пробелами (Я8a): так подписывают ролики с текстом в кадре.
+// Общие слова вроде `text` не берём: размытие включилось бы на любом ролике о тексте.
+const LYRIC_WORDS = [
+	"lyrics?",
+	"karaok[eé]",
+	"караоке",
+	"songtext",
+	"letra",
+	"paroles",
+	"testo",
+	"songtekst",
+	"sangtekst",
+	"låttext",
+	"tekst piosenki",
+	"текст песни",
+	"текст пісні",
+	"şarkı sözleri",
+	"sözleri",
+	"dalszöveg",
+	"versuri",
+	"text písně",
+	"sanoitukset",
+	"lirik",
+	"lời bài hát",
+	"στίχοι",
+	"كلمات",
+	"מילים",
+	"गीत के बोल",
+	"ტექსტი",
+	"가사",
+];
+// Слово целиком: `\b` не знает букв не из латиницы.
+const LYRIC = new RegExp(
+	`(?<![\\p{L}\\p{N}])(?:${LYRIC_WORDS.join("|")})(?![\\p{L}\\p{N}])`,
+	"iu",
+);
+
 /** Текст песни обычно прямо в кадре. */
-export const isLyricTitle = (title: string): boolean =>
-	/\b(?:lyrics?|karaoke)\b/i.test(title);
+export const isLyricTitle = (title: string): boolean => LYRIC.test(title);

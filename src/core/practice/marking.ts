@@ -1,6 +1,9 @@
 import { tokenize } from "../cues";
+import type { LangCode } from "../languages";
 
 // Проверка диктанта (F16): порт DictationCheck из Words плюс допуски песен (DECISIONS п. 249).
+// Допуски песен — числа словами, `'cause`, `ok`, `lovin'` — английские (Я8a): у других языков
+// верно только то же слово, без регистра, пунктуации и апострофа; диакритика — «почти».
 
 export type Mark = "right" | "almost" | "wrong" | "missing";
 
@@ -116,8 +119,9 @@ const SYNONYMS = new Map([
 	["okay", "ok"],
 ]);
 
-function canonical(word: string): Set<string> {
+function canonical(word: string, lang: LangCode): Set<string> {
 	const plain = compared(word);
+	if (lang !== "en") return new Set([plain]);
 	const lower = word.toLowerCase().trim();
 	const forms = new Set([plain]);
 	if (/in['’]$/.test(lower)) forms.add(`${plain}g`);
@@ -132,13 +136,14 @@ function canonical(word: string): Set<string> {
 const droppedG = (short: string, long: string) =>
 	long === `${short}g` && /[aeiouy].*in$/.test(short);
 
-/** Одно и то же слово с допусками песен. */
-export function sameWord(a: string, b: string): boolean {
+/** Одно и то же слово с допусками песен; у неанглийского — только само слово. */
+export function sameWord(a: string, b: string, lang: LangCode = "en"): boolean {
 	const x = compared(a);
 	const y = compared(b);
+	if (x !== "" && x === y) return true;
+	if (lang !== "en") return false;
 	return (
-		(x !== "" && x === y) ||
-		meet(canonical(a), canonical(b)) ||
+		meet(canonical(a, lang), canonical(b, lang)) ||
 		droppedG(x, y) ||
 		droppedG(y, x)
 	);
@@ -154,6 +159,8 @@ export function markAnswer(
 	words: readonly string[],
 	asked: readonly number[],
 	boxes: readonly string[],
+	/** Язык фразы (Я8a); нет — английский. */
+	lang: LangCode = "en",
 ): Result {
 	const given: string[] = [];
 	for (const index of asked) {
@@ -162,7 +169,7 @@ export function markAnswer(
 		// Клетка подошла целиком: `twenty one` против `21` — один ответ, а не два слова.
 		if (
 			expected !== undefined &&
-			(sameWord(box, expected) || closeTo(box, expected))
+			(sameWord(box, expected, lang) || closeTo(box, expected))
 		) {
 			given.push(box);
 			continue;
@@ -175,7 +182,7 @@ export function markAnswer(
 		const typed = given[k] ?? "";
 		const mark: Mark = !typed
 			? "missing"
-			: sameWord(typed, expected)
+			: sameWord(typed, expected, lang)
 				? "right"
 				: closeTo(typed, expected)
 					? "almost"
@@ -215,15 +222,17 @@ const firstFault = (
 	words: readonly string[],
 	asked: readonly number[],
 	boxes: readonly string[],
-) => markAnswer(words, asked, boxes).words.find(isFaulty);
+	lang: LangCode,
+) => markAnswer(words, asked, boxes, lang).words.find(isFaulty);
 
 /** «A Letter»: ещё одна буква первого неверного слова; верное начало остаётся. */
 export function giveLetter(
 	words: readonly string[],
 	asked: readonly number[],
 	boxes: readonly string[],
+	lang: LangCode = "en",
 ): Fill | null {
-	const fault = firstFault(words, asked, boxes);
+	const fault = firstFault(words, asked, boxes, lang);
 	if (!fault) return null;
 	const typed = Array.from(compared(boxes[fault.index] ?? ""));
 	const wanted = Array.from(compared(fault.expected));
@@ -245,7 +254,8 @@ export function giveWord(
 	words: readonly string[],
 	asked: readonly number[],
 	boxes: readonly string[],
+	lang: LangCode = "en",
 ): Fill | null {
-	const fault = firstFault(words, asked, boxes);
+	const fault = firstFault(words, asked, boxes, lang);
 	return fault ? { index: fault.index, text: fault.expected } : null;
 }

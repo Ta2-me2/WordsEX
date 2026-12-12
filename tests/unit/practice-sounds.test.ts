@@ -76,3 +76,45 @@ describe("убранное", () => {
 		);
 	});
 });
+
+// Я8a: слоги напева в других языках — слова, если рядом не тот же слог.
+describe("напевки не в английском", () => {
+	const askedIn = (text: string, lang: "es" | "pt" | "de") => {
+		const words = wordsOf(text);
+		const row = {
+			words,
+			key: lineKey(text),
+			filler: isFiller(words, lang),
+			lang,
+		};
+		return askableOf(row, NO_MUTED)
+			.map((i) => words[i])
+			.join(" ");
+	};
+
+	it.each([
+		["Le da la mano", "es"],
+		["Ella da la vida", "es"],
+		["na casa da avó", "pt"],
+		["Da ist er", "de"],
+	] as const)("%s — целиком", (text, lang) =>
+		expect(askedIn(text, lang)).toBe(wordsOf(text).join(" ")),
+	);
+
+	it.each([
+		["la la la canta", "es", "canta"],
+		["na-na, ven aquí", "es", "ven aquí"],
+		["ooh, la casa", "es", "la casa"],
+	] as const)("%s → %s", (text, lang, want) =>
+		expect(askedIn(text, lang)).toBe(want),
+	);
+
+	it("одиночный слог — строка, а не междометие", () => {
+		expect(isFiller(["Da"], "es")).toBe(false);
+		expect(isFiller(["la", "la"], "es")).toBe(true);
+		expect(isFiller(["ooh"], "es")).toBe(true);
+		// Английский — как раньше: слог напева в одиночку — междометие.
+		expect(isFiller(["la"])).toBe(true);
+		expect(soundsOf(wordsOf("la da dee"))).toEqual(new Set([0, 1]));
+	});
+});

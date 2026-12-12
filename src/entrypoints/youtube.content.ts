@@ -310,6 +310,8 @@ export default defineContentScript({
 				level,
 				repeats,
 				asr: now?.kind === "asr",
+				// Язык клипа (Я8a): напевки, уровни и проверка — по нему.
+				lang: langOfTrackKey(practiceKey.peek() ?? undefined) ?? undefined,
 			});
 		};
 		// На выключенном расширении после SPA-перехода здесь ещё дорожка прежнего видео.

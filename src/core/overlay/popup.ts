@@ -10,6 +10,7 @@ import {
 	firstMeaning,
 	knownFor,
 	savedFor,
+	savedOfLang,
 	savedTokens,
 	termLemmas,
 } from "../collection";
@@ -250,7 +251,8 @@ export function createPopup(
 		const saved = words.collection?.saved.value;
 		return context.value?.videoKey && saved
 			? {
-					ids: savedFor(lemmas, saved),
+					// Сохранённые — языка дорожки (Я8a).
+					ids: savedFor(lemmas, savedOfLang(saved, trackLang())),
 					...(knownFor(
 						lemmas,
 						knownOfLang(words.known?.value ?? [], trackLang()),
@@ -382,8 +384,11 @@ export function createPopup(
 	const marked = computed((): ReadonlySet<number> => {
 		const cue = shown.value;
 		const found = articles.value;
-		const saved = words.collection?.saved.value ?? [];
-		// Известные из Words — профиля языка дорожки (Я7b).
+		// Сохранённые (Я8a) и известные из Words (Я7b) — языка дорожки.
+		const saved = savedOfLang(
+			words.collection?.saved.value ?? [],
+			foreign.value ?? "en",
+		);
 		const known =
 			words.knownHighlight?.value === false
 				? []

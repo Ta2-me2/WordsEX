@@ -124,7 +124,8 @@ describe("строка начальной формы (Я6b)", () => {
 		expect(await line("it", "zio")).toBe("lo zio");
 		expect(await line("it", "studente")).toBe("lo studente");
 		expect(await line("it", "amico")).toBe("l'amico");
-	});
+		// Три словаря целиком: в полном прогоне под нагрузкой 5 с не хватало.
+	}, 30_000);
 
 	it("язык без артиклей — род пометкой", async () => {
 		expect(await line("ru", "книги")).toBe("книга · f");

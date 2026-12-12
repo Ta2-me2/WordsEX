@@ -243,3 +243,92 @@ describe("спрошены не все слова", () => {
 		expect(giveLetter(words, asked, boxes)).toEqual({ index: 3, text: "b" });
 	});
 });
+
+// Я8a: проверка на других языках. Допуски песен — только английские.
+describe("другие языки (Я8a)", () => {
+	const markIn = (
+		lang: "de" | "es" | "fr",
+		boxes: string[],
+		phrase: string,
+	) => {
+		const words = wordsOf(phrase);
+		return markAnswer(words, every(words), boxes, lang).words.map(
+			(word) => word.mark,
+		);
+	};
+
+	it("немецкий: ß и умлауты — без нужной раскладки «почти», с ней — верно", () => {
+		expect(
+			markIn("de", ["die", "Straße", "ist", "groß"], "Die Straße ist groß."),
+		).toEqual(["right", "right", "right", "right"]);
+		expect(
+			markIn("de", ["die", "strasse", "ist", "gross"], "Die Straße ist groß."),
+		).toEqual(["right", "almost", "right", "almost"]);
+		expect(markIn("de", ["fuer", "uber"], "für über")).toEqual([
+			"almost",
+			"almost",
+		]);
+		expect(markIn("de", ["FÜR", "Über"], "für über")).toEqual([
+			"right",
+			"right",
+		]);
+	});
+
+	it("испанский: ñ и ударения — «почти»; ¿¡ не слова", () => {
+		expect(wordsOf("¿Qué tal? ¡Él está!")).toEqual([
+			"Qué",
+			"tal",
+			"Él",
+			"está",
+		]);
+		expect(
+			markIn("es", ["que", "tal", "el", "esta"], "¿Qué tal? ¡Él está!"),
+		).toEqual(["almost", "right", "almost", "almost"]);
+		expect(markIn("es", ["la", "niño"], "la niño")).toEqual(["right", "right"]);
+		expect(markIn("es", ["la", "nino"], "la niño")).toEqual([
+			"right",
+			"almost",
+		]);
+	});
+
+	it("французский: апостроф не важен, слово с элизией — одна клетка", () => {
+		const phrase = "C'est l’homme d'aujourd'hui, où";
+		expect(wordsOf(phrase)).toEqual([
+			"C'est",
+			"l’homme",
+			"d'aujourd'hui",
+			"où",
+		]);
+		expect(
+			markIn("fr", ["cest", "l'homme", "daujourdhui", "où"], phrase),
+		).toEqual(["right", "right", "right", "right"]);
+		expect(
+			markIn("fr", ["c’est", "lhomme", "d'aujourd'hui", "ou"], phrase),
+		).toEqual(["right", "right", "right", "almost"]);
+	});
+
+	it("английские допуски — только у английского", () => {
+		expect(sameWord("2", "2", "de")).toBe(true);
+		expect(sameWord("two", "2", "de")).toBe(false);
+		expect(sameWord("zwei", "2", "de")).toBe(false);
+		expect(sameWord("cause", "because", "es")).toBe(false);
+		expect(sameWord("ok", "okay", "fr")).toBe(false);
+		expect(sameWord("singin'", "singing", "de")).toBe(false);
+		// Английский — как раньше.
+		expect(sameWord("two", "2")).toBe(true);
+		expect(sameWord("cause", "because")).toBe(true);
+		expect(sameWord("lovin'", "loving")).toBe(true);
+	});
+
+	it("подсказки на языке фразы", () => {
+		const words = wordsOf("Die Straße");
+		expect(giveLetter(words, [0, 1], ["die", "Stra"], "de")).toEqual({
+			index: 1,
+			text: "Straß",
+		});
+		expect(giveWord(words, [0, 1], ["die", "strabe"], "de")).toEqual({
+			index: 1,
+			text: "Straße",
+		});
+	});
+});

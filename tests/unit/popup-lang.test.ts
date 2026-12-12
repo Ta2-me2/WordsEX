@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals";
 import { describe, expect, it, vi } from "vitest";
+import type { SavedWord } from "../../src/core/collection";
 import type { Cue } from "../../src/core/cues";
 import type { DictState } from "../../src/core/dict-state";
 import { dictProgressText } from "../../src/core/dict-state";
@@ -11,7 +12,11 @@ import type { SceneContext } from "../../src/core/session";
 const tick = () => new Promise((done) => setTimeout(done));
 const CUE: Cue = { id: "1", startMs: 0, endMs: 2000, text: "Was ist das?" };
 
-function setup(trackKey: string, dict?: Record<string, unknown>) {
+function setup(
+	trackKey: string,
+	dict?: Record<string, unknown>,
+	saved: readonly SavedWord[] = [],
+) {
 	const lookupWords = vi.fn(async (list: readonly string[]) =>
 		Object.fromEntries(
 			list.map((w) => [
@@ -39,7 +44,7 @@ function setup(trackKey: string, dict?: Record<string, unknown>) {
 			asks: () => false,
 		} as unknown as NonNullable<PopupWords["scene"]>,
 		collection: {
-			saved: signal([]),
+			saved: signal(saved),
 			add: vi.fn(),
 			refine: vi.fn(),
 			remove: vi.fn(),
@@ -245,5 +250,42 @@ describe("попап по словарю языка дорожки (Я6b)", () =
 		const s = ready("youtube:abc:en.human");
 		await tick();
 		expect(s.lookupWords).toHaveBeenCalledWith(["Was", "ist", "das"]);
+	});
+});
+
+describe("сохранённые слова — языка дорожки (Я8a)", () => {
+	// «Was» — немецкое слово, «das» — английское: у обоих лемма из словаря-заглушки.
+	const SAVED: SavedWord[] = [
+		{ id: "de-was", lemmas: ["was"], learning: "de" },
+		{ id: "en-das", lemmas: ["das"] },
+	];
+	const open = (trackKey: string) =>
+		setup(
+			trackKey,
+			{
+				ensureDict: vi.fn(async (): Promise<DictState> => ({ state: "ready" })),
+				dictState: () => signal<DictState | undefined>({ state: "ready" }),
+			},
+			SAVED,
+		);
+
+	it("немецкая дорожка: горит и отмечено ✓ только немецкое", async () => {
+		meaningsLang.value = "ru";
+		const s = open("youtube:abc:de.human");
+		await tick();
+		expect([...s.popup.marked.value]).toEqual([0]);
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value?.save).toEqual({ ids: ["de-was"] });
+	});
+
+	it("английская дорожка: немецкое «was» не горит и ✓ его не отменит", async () => {
+		meaningsLang.value = "ru";
+		const s = open("youtube:abc:en.human");
+		await tick();
+		expect([...s.popup.marked.value]).toEqual([2]);
+		s.popup.hover.enter(0, s.word);
+		await tick();
+		expect(s.popup.view.value?.save).toEqual({ ids: [] });
 	});
 });

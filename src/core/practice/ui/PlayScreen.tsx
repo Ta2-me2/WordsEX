@@ -189,7 +189,7 @@ export function PlayScreen({
 		);
 	}
 
-	const sounds = soundsOf(phrase.words);
+	const sounds = soundsOf(phrase.words, phrase.lang);
 	const blank = turn.asked.every((i) => !(turn.boxes[i] ?? "").trim());
 	return (
 		<>

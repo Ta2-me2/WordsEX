@@ -4,7 +4,7 @@
 		{ "tStartMs": 1000, "dDurationMs": 2000, "segs": [{ "utf8": "Primera línea." }] },
 		{ "tStartMs": 4000, "dDurationMs": 2000, "segs": [{ "utf8": "Segunda línea." }] },
 		{ "tStartMs": 7000, "dDurationMs": 2000, "segs": [{ "utf8": "¿Qué es esto?" }] },
-		{ "tStartMs": 10000, "dDurationMs": 2000, "segs": [{ "utf8": "Cuarta línea." }] },
+		{ "tStartMs": 10000, "dDurationMs": 2000, "segs": [{ "utf8": "Le da la mano." }] },
 		{ "tStartMs": 13000, "dDurationMs": 2000, "segs": [{ "utf8": "Quinta línea." }] }
 	]
 }

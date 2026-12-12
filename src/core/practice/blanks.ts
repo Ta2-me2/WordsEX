@@ -1,6 +1,7 @@
 import { random, seedOf } from "../compare";
-import { dictKey } from "../dictionary";
+import { langKey } from "../dictionary";
 import { functionWord } from "../function-words";
+import type { LangCode } from "../languages";
 
 // Уровни диктанта (F16): какие слова фразы — пустые клетки.
 
@@ -15,13 +16,17 @@ export function blanks(
 	key: string,
 	/** Из каких слов выбирать; доля — от них. */
 	askable: readonly number[] = words.map((_, i) => i),
+	/** Язык фразы (Я8a): служебные слова — его. */
+	lang: LangCode = "en",
 ): number[] {
 	if (level === "all") return [...askable];
 	const count = Math.max(1, Math.round(askable.length * SHARE[level]));
 	return askable
 		.map((i) => ({
 			i,
-			minor: Number(functionWord(dictKey(words[i] ?? "")) !== undefined),
+			minor: Number(
+				functionWord(langKey(lang, words[i] ?? ""), lang) !== undefined,
+			),
 			order: random(seedOf(`${key}:${i}`))(),
 		}))
 		.sort((a, b) => a.minor - b.minor || a.order - b.order || a.i - b.i)

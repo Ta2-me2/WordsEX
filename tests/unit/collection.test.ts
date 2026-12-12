@@ -6,6 +6,7 @@ import {
 	knownFor,
 	type SavedWord,
 	savedFor,
+	savedOfLang,
 	savedTokens,
 	termLemmas,
 	timeCode,
@@ -185,6 +186,19 @@ describe("savedFor", () => {
 			saved("c", ["left", "run"]),
 		];
 		expect(savedFor(["run"], list)).toEqual(["w-a", "w-c"]);
+	});
+});
+
+describe("savedOfLang (Я8a)", () => {
+	it("слова языка дорожки; без языка — английские", () => {
+		const list = [
+			{ id: "en", lemmas: ["die"] },
+			{ id: "de", lemmas: ["die"], learning: "de" as const },
+			{ id: "es", lemmas: ["la"], learning: "es" as const },
+		];
+		expect(savedOfLang(list, "en").map((w) => w.id)).toEqual(["en"]);
+		expect(savedOfLang(list, "de").map((w) => w.id)).toEqual(["de"]);
+		expect(savedOfLang(list, "fr")).toEqual([]);
 	});
 });
 

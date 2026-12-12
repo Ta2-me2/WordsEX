@@ -453,7 +453,11 @@ export async function getAudio(
 /** Все слова для вкладок: подсветка и ✓ в попапе. */
 export async function savedWords(db: WordsDb): Promise<SavedWord[]> {
 	const rows = await db.words.orderBy("createdAt").reverse().toArray();
-	return rows.map(({ id, lemmas }) => ({ id, lemmas }));
+	return rows.map(({ id, lemmas, learning }) => ({
+		id,
+		lemmas,
+		...(learning !== "en" && { learning }),
+	}));
 }
 
 /** Что уходит экспортом (F6, F7). Видео нет — `null`. */

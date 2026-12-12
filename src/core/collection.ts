@@ -50,7 +50,18 @@ export interface WordRow {
 export interface SavedWord {
 	id: string;
 	lemmas: string[];
+	/** Изучаемый язык слова (Я8a); нет — английский. */
+	learning?: LangCode;
 }
+
+/**
+ * Сохранённые слова языка дорожки (Я8a): немецкое «die» не горит на английской дорожке, а ✓ в
+ * попапе не отменяет слово другого языка.
+ */
+export const savedOfLang = <T extends Pick<SavedWord, "learning">>(
+	saved: readonly T[],
+	lang: LangCode,
+): T[] => saved.filter((word) => (word.learning ?? "en") === lang);
 
 /** Что попап передаёт в `add`; `term` — как в реплике, остальное коллекция берёт из словаря. */
 export interface NewWord {

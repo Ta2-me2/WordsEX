@@ -46,3 +46,26 @@ describe("уровни", () => {
 		for (const i of blanks(eight, "few", "k")) expect(half).toContain(i);
 	});
 });
+
+describe("служебные слова языка фразы (Я8a)", () => {
+	it("немецкий: сначала не артикли и не местоимения", () => {
+		const words = ["Der", "Hund", "sieht", "die", "Katze", "im", "Garten"];
+		const content = [1, 2, 4, 6];
+		for (const key of ["a", "b", "c", "d", "e"]) {
+			const few = blanks(words, "few", key, undefined, "de");
+			expect(few).toHaveLength(2);
+			for (const i of few) expect(content).toContain(i);
+		}
+	});
+	it("испанский: артикли el, la — служебные; английский список тут ни при чём", () => {
+		const words = ["El", "perro", "y", "la", "casa"];
+		expect(blanks(words, "half", "k", undefined, "es")).toEqual([1, 2, 4]);
+		// По-английски «la» и «el» не служебные: могли бы выпасть.
+		const asEnglish = new Set(
+			Array.from({ length: 30 }, (_, i) =>
+				blanks(words, "half", `k${i}`).join(),
+			),
+		);
+		expect(asEnglish.size).toBeGreaterThan(1);
+	});
+});

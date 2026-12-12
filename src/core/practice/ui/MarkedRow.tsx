@@ -52,7 +52,7 @@ export function MarkedRow({
 	wordGiven: boolean;
 	forgiven: boolean;
 }) {
-	const sounds = soundsOf(phrase.words);
+	const sounds = soundsOf(phrase.words, phrase.lang);
 	const lit = popup?.lit.value;
 	// Попап знает слово номером в исходной реплике.
 	const hoverOf = (i: number) => {

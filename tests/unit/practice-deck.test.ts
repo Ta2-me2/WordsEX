@@ -69,3 +69,32 @@ describe("buildDeck", () => {
 		expect(deck(texts, 5000).phrases).toHaveLength(2);
 	});
 });
+
+describe("язык клипа (Я8a)", () => {
+	const cues = ["Da", "Le da la mano", "la la la"].map((text, i) => ({
+		id: String(i),
+		startMs: i * 3000,
+		endMs: i * 3000 + 2000,
+		text,
+	}));
+	const build = (lang?: "es") =>
+		buildDeck({
+			cues,
+			repeats: "play",
+			level: "all",
+			asr: false,
+			...(lang && { lang }),
+		});
+
+	it("испанский: язык у фраз, «Da» и «da la» спрашиваются, «la la la» — нет", () => {
+		const { phrases } = build("es");
+		expect(phrases.map((p) => p.lang)).toEqual(["es", "es", "es"]);
+		expect(phrases.map((p) => p.filler)).toEqual([false, false, true]);
+		expect(askedCount(phrases, "play")).toBe(2);
+	});
+	it("без языка — английский, как раньше: «Da» — междометие", () => {
+		const { phrases } = build();
+		expect(phrases.every((p) => p.lang === undefined)).toBe(true);
+		expect(phrases.map((p) => p.filler)).toEqual([true, false, true]);
+	});
+});

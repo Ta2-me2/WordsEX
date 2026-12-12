@@ -1,5 +1,6 @@
 import type { AsrWord } from "../asr";
 import type { Cue } from "../cues";
+import type { LangCode } from "../languages";
 import type { Level } from "./blanks";
 import type { Deck } from "./game";
 import {
@@ -50,9 +51,11 @@ export function buildDeck(input: {
 	repeats: Repeats;
 	level: Level;
 	asr: boolean;
+	/** Язык дорожки (Я8a); нет — английский. */
+	lang?: LangCode;
 }): Deck {
 	const { cues, words, durationMs, fromMs, repeats, level, asr } = input;
-	const phrases = buildPhrases(cues, words, durationMs);
+	const phrases = buildPhrases(cues, words, durationMs, input.lang);
 	const from = fromMs === undefined ? 0 : firstAt(phrases, fromMs);
 	const rounds = planRounds(phrases, repeats, {
 		from,

@@ -5063,7 +5063,7 @@ async function prepareLook(page: Page) {
 	return pageLook(page);
 }
 
-test("Д2: кнопка Practice — только у видео с английской дорожкой", async () => {
+test("Д2: кнопка Practice — только у видео с дорожкой на изучаемом языке (здесь — английский)", async () => {
 	for (const [id, shown] of [
 		["e2e", true],
 		["e2asr", true],
@@ -8313,4 +8313,151 @@ test("Я7: немецкое слово ушло в Words и там удален�
 			snapshot: bridgeSnapshotDe(["run"], ["Haus"], "2026-11-04T10:00:00Z"),
 		},
 	);
+});
+
+// Блок Я, этап Я8a — Practice и подсветка по языку дорожки.
+/** Ролик блока Я с одним изучаемым языком; EX выключен — Practice от него не зависит. */
+async function openLangPractice(context: BrowserContext, lang: "de" | "es") {
+	await storeSettings(context, { [LEARNING]: [lang] });
+	return openFakeYoutube(context, false, {
+		id: `e2ya-${lang}`,
+		ready: `5 фраз для e2ya-${lang} (youtube:e2ya-${lang}:${lang}.human)`,
+	});
+}
+
+test("Я8a: немецкий клип — круг до итогов; ß без раскладки — «почти», ошибка — в дневник с немецкой дорожкой", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openLangPractice(context, "de");
+		await enterPractice(page);
+		await page.keyboard.press("Enter");
+		await answer(page, "Erste Zeile");
+		await answer(page, "Zweite Zelle");
+		await answer(page, "was ist das");
+		await answer(page, "Vierte Zeile");
+		await waitBox(page);
+		await typed(page, "Funfte Zeile");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		await expect(
+			gameMarked(page).locator('.word[data-mark="almost"]'),
+		).toHaveCount(1);
+		await page.keyboard.press("Enter");
+		await expect(gameTotal(page, "phrases")).toHaveText("5");
+		await expect(gameTotal(page, "right")).toHaveText("4");
+		await expect
+			.poll(async () =>
+				(await readPeeks(context)).map((row) => [row.text, row.trackKey]),
+			)
+			.toEqual([["Zweite Zeile.", "youtube:e2ya-de:de.human"]]);
+	});
+});
+
+test("Я8a: испанский клип — «da la» спрашивается, круг до итогов", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openLangPractice(context, "es");
+		await enterPractice(page);
+		await page.keyboard.press("Enter");
+		await answer(page, "Primera línea");
+		await answer(page, "Segunda linea");
+		await answer(page, "Qué es esto");
+		await waitBox(page);
+		// До Я8a «da» и «la» были напевкой: клеток было две.
+		await expect(gameBoxes(page)).toHaveCount(4);
+		await typed(page, "Le da la mano");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		await page.keyboard.press("Enter");
+		await answer(page, "Quinta línea");
+		await expect(gameTotal(page, "phrases")).toHaveText("5");
+		await expect(gameTotal(page, "right")).toHaveText("5");
+		await expect.poll(() => readPeeks(context)).toEqual([]);
+	});
+});
+
+/** Слово коллекции прямо в базу: немецкое и английское с одной леммой иначе не получить. */
+async function putWord(
+	context: BrowserContext,
+	row: { id: string; learning: string; lemma: string; videoKey: string },
+) {
+	const worker =
+		context.serviceWorkers()[0] ??
+		(await context.waitForEvent("serviceworker"));
+	await worker.evaluate(
+		(word) =>
+			new Promise<void>((done, fail) => {
+				const open = indexedDB.open("words-ex");
+				open.onerror = () => fail(open.error);
+				open.onsuccess = () => {
+					const db = open.result;
+					const tx = db.transaction("words", "readwrite");
+					tx.objectStore("words").put({
+						id: word.id,
+						videoKey: word.videoKey,
+						cueId: "0",
+						startMs: 0,
+						endMs: 1000,
+						term: word.lemma,
+						lemmas: [word.lemma],
+						meaning: "",
+						generalMeanings: [],
+						example: word.lemma,
+						createdAt: Date.now(),
+						learning: word.learning,
+					});
+					tx.oncomplete = () => {
+						db.close();
+						done();
+					};
+					tx.onerror = () => fail(tx.error);
+				};
+			}),
+		row,
+	);
+}
+
+test("Я8a: сохранённые горят только на дорожке своего языка", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		// База уже есть: английский ролик её создал.
+		const english = await openFakeYoutube(context, true, SAVED_VIDEO);
+		const other = "youtube:other";
+		await putWord(context, {
+			id: "de-run",
+			learning: "de",
+			lemma: "run",
+			videoKey: other,
+		});
+		await putWord(context, {
+			id: "en-every",
+			learning: "en",
+			lemma: "every",
+			videoKey: other,
+		});
+		await putWord(context, {
+			id: "de-zeile",
+			learning: "de",
+			lemma: "zeile",
+			videoKey: other,
+		});
+		await putWord(context, {
+			id: "en-erste",
+			learning: "en",
+			lemma: "erste",
+			videoKey: other,
+		});
+		await english.page.close();
+
+		// «They run every day.»: немецкое «run» не горит, английское «every» — да.
+		const again = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await peekIdiomCue(again.page, 1);
+		await expect(savedWords(again.page)).toHaveText(["every"], DICT_LOAD);
+
+		// «Erste Zeile.»: английское «erste» не горит, немецкое «Zeile» — да.
+		const { page } = await openGermanWithDict(context, {
+			[LEARNING]: ["de", "en"],
+		});
+		await peekCue(page, "Erste Zeile.");
+		await expect(savedWords(page)).toHaveText(["Zeile"], DICT_LOAD);
+	});
 });

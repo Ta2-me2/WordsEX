@@ -86,3 +86,23 @@ it("название лирик-видео", () => {
 		expect(isLyricTitle(s)).toBe(true);
 	for (const s of ["Lyrical", ""]) expect(isLyricTitle(s)).toBe(false);
 });
+
+it("название лирик-видео на других языках (Я8a)", () => {
+	for (const s of [
+		"Rammstein – Sonne (Songtext)",
+		"Shakira - Hips Don't Lie (Letra)",
+		"Stromae - Papaoutai (Paroles)",
+		"Måneskin - Zitti e buoni (testo)",
+		"Би-2 — Полковнику никто не пишет (текст песни)",
+		"Tarkan - Şımarık (Şarkı Sözleri)",
+		"Karaoké Édith Piaf",
+	])
+		expect(isLyricTitle(s)).toBe(true);
+	for (const s of [
+		"Testosterone explained",
+		"Der Text des Gesetzes",
+		"Pelirika",
+		"Lirikal",
+	])
+		expect(isLyricTitle(s), s).toBe(false);
+});

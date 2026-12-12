@@ -1,3 +1,4 @@
+import type { LangCode } from "../languages";
 import { compared } from "./marking";
 import type { Phrase } from "./phrases";
 
@@ -26,33 +27,50 @@ const partsOf = (word: string) =>
 const isFillerWord = (word: string) =>
 	partsOf(word).every((part) => FILLER.test(part));
 
-/** Одни междометия: `Oh, ooh`, `La-la-la`. */
-export const isFiller = (words: readonly string[]): boolean =>
-	words.length > 0 && words.every(isFillerWord);
+/**
+ * Одни междометия: `Oh, ooh`, `La-la-la`. Не в английском (Я8a) слог напева в одиночку —
+ * слово: испанское «Da», португальское «Na».
+ */
+export const isFiller = (words: readonly string[], lang?: LangCode): boolean =>
+	words.length > 0 &&
+	(!lang || lang === "en"
+		? words.every(isFillerWord)
+		: soundsOf(words, lang).size === words.length);
 
-/** Номера слов, которые точно напевка. Сомнительное (`yeah`, `hey`, `la`) — только подряд. */
-export function soundsOf(words: readonly string[]): Set<number> {
+/**
+ * Номера слов, которые точно напевка. Сомнительное (`yeah`, `hey`, `la`) — только подряд.
+ * Не в английском (Я8a) слог напева — только рядом с тем же слогом (`la la`): разные слоги
+ * подряд там слова — испанское «da la mano», португальское «da na».
+ */
+export function soundsOf(
+	words: readonly string[],
+	lang: LangCode = "en",
+): Set<number> {
 	const plain = words.map(compared);
 	const near = (i: number, test: (word: string) => boolean) =>
 		[i - 1, i + 1].some((k) => test(plain[k] ?? ""));
+	const syllables = (word: string) =>
+		lang === "en"
+			? (other: string) => SYLLABLE.test(other)
+			: (other: string) => other === word;
 	const found = new Set<number>();
 	plain.forEach((word, i) => {
 		const chain = partsOf(words[i] ?? "").length > 1;
 		const sound =
 			SOUND.test(word) ||
 			(chain && isFillerWord(words[i] ?? "")) ||
-			(SYLLABLE.test(word) && near(i, (other) => SYLLABLE.test(other))) ||
+			(SYLLABLE.test(word) && near(i, syllables(word))) ||
 			(FILLER.test(word) && near(i, (other) => other === word));
 		if (sound) found.add(i);
 	});
 	return found;
 }
 
-type Line = Pick<Phrase, "words" | "key" | "filler">;
+type Line = Pick<Phrase, "words" | "key" | "filler" | "lang">;
 
 /** Номера слов, которые можно спросить. */
 export function askableOf(line: Line, muted: Muted): number[] {
-	const sounds = soundsOf(line.words);
+	const sounds = soundsOf(line.words, line.lang);
 	return line.words.flatMap((word, i) =>
 		sounds.has(i) || muted.words.includes(compared(word)) ? [] : [i],
 	);
@@ -62,7 +80,7 @@ export function askableOf(line: Line, muted: Muted): number[] {
 export function isSilent(line: Line, muted: Muted): boolean {
 	if (line.filler || muted.lines.includes(line.key)) return true;
 	const left = askableOf(line, muted).map((i) => line.words[i] ?? "");
-	return !left.length || isFiller(left);
+	return !left.length || isFiller(left, line.lang);
 }
 
 export const addTo = (list: readonly string[], item: string): string[] =>
