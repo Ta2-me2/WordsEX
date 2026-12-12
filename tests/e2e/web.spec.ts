@@ -1662,7 +1662,7 @@ test("Л6a: сдвиг попадает в экспорт субтитров", a
 			.toMatchObject({ offsetMs: 1000 });
 		await spyDownloads(panel);
 		await panel.getByTestId("subtitles-format-srt").check();
-		await panel.getByTestId("subtitles-lang-en").check();
+		await panel.getByTestId("subtitles-lang-orig").check();
 		await panel.getByTestId("subtitles-button").click();
 		await expect.poll(async () => (await readDownloads(panel)).length).toBe(1);
 		const [file] = await readDownloads(panel);

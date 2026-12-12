@@ -127,7 +127,19 @@ export type DbRequest =
 			videoKey: string;
 			all: boolean;
 	  }
-	| { channel: "words-ex:db"; op: "subtitlesDraft"; videoKey: string }
+	| {
+			channel: "words-ex:db";
+			op: "subtitlesDraft";
+			videoKey: string;
+			/** Язык дорожки на вкладке сейчас (Я8b). */
+			lang?: LangCode;
+	  }
+	| {
+			channel: "words-ex:db";
+			op: "subtitlesLang";
+			videoKey: string;
+			lang?: LangCode;
+	  }
 	| { channel: "words-ex:db"; op: "knownLemmas" }
 	| { channel: "words-ex:db"; op: "fixOcr"; cues: Cue[] }
 	| {
@@ -263,12 +275,20 @@ export function createDbClient(): VideoStore &
 				op: "fixOcr",
 				cues: [...cues],
 			})) as Cue[],
-		subtitlesDraft: async (videoKey) =>
+		subtitlesDraft: async (videoKey, lang) =>
 			(await call({
 				channel: CHANNEL,
 				op: "subtitlesDraft",
 				videoKey,
+				...(lang && { lang }),
 			})) as SubtitlesDraft | null,
+		subtitlesLang: async (videoKey, lang) =>
+			(await call({
+				channel: CHANNEL,
+				op: "subtitlesLang",
+				videoKey,
+				...(lang && { lang }),
+			})) as LangCode,
 		knownLemmas: async () =>
 			(await call({ channel: CHANNEL, op: "knownLemmas" })) as KnownLemma[],
 		importKnown: async (terms, file) =>

@@ -209,9 +209,9 @@ describe("Words: профиль по языку", () => {
 	});
 
 	it("имя файла: `simple` вместо `ru`", () => {
-		expect(fileSuffix("srt-en-ru")).toBe("en-ru.srt");
-		expect(fileSuffix("srt-en-ru", "en")).toBe("en-simple.srt");
-		expect(fileSuffix("txt-ru", "en")).toBe("simple.txt");
+		expect(fileSuffix("srt-both")).toBe("en-ru.srt");
+		expect(fileSuffix("srt-both", "en")).toBe("en-simple.srt");
+		expect(fileSuffix("txt-tr", "en")).toBe("simple.txt");
 		expect(fileSuffix("md", "en")).toBe("md");
 	});
 });

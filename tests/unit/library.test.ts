@@ -40,6 +40,7 @@ import {
 	savedWords,
 	setPeekSelected,
 	setVideoOffset,
+	subtitleTrackLang,
 	tracksOf,
 	translationsOf,
 	updateWordMeaning,
@@ -1381,6 +1382,84 @@ describe("collectSubtitles: зелёные и новые слова", () => {
 		expect((await collectSubtitles(db, "youtube:abc"))?.marked).toEqual([
 			{ term: "run", meaning: "бежать", startMs: 1000 },
 		]);
+	});
+});
+
+describe("collectSubtitles на языке видео (Я8b)", () => {
+	const cueTrack = (
+		lang: string,
+		text: string,
+		fetchedAt = 1,
+	): TrackRecord => ({
+		key: `youtube:abc:${lang}.human`,
+		videoKey: "youtube:abc",
+		trackId: `${lang}.human`,
+		lang,
+		kind: "human",
+		cues: [{ id: "0", startMs: 1000, endMs: 3000, text }],
+		fetchedAt,
+	});
+	const word = (patch: Partial<WordRow>): WordRow => ({
+		id: "w",
+		videoKey: "youtube:abc",
+		learning: "de",
+		cueId: "0",
+		startMs: 1000,
+		endMs: 3000,
+		term: "Haus",
+		lemmas: ["haus"],
+		meaning: "дом",
+		generalMeanings: [],
+		example: "Die Häuser sind alt.",
+		createdAt: 1,
+		...patch,
+	});
+
+	beforeEach(async () => {
+		await openVideo(db, {
+			platform: "youtube",
+			videoId: "abc",
+			title: "T",
+			durationMs: 3000,
+		});
+		await putTrack(db, cueTrack("en", "The houses die.", 5));
+		await putTrack(db, cueTrack("de", "Die Häuser sind alt.", 1));
+	});
+
+	it("немецкая дорожка, слова и словарь — немецкие; английское «die» не зелёное", async () => {
+		await addWord(db, word({}));
+		await addWord(
+			db,
+			word({ id: "en", learning: "en", term: "die", lemmas: ["die"] }),
+		);
+		const asked: [string, string[]][] = [];
+		const draft = await collectSubtitles(db, "youtube:abc", "ru", {
+			langs: ["de", "en"],
+			async find(lang, words) {
+				asked.push([lang, words]);
+				return { Häuser: [{ lemma: "haus", pos: ["noun"], senses: [] }] };
+			},
+		});
+		expect(draft?.trackId).toBe("de.human");
+		expect(draft?.trackLang).toBe("de");
+		expect(draft?.lines.map((l) => l.lines[0]?.text)).toEqual([
+			"Die Häuser sind alt.",
+		]);
+		expect(asked.map(([lang]) => lang)).toEqual(["de"]);
+		expect(draft?.marked).toEqual([
+			{ term: "Haus", meaning: "дом", startMs: 1000 },
+		]);
+		expect(draft?.fresh.map((t) => t.term)).toEqual(["Haus"]);
+	});
+
+	it("без языков — английская, как раньше; немецкие слова в неё не попадают", async () => {
+		await addWord(db, word({}));
+		const draft = await collectSubtitles(db, "youtube:abc");
+		expect(draft?.trackId).toBe("en.human");
+		expect(draft).not.toHaveProperty("trackLang");
+		expect(draft?.fresh).toEqual([]);
+		expect(await subtitleTrackLang(db, "youtube:abc")).toBe("en");
+		expect(await subtitleTrackLang(db, "youtube:abc", ["de", "en"])).toBe("de");
 	});
 });
 

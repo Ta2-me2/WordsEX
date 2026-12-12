@@ -328,10 +328,10 @@ describe("попап на немецкой дорожке (Я4b)", () => {
 
 describe("файлы и Words на новом языке значений", () => {
 	it("экспорт: код языка значений вместо ru", () => {
-		expect(fileSuffix("srt-en-ru", "de")).toBe("en-de.srt");
-		expect(fileSuffix("txt-ru", "de")).toBe("de.txt");
-		expect(fileSuffix("srt-en-ru", "ru")).toBe("en-ru.srt");
-		expect(fileSuffix("srt-en-ru", "en")).toBe("en-simple.srt");
+		expect(fileSuffix("srt-both", "de")).toBe("en-de.srt");
+		expect(fileSuffix("txt-tr", "de")).toBe("de.txt");
+		expect(fileSuffix("srt-both", "ru")).toBe("en-ru.srt");
+		expect(fileSuffix("srt-both", "en")).toBe("en-simple.srt");
 		expect(fileSuffix("md", "de")).toBe("md");
 	});
 

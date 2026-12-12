@@ -626,6 +626,19 @@ export const knownLemmas = async (db: WordsDb): Promise<KnownLemma[]> =>
 		...(learning !== "en" && { learning }),
 	}));
 
+/** Язык дорожки, которую возьмёт экспорт (Я8b): имя файла в панели до скачивания. */
+export async function subtitleTrackLang(
+	db: WordsDb,
+	videoKey: string,
+	langs?: readonly LangCode[],
+): Promise<LangCode> {
+	const video = await getVideo(db, videoKey);
+	const track =
+		video &&
+		pickSubtitleTrack(await tracksOf(db, videoKey), video.durationMs, langs);
+	return langOfTrackKey(track?.key ?? undefined) ?? "en";
+}
+
 /**
  * Субтитры серии для файлов (F11). Видео нет — `null`; дорожки нет — пустой список реплик.
  * Зелёные слова — как в оверлее: коллекция всех серий и известные из Words, по леммам словаря.
@@ -635,14 +648,27 @@ export async function collectSubtitles(
 	videoKey: string,
 	/** Язык значений (27h): строка «перевода» в файлах — на нём. */
 	lang: LangCode = "ru",
+	opts: {
+		/** Языки дорожки по порядку (Я8b, `exportLangs`); нет — английский. */
+		langs?: readonly LangCode[];
+		/** Статьи по словарю языка (Я6); нет — у неанглийской дорожки зелёные только по написанию. */
+		find?(
+			lang: LangCode,
+			words: string[],
+		): Promise<Record<string, DictEntry[]>>;
+	} = {},
 ): Promise<SubtitlesDraft | null> {
 	const video = await getVideo(db, videoKey);
 	if (!video) return null;
-	const own = await wordsOf(db, videoKey);
 	const track = pickSubtitleTrack(
 		await tracksOf(db, videoKey),
 		video.durationMs,
+		opts.langs,
 	);
+	// Язык дорожки (Я8b): оригинал в имени файла, словарь и слова — его.
+	const trackLang = langOfTrackKey(track?.key) ?? "en";
+	const ofLang = (word: WordRow) => (word.learning ?? "en") === trackLang;
+	const own = (await wordsOf(db, videoKey)).filter(ofLang);
 	// Время в файлах — время видео: сдвиг своего файла (Л6).
 	const shift = video.offsetMs ?? 0;
 	const lines = track
@@ -652,16 +678,19 @@ export async function collectSubtitles(
 			)
 		: [];
 	const tokens = subtitleTokens(lines);
-	const articles = await Promise.all(tokens.map((t) => lookupWord(db, t)));
-	const found = Object.fromEntries(
-		tokens.map((t, i) => [t, articles[i] ?? []]),
-	);
+	const found: Record<string, DictEntry[]> =
+		trackLang === "en"
+			? Object.fromEntries(
+					await Promise.all(
+						tokens.map(async (t) => [t, await lookupWord(db, t)] as const),
+					),
+				)
+			: ((await opts.find?.(trackLang, tokens)) ?? {});
 	// Известные: строка на лемму, у термина их может быть несколько. Выученные в Words не зелёные,
 	// как в оверлее (М8): ни сами, ни отмеченные в Words EX.
 	const known = new Map<string, string[]>();
 	const learned = new Set<string>();
 	// Известные — языка дорожки (Я7b).
-	const trackLang = langOfTrackKey(track?.key) ?? "en";
 	for (const row of await db.knownWords
 		.where("learning")
 		.equals(trackLang)
@@ -669,8 +698,9 @@ export async function collectSubtitles(
 		if (row.mature) learned.add(row.lemma);
 		else known.set(row.term, [...(known.get(row.term) ?? []), row.lemma]);
 	const terms: TermToFind[] = [
+		// Коллекция — языка дорожки (Я8b): немецкое «die» не зелёное в английском файле.
 		...(await db.words.toArray())
-			.filter((word) => !isLearned(word, learned))
+			.filter((word) => ofLang(word) && !isLearned(word, learned))
 			.map(({ term, meaning, lemmas }) => ({
 				term,
 				meaning,
@@ -685,5 +715,6 @@ export async function collectSubtitles(
 		marked: markedTerms(lines, found, terms),
 		fresh: shiftTerms(freshTerms(own), shift),
 		...(lang !== "ru" && { lang }),
+		...(trackLang !== "en" && { trackLang }),
 	};
 }

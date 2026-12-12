@@ -1,8 +1,14 @@
 import { browser } from "#imports";
-import { KNOWN_KEY, PEEKS_AT_KEY, WORDS_AT_KEY } from "../adapters/settings";
+import { createVideoLangStore } from "../adapters/platforms/video-langs";
+import {
+	extensionSettings,
+	KNOWN_KEY,
+	PEEKS_AT_KEY,
+	WORDS_AT_KEY,
+} from "../adapters/settings";
 import type { DictState } from "../core/dict-state";
 import { type DictEntry, lookup } from "../core/dictionary";
-import { meaningsLang } from "../core/i18n";
+import { LEARNING_KEY, learningOf, meaningsLang } from "../core/i18n";
 import {
 	type KnownByLang,
 	type KnownSummary,
@@ -11,6 +17,7 @@ import {
 } from "../core/known";
 import type { LangCode } from "../core/languages";
 import { fixOcr } from "../core/ocr";
+import { exportLangs } from "../core/subtitles";
 import {
 	dictionaryReader,
 	langDictionaryReader,
@@ -47,6 +54,8 @@ import {
 	savedWords,
 	setPeekSelected,
 	setVideoOffset,
+	subtitleTrackLang,
+	tracksOf,
 	updateWordMeaning,
 	usageOf,
 	wordsOf,
@@ -93,6 +102,17 @@ export const wordsChanged = () =>
 // Дневник изменился: панель видит ключ в `storage.local` и перечитывает его.
 export const peeksChanged = () =>
 	browser.storage.local.set({ [PEEKS_AT_KEY]: Date.now() });
+
+/** Языки дорожки экспорта по порядку (Я8b) и изучаемые языки. */
+async function exportOrder(db: WordsDb, videoKey: string, shown?: LangCode) {
+	const learnings = learningOf(await extensionSettings().get(LEARNING_KEY));
+	const langs = exportLangs(await tracksOf(db, videoKey), {
+		shown: shown ?? null,
+		chosen: await createVideoLangStore(browser.storage.local).get(videoKey),
+		learnings,
+	});
+	return { langs, learnings };
+}
 
 async function handle(
 	db: WordsDb,
@@ -173,10 +193,25 @@ async function handle(
 		await setPeekSelected(db, req.key, req.selected);
 		return peeksChanged();
 	}
-	// Зелёные слова ищутся по словарю: ждём его, как и `lookupWords`.
+	// Зелёные слова ищутся по словарю: ждём его, как и `lookupWords`. Язык дорожки (Я8b) —
+	// показанный на вкладке, выбранный в «Серии» или изучаемый со свежей дорожкой; словарь
+	// изучаемого языка — дождаться (Я6a, ~1 с).
+	if (req.op === "subtitlesLang")
+		return subtitleTrackLang(
+			db,
+			req.videoKey,
+			(await exportOrder(db, req.videoKey, req.lang)).langs,
+		);
 	if (req.op === "subtitlesDraft") {
 		await dictionary;
-		return collectSubtitles(db, req.videoKey, meaningsLang.peek());
+		const { langs, learnings } = await exportOrder(db, req.videoKey, req.lang);
+		return collectSubtitles(db, req.videoKey, meaningsLang.peek(), {
+			langs,
+			async find(lang, words) {
+				if (learnings.includes(lang)) await langDicts?.ensure(lang);
+				return lookupWords(db, words, lang);
+			},
+		});
 	}
 	if (req.op === "exportDraft") {
 		const draft = await collectExport(db, req.videoKey, req.all);

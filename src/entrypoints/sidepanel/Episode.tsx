@@ -201,6 +201,11 @@ export function Episode() {
 						key={`subtitles-${videoKey}`}
 						videoKey={videoKey}
 						revision={namesRev}
+						shown={
+							live && status.subtitles.kind === "track"
+								? (langOfTrackKey(status.subtitles.trackKey) ?? undefined)
+								: undefined
+						}
 					/>
 				</>
 			) : (

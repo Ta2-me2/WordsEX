@@ -7,7 +7,7 @@ import { type DictEntry, dictKey } from "./dictionary";
 import { videoTitle } from "./episode-status";
 import { peekTranslation, type WordsFile } from "./export";
 import { t } from "./i18n";
-import type { LangCode } from "./languages";
+import { type LangCode, langName, langOfCode } from "./languages";
 import type { TranslationRecord } from "./translation";
 import {
 	coversVideo,
@@ -45,15 +45,23 @@ export interface SubtitlesDraft {
 	marked: MarkedTerm[];
 	fresh: MarkedTerm[];
 	/**
-	 * Язык значений (27h, Я4a-2): «перевод» в файлах — на нём; `en` — простой английский. Нет —
-	 * русский.
+	 * Язык значений (27h, Я4a-2): «перевод» в файлах — на нём; совпал с языком дорожки — простой
+	 * язык. Нет — русский.
 	 */
 	lang?: LangCode;
+	/** Язык дорожки (Я8b): оригинал в имени файла. Нет — английский. */
+	trackLang?: LangCode;
 }
 
 /** Хранилище экспорта субтитров; БД живёт в фоне. */
 export interface SubtitleStore {
-	subtitlesDraft(videoKey: string): Promise<SubtitlesDraft | null>;
+	/** `lang` — язык дорожки, которую вкладка показывает сейчас (Я8b): экспорт берёт её язык. */
+	subtitlesDraft(
+		videoKey: string,
+		lang?: LangCode,
+	): Promise<SubtitlesDraft | null>;
+	/** Язык дорожки, которую возьмёт экспорт (Я8b): имя файла в панели до скачивания. */
+	subtitlesLang?(videoKey: string, lang?: LangCode): Promise<LangCode>;
 }
 
 type LinkAt = (ms: number) => string | undefined;
@@ -65,20 +73,50 @@ const KIND_ORDER: Record<TrackKind, number> = {
 	cc: 2,
 	asr: 3,
 };
-const isEnglish = (track: TrackRecord) => /^en(-|$)/i.test(track.lang);
 const endOf = (track: TrackRecord) =>
 	track.cues.reduce((max, cue) => Math.max(max, cue.endMs), 0);
 
-/** Дорожка для экспорта: английская, покрывающая видео, люди раньше CC и автосубтитров. */
+/**
+ * Языки экспорта по порядку (Я8b): дорожка, которую вкладка показывает сейчас; язык, выбранный
+ * для видео в «Серии»; изучаемые — от самой свежей их дорожки; английский — как до блока Я.
+ */
+export function exportLangs(
+	tracks: readonly Pick<TrackRecord, "lang" | "fetchedAt">[],
+	opts: {
+		shown?: LangCode | null;
+		chosen?: LangCode | null;
+		learnings?: readonly LangCode[];
+	} = {},
+): LangCode[] {
+	const fresh = new Map<LangCode, number>();
+	for (const track of tracks) {
+		const lang = langOfCode(track.lang);
+		if (lang && (opts.learnings ?? []).includes(lang))
+			fresh.set(lang, Math.max(fresh.get(lang) ?? 0, track.fetchedAt));
+	}
+	const learned = [...fresh].sort((a, b) => b[1] - a[1]).map(([lang]) => lang);
+	const order = [opts.shown, opts.chosen, ...learned, "en" as const];
+	return [...new Set(order.filter((lang): lang is LangCode => !!lang))];
+}
+
+/**
+ * Дорожка для экспорта: первого языка из `langs`, у которого она есть (Я8b); среди них —
+ * покрывающая видео, люди раньше CC и автосубтитров.
+ */
 export function pickSubtitleTrack(
 	tracks: readonly TrackRecord[],
 	durationMs: number,
+	langs: readonly LangCode[] = ["en"],
 ): TrackRecord | null {
 	const covers = (track: TrackRecord) =>
 		coversVideo(endOf(track), durationMs) ? 0 : 1;
+	const usable = tracks.filter((track) => track.cues.length > 0);
+	const lang = langs.find((code) =>
+		usable.some((track) => langOfCode(track.lang) === code),
+	);
 	return (
-		tracks
-			.filter((track) => isEnglish(track) && track.cues.length > 0)
+		usable
+			.filter((track) => lang && langOfCode(track.lang) === lang)
 			.sort(
 				(a, b) =>
 					covers(a) - covers(b) ||
@@ -288,20 +326,26 @@ export const freshTerms = (
 	);
 
 /** Простой текст: строка на строку диалога; двуязычный — блоки через пустую строку. */
-export function toText(
-	lines: readonly SubtitleLine[],
-	lang: "en" | "ru" | "en-ru",
-): string {
+export function toText(lines: readonly SubtitleLine[], part: TextPart): string {
 	const blocks = lines.flatMap((line) => {
-		const en = nonEmpty(line.lines.map((l) => l.text));
-		const ru = nonEmpty(line.ru.split("\n"));
+		const original = nonEmpty(line.lines.map((l) => l.text));
+		const translation = nonEmpty(line.ru.split("\n"));
 		const block =
-			lang === "en" ? en : lang === "ru" ? ru : en.length ? [...en, ...ru] : [];
+			part === "orig"
+				? original
+				: part === "tr"
+					? translation
+					: original.length
+						? [...original, ...translation]
+						: [];
 		return block.length ? [block.join("\n")] : [];
 	});
 	if (!blocks.length) return "";
-	return `${blocks.join(lang === "en-ru" ? "\n\n" : "\n")}\n`;
+	return `${blocks.join(part === "both" ? "\n\n" : "\n")}\n`;
 }
+
+/** Что из реплики в файле (Я8b): оригинал, перевод или оба. */
+export type TextPart = "orig" | "tr" | "both";
 
 /** Список слов: «слово — значение», без значения — само слово. */
 export const toTermList = (terms: readonly MarkedTerm[]): string =>
@@ -311,52 +355,72 @@ export const toTermList = (terms: readonly MarkedTerm[]): string =>
 
 /** Виды файлов экспорта. */
 export type SubtitleKind =
-	| "srt-en"
-	| "srt-en-ru"
+	| "srt-orig"
+	| "srt-both"
 	| "md"
-	| "txt-en"
-	| "txt-ru"
-	| "txt-en-ru"
+	| "txt-orig"
+	| "txt-tr"
+	| "txt-both"
 	| "words-all"
 	| "words-new";
 
 /** «Экспорт субтитров» одной кнопкой: два SRT и Markdown. */
 export const DEFAULT_KINDS: readonly SubtitleKind[] = [
-	"srt-en",
-	"srt-en-ru",
+	"srt-orig",
+	"srt-both",
 	"md",
 ];
 
 /** Подпись вида для панели. */
 export const KIND_LABELS = (): Record<SubtitleKind, string> => ({
-	"srt-en": t("SRT original", "SRT оригинал"),
-	"srt-en-ru": t("SRT original + translation", "SRT оригинал + перевод"),
+	"srt-orig": t("SRT original", "SRT оригинал"),
+	"srt-both": t("SRT original + translation", "SRT оригинал + перевод"),
 	md: "Markdown",
-	"txt-en": t("Original text", "Текст оригинала"),
-	"txt-ru": t("Translation text", "Текст перевода"),
-	"txt-en-ru": t("Original + translation text", "Текст оригинала + перевода"),
+	"txt-orig": t("Original text", "Текст оригинала"),
+	"txt-tr": t("Translation text", "Текст перевода"),
+	"txt-both": t("Original + translation text", "Текст оригинала + перевода"),
 	"words-all": t("All green words of the episode", "Все зелёные слова серии"),
 	"words-new": t("New words of the episode", "Новые слова серии"),
 });
 
+// `{o}` — язык дорожки, `{t}` — язык перевода.
 const SUFFIX: Record<SubtitleKind, string> = {
-	"srt-en": "en.srt",
-	"srt-en-ru": "en-ru.srt",
+	"srt-orig": "{o}.srt",
+	"srt-both": "{o}-{t}.srt",
 	md: "md",
-	"txt-en": "en.txt",
-	"txt-ru": "ru.txt",
-	"txt-en-ru": "en-ru.txt",
+	"txt-orig": "{o}.txt",
+	"txt-tr": "{t}.txt",
+	"txt-both": "{o}-{t}.txt",
 	"words-all": "words.txt",
 	"words-new": "new-words.txt",
 };
 
 /**
- * Хвост имени файла вида: `en-ru.srt`, `md`, `new-words.txt`. Значения по-английски (27h) —
- * `simple` вместо `ru`: `en-simple.srt`, `simple.txt`; другой язык значений (Я4a-2) — его код:
- * `en-de.srt`, `de.txt`.
+ * Хвост имени файла вида: `en-ru.srt`, `md`, `new-words.txt`. Оригинал — код языка дорожки
+ * (Я8b): `de.srt`, `de-ru.srt`. Перевод — код языка значений (Я4a-2): `en-de.srt`, `de.txt`;
+ * совпал с языком дорожки — пересказ простым языком (27h): `en-simple.srt`, `simple.txt`.
  */
-export const fileSuffix = (kind: SubtitleKind, lang: LangCode = "ru") =>
-	SUFFIX[kind].replace(/\bru\b/, lang === "en" ? "simple" : lang);
+export const fileSuffix = (
+	kind: SubtitleKind,
+	lang: LangCode = "ru",
+	trackLang: LangCode = "en",
+) =>
+	SUFFIX[kind]
+		.replace("{o}", trackLang)
+		.replace("{t}", lang === trackLang ? "simple" : lang);
+
+/** Подпись перевода (Я8b): язык значений по имени, совпал с языком дорожки — «простой». */
+export function translationLabel(
+	lang: LangCode,
+	trackLang: LangCode,
+	ui: "en" | "ru",
+): string {
+	if (lang !== trackLang) return langName(lang, ui);
+	return t(
+		`Simple ${langName(lang, "en")}`,
+		`Простой ${langName(lang, "ru").toLowerCase()}`,
+	);
+}
 
 /** Текст файла вида; пусто — файлу нечего содержать. */
 function contentOf(
@@ -365,13 +429,13 @@ function contentOf(
 	linkAt?: LinkAt,
 ): string {
 	const { lines } = draft;
-	if (kind === "srt-en") return lines.length ? toSrt(lines, false) : "";
-	if (kind === "srt-en-ru") return lines.length ? toSrt(lines, true) : "";
+	if (kind === "srt-orig") return lines.length ? toSrt(lines, false) : "";
+	if (kind === "srt-both") return lines.length ? toSrt(lines, true) : "";
 	if (kind === "md")
 		return lines.length ? toMarkdown(draft.video, lines, linkAt) : "";
-	if (kind === "txt-en") return toText(lines, "en");
-	if (kind === "txt-ru") return toText(lines, "ru");
-	if (kind === "txt-en-ru") return toText(lines, "en-ru");
+	if (kind === "txt-orig") return toText(lines, "orig");
+	if (kind === "txt-tr") return toText(lines, "tr");
+	if (kind === "txt-both") return toText(lines, "both");
 	if (kind === "words-all") return toTermList(draft.marked);
 	return toTermList(draft.fresh);
 }
@@ -379,12 +443,12 @@ function contentOf(
 const EMPTY = (): Record<SubtitleKind, string> => {
 	const none = t("this episode has no subtitles", "субтитров этой серии нет");
 	return {
-		"srt-en": none,
-		"srt-en-ru": none,
+		"srt-orig": none,
+		"srt-both": none,
 		md: none,
-		"txt-en": none,
-		"txt-ru": t("this episode has no translation", "перевода этой серии нет"),
-		"txt-en-ru": none,
+		"txt-orig": none,
+		"txt-tr": t("this episode has no translation", "перевода этой серии нет"),
+		"txt-both": none,
 		"words-all": t(
 			"no green words in this episode",
 			"зелёных слов в серии нет",
@@ -404,7 +468,7 @@ export function subtitleFiles(
 		const text = contentOf(draft, kind, linkAt);
 		if (!text) throw new Error(EMPTY()[kind]);
 		return {
-			name: `${base}.${fileSuffix(kind, draft.lang)}`,
+			name: `${base}.${fileSuffix(kind, draft.lang, draft.trackLang)}`,
 			bytes: new TextEncoder().encode(text),
 		};
 	});
@@ -419,8 +483,10 @@ export async function exportSubtitles(
 	},
 	videoKey: string,
 	kinds: readonly SubtitleKind[] = DEFAULT_KINDS,
+	/** Язык дорожки на вкладке сейчас (Я8b); нет — фон выберет сам. */
+	shown?: LangCode,
 ): Promise<{ files: WordsFile[]; lines: number; translated: number }> {
-	const draft = await deps.store.subtitlesDraft(videoKey);
+	const draft = await deps.store.subtitlesDraft(videoKey, shown);
 	if (!draft) throw new Error("Видео не найдено");
 	const files = subtitleFiles(draft, kinds, (ms) =>
 		deps.linkAt?.(draft.video, ms),

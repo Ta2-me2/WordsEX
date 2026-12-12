@@ -3569,7 +3569,7 @@ test("экспорт субтитров: формат и язык — один �
 		expect(both?.name).toMatch(/\.en-ru\.srt$/);
 		expect(both?.text).toContain("Tyler ran away.\nclaude: Tyler ran away.");
 
-		await panel.getByTestId("subtitles-lang-en").check();
+		await panel.getByTestId("subtitles-lang-orig").check();
 		await expect(file).toHaveText(/\.en\.srt$/);
 		const en = await download(2);
 		expect(en?.text).toContain(
@@ -3578,7 +3578,7 @@ test("экспорт субтитров: формат и язык — один �
 
 		// Markdown — без выбора языка.
 		await panel.getByTestId("subtitles-format-md").check();
-		await expect(panel.getByTestId("subtitles-lang-en")).toHaveCount(0);
+		await expect(panel.getByTestId("subtitles-lang-orig")).toHaveCount(0);
 		await expect(file).toHaveText(/\.md$/);
 		const md = await download(3);
 		expect(md?.text).toContain("&t=1s");
@@ -3606,7 +3606,7 @@ test("экспорт субтитров: текст оригинала и пер
 			return (await readDownloads(panel))[n - 1];
 		};
 		await panel.getByTestId("subtitles-format-txt").check();
-		await panel.getByTestId("subtitles-lang-en-ru").check();
+		await panel.getByTestId("subtitles-lang-both").check();
 		const text = await download(1);
 		expect(text?.name).toMatch(/\.en-ru\.txt$/);
 		expect(text?.text).toContain(
@@ -8459,5 +8459,89 @@ test("Я8a: сохранённые горят только на дорожке �
 		});
 		await peekCue(page, "Erste Zeile.");
 		await expect(savedWords(page)).toHaveText(["Zeile"], DICT_LOAD);
+	});
+});
+
+// Блок Я, этап Я8b — экспорт субтитров на языке видео.
+test("Я8b: немецкий ролик — файлы называются по паре de → ru, внутри немецкий текст и немецкие слова", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openGermanWithDict(context, {
+			[LEARNING]: ["de", "en"],
+		});
+		await peekCue(page, "Erste Zeile.");
+		await word(page, "Zeile").hover();
+		await add(page).click();
+		await expect.poll(async () => (await readWords(context)).length).toBe(1);
+
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		await expect(panel.getByTestId("episode-translation")).toHaveText(
+			"Chrome: 5 of 5 — done",
+		);
+		await spyDownloads(panel);
+		const file = panel.getByTestId("subtitles-file");
+		const download = async (n: number) => {
+			await panel.getByTestId("subtitles-button").click();
+			await expect
+				.poll(async () => (await readDownloads(panel)).length, {
+					timeout: 15_000,
+				})
+				.toBe(n);
+			return (await readDownloads(panel))[n - 1];
+		};
+
+		await expect(file).toHaveText(/\.de-ru\.srt$/);
+		const both = await download(1);
+		expect(both?.name).toMatch(/\.de-ru\.srt$/);
+		expect(both?.text).toContain("Erste Zeile.\nru: Erste Zeile.");
+
+		await panel.getByTestId("subtitles-lang-orig").check();
+		await expect(file).toHaveText(/\.de\.srt$/);
+		const original = await download(2);
+		expect(original?.text).toContain(
+			"1\n00:00:01,000 --> 00:00:03,000\nErste Zeile.",
+		);
+
+		await panel.getByTestId("subtitles-format-txt").check();
+		await expect(panel.getByTestId("subtitles-lang-tr")).toBeVisible();
+		await expect(
+			panel.locator("label", { has: panel.getByTestId("subtitles-lang-tr") }),
+		).toHaveText("Russian");
+		await panel.getByTestId("subtitles-lang-tr").check();
+		await expect(file).toHaveText(/\.ru\.txt$/);
+
+		await panel.getByTestId("subtitles-format-md").check();
+		const md = await download(3);
+		expect(md?.text).toContain("Erste Zeile.");
+
+		// Зелёные слова — по словарю de: «Zeile» в двух репликах, первая — 1 с.
+		await panel.getByTestId("subtitles-format-words").check();
+		await panel.getByTestId("subtitles-list-all").check();
+		const all = await download(4);
+		expect(all?.name).toMatch(/\.words\.txt$/);
+		expect(all?.text).toMatch(/^Zeile — /);
+	});
+});
+
+test("Я8b: Meanings in English — перевод «.de-en», подпись English; старый выбор «ru» — перевод", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await openGermanWithDict(context, { "words-ex:meanings": "en" });
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
+		// Выбор, запомненный до Я8b: «ru» — это перевод.
+		await panel.evaluate(() =>
+			localStorage.setItem(
+				"words-ex:subtitles-export",
+				JSON.stringify({ format: "txt", lang: "ru", list: "all" }),
+			),
+		);
+		await panel.reload();
+		await expect(panel.getByTestId("subtitles-lang-tr")).toBeChecked();
+		await expect(
+			panel.locator("label", { has: panel.getByTestId("subtitles-lang-tr") }),
+		).toHaveText("English");
+		await expect(panel.getByTestId("subtitles-file")).toHaveText(/\.en\.txt$/);
+		await panel.getByTestId("subtitles-lang-both").check();
+		await expect(panel.getByTestId("subtitles-file")).toHaveText(
+			/\.de-en\.txt$/,
+		);
 	});
 });

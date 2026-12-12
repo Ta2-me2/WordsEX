@@ -2,11 +2,13 @@ import { useEffect, useState } from "preact/hooks";
 import { youtubeUrlAt } from "../../adapters/platforms/video-url";
 import { saveFile } from "../../adapters/words/download";
 import { meaningsLang, t, uiLang } from "../../core/i18n";
-import { langName } from "../../core/languages";
+import type { LangCode } from "../../core/languages";
 import {
 	exportSubtitles,
 	fileSuffix,
 	type SubtitleKind,
+	type TextPart,
+	translationLabel,
 } from "../../core/subtitles";
 import { fileBase } from "../../core/video";
 import { createDbClient } from "../../db/messages";
@@ -14,7 +16,8 @@ import { createDbClient } from "../../db/messages";
 const db = createDbClient();
 
 type Format = "srt" | "md" | "txt" | "words";
-type Lang = "en" | "en-ru" | "ru";
+// Оригинал, оба, перевод (Я8b): вместо прежних `en`, `en-ru`, `ru`.
+type Lang = TextPart;
 type List = "all" | "new";
 
 interface Choice {
@@ -23,14 +26,20 @@ interface Choice {
 	list: List;
 }
 
-const DEFAULT_CHOICE: Choice = { format: "srt", lang: "en-ru", list: "all" };
+const DEFAULT_CHOICE: Choice = { format: "srt", lang: "both", list: "all" };
+/** Выбор, запомненный до Я8b. */
+const OLD_LANGS: Record<string, Lang> = {
+	en: "orig",
+	"en-ru": "both",
+	ru: "tr",
+};
 const CHOICE_KEY = "words-ex:subtitles-export";
 
 /** Языки формата: у SRT перевода отдельно нет, у Markdown и списка слов выбора нет. */
 const LANGS: Record<Format, readonly Lang[]> = {
-	srt: ["en", "en-ru"],
+	srt: ["orig", "both"],
 	md: [],
-	txt: ["en", "en-ru", "ru"],
+	txt: ["orig", "both", "tr"],
 	words: [],
 };
 
@@ -38,7 +47,7 @@ export function kindOf({ format, lang, list }: Choice): SubtitleKind {
 	if (format === "md") return "md";
 	if (format === "words") return list === "new" ? "words-new" : "words-all";
 	const langs = LANGS[format];
-	const pick = langs.includes(lang) ? lang : "en-ru";
+	const pick = langs.includes(lang) ? lang : "both";
 	return `${format}-${pick}` as SubtitleKind;
 }
 
@@ -77,20 +86,19 @@ const FORMATS = (): { id: Format; label: string; about: string }[] => [
 	},
 ];
 
-// «Перевод» — на языке значений (27h, Я4a-2): простой английский или язык значений по имени.
-const LANG_LABELS = (): Record<Lang, string> => ({
-	en: t("Original", "Оригинал"),
-	"en-ru": t("Both", "Оба"),
-	ru:
-		meaningsLang.value === "en"
-			? t("Simple English", "Простой английский")
-			: langName(meaningsLang.value, uiLang.value),
+// «Перевод» — на языке значений (27h, Я4a-2): язык по имени, совпал с языком дорожки — простой.
+const LANG_LABELS = (trackLang: LangCode): Record<Lang, string> => ({
+	orig: t("Original", "Оригинал"),
+	both: t("Both", "Оба"),
+	tr: translationLabel(meaningsLang.value, trackLang, uiLang.value),
 });
 
 function readChoice(): Choice {
 	try {
 		const raw = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? "null");
-		return { ...DEFAULT_CHOICE, ...(raw ?? {}) };
+		const choice = { ...DEFAULT_CHOICE, ...(raw ?? {}) } as Choice;
+		const lang = OLD_LANGS[choice.lang] ?? choice.lang;
+		return { ...choice, lang };
 	} catch {
 		return DEFAULT_CHOICE;
 	}
@@ -134,13 +142,17 @@ function Seg<T extends string>({
 export function ExportSubtitles({
 	videoKey,
 	revision = 0,
+	shown,
 }: {
 	videoKey: string;
 	/** Растёт после правки названия (Л6): имя файла перечитывается. */
 	revision?: number;
+	/** Язык дорожки, которую вкладка показывает сейчас (Я8b); у серии из списка — нет. */
+	shown?: LangCode | undefined;
 }) {
 	const [choice, setChoice] = useState<Choice>(readChoice);
 	const [base, setBase] = useState("");
+	const [trackLang, setTrackLang] = useState<LangCode>(shown ?? "en");
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState("");
 	const [error, setError] = useState("");
@@ -150,6 +162,11 @@ export function ExportSubtitles({
 			setBase(video ? fileBase(video) : "");
 		});
 	}, [videoKey, revision]);
+	// Язык дорожки экспорта (Я8b): оригинал в имени файла.
+	useEffect(() => {
+		if (shown) setTrackLang(shown);
+		void db.subtitlesLang?.(videoKey, shown).then(setTrackLang);
+	}, [videoKey, shown]);
 
 	const choose = (patch: Partial<Choice>) => {
 		const next = { ...choice, ...patch };
@@ -183,6 +200,7 @@ export function ExportSubtitles({
 				},
 				videoKey,
 				[kind],
+				shown,
 			);
 			const names = files.map((file) => file.name).join(", ");
 			setNote(
@@ -227,8 +245,11 @@ export function ExportSubtitles({
 						<span>{t("Language", "Язык")}</span>
 						<Seg
 							name="subtitles-lang"
-							value={langs.includes(choice.lang) ? choice.lang : "en-ru"}
-							options={langs.map((id) => ({ id, label: LANG_LABELS()[id] }))}
+							value={langs.includes(choice.lang) ? choice.lang : "both"}
+							options={langs.map((id) => ({
+								id,
+								label: LANG_LABELS(trackLang)[id],
+							}))}
 							onChange={(lang) => choose({ lang })}
 						/>
 					</div>
@@ -250,7 +271,7 @@ export function ExportSubtitles({
 				<div class="row">
 					<span>{t("File", "Файл")}</span>
 					<span class="file" data-testid="subtitles-file" title={base}>
-						{`${base || "…"}.${fileSuffix(kind, meaningsLang.value)}`}
+						{`${base || "…"}.${fileSuffix(kind, meaningsLang.value, trackLang)}`}
 					</span>
 				</div>
 			</div>

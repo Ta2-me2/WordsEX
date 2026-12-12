@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { AsrWord } from "../../src/core/asr";
 import type { Cue } from "../../src/core/cues";
 import type { DictEntry } from "../../src/core/dictionary";
+import { uiLang } from "../../src/core/i18n";
 import {
+	exportLangs,
 	exportSubtitles,
+	fileSuffix,
 	freshTerms,
 	markedTerms,
 	mdEscape,
@@ -19,6 +22,7 @@ import {
 	toSrt,
 	toTermList,
 	toText,
+	translationLabel,
 } from "../../src/core/subtitles";
 import type { TranslationRecord } from "../../src/core/translation";
 import type { TrackKind, TrackRecord, VideoMeta } from "../../src/core/video";
@@ -402,20 +406,20 @@ describe("toText", () => {
 	];
 
 	it("оригинал: строка на строку диалога, без говорящих", () => {
-		expect(toText(lines, "en")).toBe("Hi\nYo\nBye\n");
+		expect(toText(lines, "orig")).toBe("Hi\nYo\nBye\n");
 	});
 
 	it("перевод: реплики без перевода пропущены", () => {
-		expect(toText(lines, "ru")).toBe("Привет\nЙоу\n");
+		expect(toText(lines, "tr")).toBe("Привет\nЙоу\n");
 	});
 
 	it("оригинал + перевод: блоки через пустую строку", () => {
-		expect(toText(lines, "en-ru")).toBe("Hi\nYo\nПривет\nЙоу\n\nBye\n");
+		expect(toText(lines, "both")).toBe("Hi\nYo\nПривет\nЙоу\n\nBye\n");
 	});
 
 	it("нечего — пустая строка", () => {
-		expect(toText([], "en")).toBe("");
-		expect(toText([line()], "ru")).toBe("");
+		expect(toText([], "orig")).toBe("");
+		expect(toText([line()], "tr")).toBe("");
 	});
 });
 
@@ -485,9 +489,9 @@ describe("виды файлов", () => {
 
 	it("имя у каждого вида своё", () => {
 		const names = subtitleFiles(draft, [
-			"txt-en",
-			"txt-ru",
-			"txt-en-ru",
+			"txt-orig",
+			"txt-tr",
+			"txt-both",
 			"words-all",
 		]).map((f) => f.name);
 		expect(names).toEqual([
@@ -503,7 +507,7 @@ describe("виды файлов", () => {
 			"no new words in this episode",
 		);
 		expect(() =>
-			subtitleFiles({ ...draft, lines: [line()] }, ["txt-ru"]),
+			subtitleFiles({ ...draft, lines: [line()] }, ["txt-tr"]),
 		).toThrow("this episode has no translation");
 	});
 
@@ -558,5 +562,99 @@ describe("сдвиг во время видео (Л6)", () => {
 			shiftTerms([{ term: "run", meaning: "", startMs: 300 }], -500)[0]
 				?.startMs,
 		).toBe(0);
+	});
+});
+
+// Я8b: экспорт на языке видео.
+describe("язык дорожки экспорта (Я8b)", () => {
+	const de = (over: Partial<TrackRecord> = {}) =>
+		track({ key: "v:de.human", trackId: "de.human", lang: "de", ...over });
+
+	it("порядок: показанная, выбранная, изучаемые от свежей дорожки, английский", () => {
+		const tracks = [
+			{ lang: "es", fetchedAt: 5 },
+			{ lang: "de-DE", fetchedAt: 9 },
+			{ lang: "fr", fetchedAt: 7 },
+			{ lang: "en", fetchedAt: 1 },
+		];
+		expect(exportLangs(tracks, { learnings: ["en", "de", "es"] })).toEqual([
+			"de",
+			"es",
+			"en",
+		]);
+		expect(
+			exportLangs(tracks, {
+				shown: "fr",
+				chosen: "es",
+				learnings: ["en", "de", "es"],
+			}),
+		).toEqual(["fr", "es", "de", "en"]);
+		expect(exportLangs(tracks)).toEqual(["en"]);
+	});
+
+	it("берёт первый язык, у которого есть дорожка; внутри — прежний порядок", () => {
+		const tracks = [
+			track(),
+			de({ key: "v:de.asr", kind: "asr", trackId: "de.asr" }),
+			de(),
+		];
+		expect(pickSubtitleTrack(tracks, 10_000, ["de", "en"])?.key).toBe(
+			"v:de.human",
+		);
+		expect(pickSubtitleTrack(tracks, 10_000, ["ja", "en"])?.key).toBe(
+			"v:en.human",
+		);
+		// По умолчанию — английская, как до Я8b.
+		expect(pickSubtitleTrack(tracks, 10_000)?.key).toBe("v:en.human");
+		expect(pickSubtitleTrack([de()], 10_000)).toBeNull();
+		// Код площадки с регионом — тот же язык.
+		expect(
+			pickSubtitleTrack([de({ lang: "de-DE" })], 10_000, ["de"])?.key,
+		).toBe("v:de.human");
+	});
+
+	it("суффиксы по паре: оригинал — язык дорожки, совпали языки — simple", () => {
+		expect(fileSuffix("srt-orig", "ru", "de")).toBe("de.srt");
+		expect(fileSuffix("srt-both", "ru", "de")).toBe("de-ru.srt");
+		expect(fileSuffix("txt-tr", "ru", "de")).toBe("ru.txt");
+		expect(fileSuffix("txt-both", "en", "de")).toBe("de-en.txt");
+		expect(fileSuffix("srt-both", "de", "de")).toBe("de-simple.srt");
+		expect(fileSuffix("txt-tr", "de", "de")).toBe("simple.txt");
+		// Английский — как раньше.
+		expect(fileSuffix("srt-orig")).toBe("en.srt");
+		expect(fileSuffix("srt-both")).toBe("en-ru.srt");
+		expect(fileSuffix("srt-both", "en")).toBe("en-simple.srt");
+		expect(fileSuffix("words-all", "ru", "de")).toBe("words.txt");
+	});
+
+	it("подпись перевода: язык значений, совпал с дорожкой — простой", () => {
+		uiLang.value = "en";
+		expect(translationLabel("ru", "de", "en")).toBe("Russian");
+		expect(translationLabel("en", "de", "en")).toBe("English");
+		expect(translationLabel("en", "en", "en")).toBe("Simple English");
+		expect(translationLabel("de", "de", "en")).toBe("Simple German");
+		uiLang.value = "ru";
+		expect(translationLabel("de", "de", "ru")).toBe("Простой немецкий");
+		expect(translationLabel("en", "de", "ru")).toBe("Английский");
+		uiLang.value = "en";
+	});
+
+	it("файлы немецкой серии называются по паре", () => {
+		const names = subtitleFiles(
+			{
+				video: { ...youtube, title: "Show" } as never,
+				trackId: "de.human",
+				lines: [line({ ru: "Привет" })],
+				marked: [],
+				fresh: [],
+				trackLang: "de",
+			},
+			["srt-orig", "srt-both", "md"],
+		).map((f) => f.name);
+		expect(names.map((n) => n.slice(n.indexOf(".")))).toEqual([
+			".de.srt",
+			".de-ru.srt",
+			".md",
+		]);
 	});
 });
