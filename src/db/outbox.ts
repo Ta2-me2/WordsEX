@@ -54,28 +54,35 @@ export async function nextDue(
 /**
  * Перед `push`: запись помечена, слово помнит, с чем уйдёт. Пакет мог дойти, даже если ответа не
  * будет, и `remove` должен назвать то написание и колоду, что лежат в Words.
+ * `false` — записи или слова уже нет (✓ успел раньше): не отправляем.
  */
 export async function beginTask(
 	db: WordsDb,
 	row: AddRow,
 	sent: { term: string; deck: string },
-): Promise<void> {
-	await db.transaction("rw", db.outbox, db.words, async () => {
-		if (row.seq !== undefined)
-			await db.outbox
-				.where("seq")
-				.equals(row.seq)
-				.modify((task) => {
-					if (task.kind === "add") task.sending = true;
-				});
-		await db.words
-			.where("id")
-			.equals(row.wordId)
-			.modify({ sentTerm: sent.term, sentDeck: sent.deck });
+): Promise<boolean> {
+	return db.transaction("rw", db.outbox, db.words, async () => {
+		const task = row.seq === undefined ? null : await db.outbox.get(row.seq);
+		const word = await db.words.get(row.wordId);
+		if (!task || task.kind !== "add" || !word) {
+			if (task) await db.outbox.delete(task.seq as number);
+			return false;
+		}
+		await db.outbox.update(task.seq as number, (stored) => {
+			if (stored.kind === "add") stored.sending = true;
+		});
+		await db.words.update(row.wordId, {
+			sentTerm: sent.term,
+			sentDeck: sent.deck,
+		});
+		return true;
 	});
 }
 
-/** Отправка не удалась, запись остаётся. Пакет точно не дошёл — слово забывает `sent*`. */
+/**
+ * Отправка не удалась, запись остаётся. Пакет точно не дошёл — слово забывает `sent*`, а если его
+ * отменили ✓ во время отправки, гаснут и `add`, и `remove` за ним: в Words слова нет.
+ */
 export async function retryTask(
 	db: WordsDb,
 	row: OutboxRow,
@@ -83,6 +90,20 @@ export async function retryTask(
 ): Promise<void> {
 	if (row.kind !== "add") return;
 	await db.transaction("rw", db.outbox, db.words, async () => {
+		const word = await db.words.get(row.wordId);
+		if (!maybeDelivered && !word) {
+			await db.outbox
+				.where("wordId")
+				.equals(row.wordId)
+				.filter(
+					(task) =>
+						task.kind === "add" ||
+						(task.kind === "remove" &&
+							(row.seq === undefined || (task.seq ?? 0) > row.seq)),
+				)
+				.delete();
+			return;
+		}
 		if (row.seq !== undefined)
 			await db.outbox
 				.where("seq")

@@ -67,6 +67,7 @@ function setup(
 			known.includes(id) ? { video, word: word(id) } : null,
 		begin: async (row, sent) => {
 			calls.push(`begin ${row.wordId} ${sent.deck} / ${sent.term}`);
+			return true;
 		},
 		retry: async (row, maybe) => {
 			calls.push(`retry ${idOf(row)} ${maybe}`);
@@ -182,6 +183,32 @@ describe("createOutboxDrain", () => {
 		expect(t.out.push).not.toHaveBeenCalled();
 	});
 
+	it("begin: запись снята отменой — push не идёт, дальше следующая", async () => {
+		const queue: OutboxRow[] = [add("a"), rem("b")];
+		const t = setup(queue);
+		const drain = createOutboxDrain({
+			store: {
+				next: async () => queue[0] ?? null,
+				wordPack: async (id) => ({ video, word: word(id) }),
+				begin: async () => {
+					queue.shift();
+					return false;
+				},
+				retry: async () => {},
+				packDraft: async () => null,
+				finish: async () => {
+					queue.shift();
+				},
+				drop: async () => {},
+			},
+			out: t.out,
+			sink: { write: () => ({ name: "x", bytes: new Uint8Array() }) },
+		});
+		expect(await drain.drain()).toEqual({ sent: 1 });
+		expect(t.out.push).not.toHaveBeenCalled();
+		expect(t.calls).toEqual(["remove b"]);
+	});
+
 	it("писатель бросил — запись выброшена, проход не падает", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const queue: OutboxRow[] = [add("a")];
@@ -190,7 +217,7 @@ describe("createOutboxDrain", () => {
 			store: {
 				next: async () => queue[0] ?? null,
 				wordPack: async (id) => ({ video, word: word(id) }),
-				begin: async () => {},
+				begin: async () => true,
 				retry: async () => {},
 				packDraft: async () => null,
 				finish: async () => {},
@@ -223,7 +250,7 @@ describe("createOutboxDrain", () => {
 					return queue[0] ?? null;
 				},
 				wordPack: async (id) => ({ video, word: word(id) }),
-				begin: async () => {},
+				begin: async () => true,
 				retry: async () => {},
 				packDraft: async () => null,
 				finish: async () => {
