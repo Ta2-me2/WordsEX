@@ -1,0 +1,100 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{
+			"tStartMs": 0,
+			"dDurationMs": 20000,
+			"id": 1,
+			"wpWinPosId": 1,
+			"wsWinStyleId": 1
+		},
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 2500,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "日本"
+				},
+				{
+					"utf8": "語",
+					"tOffsetMs": 200
+				},
+				{
+					"utf8": "を",
+					"tOffsetMs": 450
+				},
+				{
+					"utf8": "勉強",
+					"tOffsetMs": 700
+				},
+				{
+					"utf8": "し",
+					"tOffsetMs": 1100
+				},
+				{
+					"utf8": "て",
+					"tOffsetMs": 1300
+				}
+			]
+		},
+		{
+			"tStartMs": 2600,
+			"dDurationMs": 1000,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "い"
+				},
+				{
+					"utf8": "ます",
+					"tOffsetMs": 200
+				}
+			]
+		},
+		{
+			"tStartMs": 7000,
+			"dDurationMs": 2500,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "コーヒー"
+				},
+				{
+					"utf8": "を",
+					"tOffsetMs": 400
+				},
+				{
+					"utf8": "飲み",
+					"tOffsetMs": 700
+				},
+				{
+					"utf8": "まし",
+					"tOffsetMs": 1000
+				},
+				{
+					"utf8": "た",
+					"tOffsetMs": 1200
+				}
+			]
+		},
+		{
+			"tStartMs": 13000,
+			"dDurationMs": 2000,
+			"wWinId": 1,
+			"segs": [
+				{
+					"utf8": "いい"
+				},
+				{
+					"utf8": "です",
+					"tOffsetMs": 300
+				},
+				{
+					"utf8": "ね",
+					"tOffsetMs": 600
+				}
+			]
+		}
+	]
+}

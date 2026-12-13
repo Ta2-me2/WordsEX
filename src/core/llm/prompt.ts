@@ -1,4 +1,4 @@
-import type { Cue } from "../cues";
+import { type Cue, joinWords, withoutGaps } from "../cues";
 import type {
 	BatchContext,
 	ChatRequest,
@@ -55,7 +55,10 @@ export function asrBatchText(
 		parts.push(
 			`Context before (do not translate):\n${context.before.map(plain).join("\n")}`,
 		);
-	parts.push(`Translate:\n${cues.map((cue) => cue.text).join(" ")}`);
+	// Японские фразы ASR — без пробелов между ними и без U+200B (Я9a); английский текст прежний.
+	parts.push(
+		`Translate:\n${withoutGaps(joinWords(cues.map((cue) => cue.text)))}`,
+	);
 	if (context.after.length)
 		parts.push(
 			`Context after (do not translate):\n${context.after.map(plain).join("\n")}`,
@@ -207,7 +210,8 @@ const plain = (cue: Cue) => linesOf(cue).join("\n");
 // Номера слов модель путает (живой прогон 7b): идиому она называет словами, номера ищет `locateExpr`.
 const numbered = (cue: Cue) => `#${cue.id}\n${linesOf(cue).join("\n")}`;
 
-const linesOf = (cue: Cue) => withSpeakers(cue.text.split("\n"), cue.speakers);
+const linesOf = (cue: Cue) =>
+	withSpeakers(withoutGaps(cue.text).split("\n"), cue.speakers);
 
 function withSpeakers(lines: string[], speakers: Cue["speakers"]): string[] {
 	return lines.map((line, i) => {

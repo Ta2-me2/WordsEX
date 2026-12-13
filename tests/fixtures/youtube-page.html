@@ -81,8 +81,9 @@
 	// Блок Я (Я2a): `e2ya-de` — немецкий ролик (люди + ASR, звук по ASR), `e2ya-mix` — дорожки en и de
 	// без ASR (звук не узнать), `e2ya-dub` — две озвучки: автодубляж en (по умолчанию) и оригинал de.
 	// Я4a: `e2ya-es` — испанский ролик, как `e2ya-de`; Я4a-2: `e2ya-fr` — французский.
+	// Я9a: `e2ya-ja` — японские субтитры от людей, `e2ya-zh` — китайские (zh-Hans), `e2ya-jaasr` — только японский ASR.
 	const T = (lang, kind) => ({ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=" + lang + (kind ? "&kind=" + kind : ""), languageCode: lang, ...(kind && { kind }) });
-	const langTracks = () => videoId === "e2ya-de" ? [T("de"), T("de", "asr")] : videoId === "e2ya-es" ? [T("es"), T("es", "asr")] : videoId === "e2ya-fr" ? [T("fr"), T("fr", "asr")] : videoId === "e2ya-mix" || videoId === "e2ya-dub" ? [T("en"), T("de")] : null;
+	const langTracks = () => videoId === "e2ya-de" ? [T("de"), T("de", "asr")] : videoId === "e2ya-es" ? [T("es"), T("es", "asr")] : videoId === "e2ya-fr" ? [T("fr"), T("fr", "asr")] : videoId === "e2ya-ja" ? [T("ja")] : videoId === "e2ya-zh" ? [T("zh-Hans")] : videoId === "e2ya-jaasr" ? [T("ja", "asr")] : videoId === "e2ya-mix" || videoId === "e2ya-dub" ? [T("en"), T("de")] : null;
 	const audioFormats = () => videoId === "e2ya-dub" ? [
 		{ audioTrack: { id: "en-US.10", displayName: "English (US)", audioIsDefault: true } },
 		{ audioTrack: { id: "de-DE.4", displayName: "German (DE) original", audioIsDefault: false } },

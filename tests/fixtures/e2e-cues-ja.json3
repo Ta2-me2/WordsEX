@@ -1,0 +1,50 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "最初の行です。"
+				}
+			]
+		},
+		{
+			"tStartMs": 4000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "日本語を勉強しています。"
+				}
+			]
+		},
+		{
+			"tStartMs": 7000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "コーヒーを飲みました。"
+				}
+			]
+		},
+		{
+			"tStartMs": 10000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "四番目の行です。"
+				}
+			]
+		},
+		{
+			"tStartMs": 13000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "五番目の行です。"
+				}
+			]
+		}
+	]
+}

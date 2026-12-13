@@ -6,6 +6,7 @@ import { cleanCues } from "../../src/core/clean";
 import type { Cue } from "../../src/core/cues";
 import { parseTtml } from "../../src/core/formats/ttml";
 import {
+	asrBatchText,
 	BATCH_SYSTEM,
 	batchText,
 	chatText,
@@ -203,5 +204,38 @@ describe("lookupText и explainText", () => {
 			term: "ran",
 		});
 		expect(text).toContain("Line:\nROSS: You ran it.\nJOEY: I did.");
+	});
+});
+
+describe("промпт японской пачки (Я9a)", () => {
+	const cue = (id: string, text: string): Cue => ({
+		id,
+		startMs: 0,
+		endMs: 1000,
+		text,
+	});
+
+	it("ASR: слова без U+200B и без пробелов между фразами", () => {
+		const text = asrBatchText(
+			[
+				cue("0-2", "東京\u200bに\u200b行きました"),
+				cue("3-4", "いいです\u200bね"),
+			],
+			{ before: [cue("x", "仕事\u200bで")], after: [] },
+		);
+		expect(text).toContain("Translate:\n東京に行きましたいいですね");
+		expect(text).toContain("Context before (do not translate):\n仕事で");
+		expect(text).not.toContain("\u200b");
+	});
+
+	it("английский ASR — через пробел, как раньше", () => {
+		const text = asrBatchText(
+			[cue("0-1", "Hello there"), cue("2-3", "how are")],
+			{
+				before: [],
+				after: [],
+			},
+		);
+		expect(text).toContain("Translate:\nHello there how are");
 	});
 });

@@ -1,4 +1,4 @@
-import { type Cue, tokenize } from "./cues";
+import { type Cue, joinWords, tokenize } from "./cues";
 
 // Автосубтитры (F1): поток слов с метками времени и нарезка его на фразы. id фразы — диапазон
 // индексов слов, поэтому перевод и отметки переживают перенарезку (этап 11).
@@ -31,8 +31,9 @@ const COMMA_BONUS_MS = 600;
 // Пунктуация есть, если конец предложения встречается хотя бы раз на столько слов.
 const PUNCTUATED_EVERY = 50;
 
-const SENTENCE_END = /[.?!…]["'”’)]*$/;
-const CLAUSE_END = /[,;:—–]["'”’)]*$/;
+// Японские и китайские знаки — тоже концы (Я9a).
+const SENTENCE_END = /[.?!…。？！]["'”’)」』）]*$/;
+const CLAUSE_END = /[,;:—–、，；：]["'”’)」』）]*$/;
 
 /** id фразы ASR: первое и последнее слово включительно. */
 export const asrCueId = (from: number, to: number) => `${from}-${to}`;
@@ -70,10 +71,7 @@ export function segmentWords(words: readonly AsrWord[]): Cue[] {
 			id: asrCueId(from, to),
 			startMs: first.startMs,
 			endMs: last.endMs,
-			text: words
-				.slice(from, to + 1)
-				.map((w) => w.text)
-				.join(" "),
+			text: joinWords(words.slice(from, to + 1).map((w) => w.text)),
 		});
 	};
 	const split = (from: number, to: number) => {

@@ -16,6 +16,7 @@ function setup(
 	trackKey: string,
 	dict?: Record<string, unknown>,
 	saved: readonly SavedWord[] = [],
+	cueOf: Cue = CUE,
 ) {
 	const lookupWords = vi.fn(async (list: readonly string[]) =>
 		Object.fromEntries(
@@ -53,7 +54,7 @@ function setup(
 	};
 	const shown = signal<Cue | null>(null);
 	const context = signal<SceneContext | null>({
-		cues: [CUE],
+		cues: [cueOf],
 		videoKey: "youtube:abc",
 		trackKey,
 	});
@@ -65,7 +66,7 @@ function setup(
 	word.dataset.i = "0";
 	cue.append(word);
 	document.body.append(cue);
-	shown.value = CUE;
+	shown.value = cueOf;
 	return { popup, word, lookupWords, fallback, explain };
 }
 
@@ -288,4 +289,44 @@ describe("сохранённые слова — языка дорожки (Я8a)
 		await tick();
 		expect(s.popup.view.value?.save).toEqual({ ids: [] });
 	});
+});
+
+describe("японская и китайская дорожки без словаря (Я9a)", () => {
+	const at = (text: string): Cue => ({
+		id: "1",
+		startMs: 0,
+		endMs: 2000,
+		text,
+	});
+
+	it.each([
+		["youtube:abc:ja.human", "日本語を勉強しています。", 2, "勉強", "ja"],
+		[
+			"youtube:abc:ja.asr",
+			"コーヒー\u200bを\u200b飲みました",
+			2,
+			"飲みました",
+			"ja",
+		],
+		["youtube:abc:zh-Hans.human", "我今天去学校学习中文。", 4, "学习", "zh"],
+	])(
+		"%s: слово %i — строка Chrome, без прогресса словаря",
+		async (key, text, i, word, from) => {
+			uiLang.value = "en";
+			meaningsLang.value = "ru";
+			const ensureDict = vi.fn(
+				async (): Promise<DictState> => ({ state: "none" }),
+			);
+			const none = signal<DictState | undefined>({ state: "none" });
+			const s = setup(key, { ensureDict, dictState: () => none }, [], at(text));
+			s.word.dataset.i = String(i);
+			await tick();
+			s.popup.hover.enter(i, s.word);
+			await tick();
+			expect(s.lookupWords).not.toHaveBeenCalled();
+			expect(s.fallback).toHaveBeenCalledWith(word, { from, to: "ru" });
+			expect(s.popup.view.value?.card).toEqual({ kind: "unknown", word });
+			expect(s.popup.view.value).not.toHaveProperty("dictProgress");
+		},
+	);
 });

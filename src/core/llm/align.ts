@@ -1,5 +1,5 @@
 import { asrCueId, wordRange } from "../asr";
-import { type Cue, tokenize } from "../cues";
+import { type Cue, joinWords, splitWords, tokenize } from "../cues";
 
 // Нарезка автосубтитров от LLM (F1, DECISIONS п. 103): модель отдаёт фразы текстом, номера слов
 // мы находим сами — выравниваем слова фраз по словам пачки. Номера слов модель путает (прогон 7b).
@@ -36,7 +36,7 @@ export function alignPhrases(
 	const stream: { index: number; text: string; key: string }[] = [];
 	for (const cue of batch) {
 		const range = wordRange(cue.id);
-		const words = cue.text.split(" ");
+		const words = splitWords(cue.text);
 		if (!range || words.length !== range[1] - range[0] + 1)
 			return { ok: false, reason: `фраза ${cue.id} не по словам` };
 		// Сравниваем токен, а не слово: `GPT-1.` и `GPT-1` — одно слово.
@@ -88,7 +88,7 @@ export function alignPhrases(
 				.join(" ") === words.map((w) => w.key).join(" ");
 		result.push({
 			id: asrCueId(words[0]?.index ?? 0, words.at(-1)?.index ?? 0),
-			text: same ? model.trim() : words.map((w) => w.text).join(" "),
+			text: same ? model.trim() : joinWords(words.map((w) => w.text)),
 			index: phrase,
 		});
 		s = e + 1;

@@ -2,7 +2,7 @@ import { cleanCues } from "./clean";
 import type { WordRow } from "./collection";
 import { firstMatch, timeCode, tokenSets } from "./collection";
 import { visibleCues } from "./compare";
-import { tokenize } from "./cues";
+import { tokenize, withoutGaps } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
 import { videoTitle } from "./episode-status";
 import { peekTranslation, type WordsFile } from "./export";
@@ -153,10 +153,13 @@ export function subtitleLines(
 	return cues.map((cue) => ({
 		startMs: cue.startMs,
 		endMs: cue.endMs,
-		lines: cue.text.split("\n").map((text, i) => ({
-			speaker: cue.speakers?.[i] ?? null,
-			text,
-		})),
+		// Невидимый разделитель японского ASR (Я9a) в файлы не идёт.
+		lines: withoutGaps(cue.text)
+			.split("\n")
+			.map((text, i) => ({
+				speaker: cue.speakers?.[i] ?? null,
+				text,
+			})),
 		ru: peekTranslation(records, cue.id),
 	}));
 }

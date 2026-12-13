@@ -1,0 +1,50 @@
+{
+	"wireMagic": "pb3",
+	"events": [
+		{
+			"tStartMs": 1000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "第一行。"
+				}
+			]
+		},
+		{
+			"tStartMs": 4000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "我今天去学校学习中文。"
+				}
+			]
+		},
+		{
+			"tStartMs": 7000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "这是什么？"
+				}
+			]
+		},
+		{
+			"tStartMs": 10000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "第四行。"
+				}
+			]
+		},
+		{
+			"tStartMs": 13000,
+			"dDurationMs": 2000,
+			"segs": [
+				{
+					"utf8": "第五行。"
+				}
+			]
+		}
+	]
+}

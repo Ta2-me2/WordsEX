@@ -28,13 +28,40 @@ export function parseTime(value: string, tickRate: number): number | null {
 	return Math.round((Number(h) * 3600 + Number(m) * 60 + Number(s)) * 1000);
 }
 
-// Текст реплики: `<br/>` — перенос строки (по строкам очистка узнаёт диалог); вложенные span просто склеиваются.
-function textOf(node: Node): string {
+const TTS = "http://www.w3.org/ns/ttml#styling";
+
+const rubyOf = (el: Element) =>
+	el.getAttributeNS(TTS, "ruby") || el.getAttribute("tts:ruby");
+
+/**
+ * Стили фуриганы: японские субтитры Netflix (IMSC 1.1) ставят `tts:ruby="text"` в стиль, а span
+ * ссылается на него (`<span style="s4">おやじ</span>`). Чтение над иероглифами — не слова реплики (Я9a).
+ */
+function rubyTextStyles(doc: Document): Set<string> {
+	const ids = new Set<string>();
+	for (const el of Array.from(doc.getElementsByTagName("*")))
+		if (el.localName === "style" && rubyOf(el) === "text") {
+			const id = el.getAttribute("xml:id") ?? el.getAttribute("id");
+			if (id) ids.add(id);
+		}
+	return ids;
+}
+
+const isRubyText = (el: Element, rubyStyles: ReadonlySet<string>) =>
+	rubyOf(el) === "text" ||
+	(el.getAttribute("style") ?? "")
+		.split(/\s+/)
+		.some((id) => rubyStyles.has(id));
+
+// Текст реплики: `<br/>` — перенос строки (по строкам очистка узнаёт диалог); вложенные span просто
+// склеиваются, фуригана выпадает.
+function textOf(node: Node, rubyStyles: ReadonlySet<string>): string {
 	let out = "";
 	for (const child of Array.from(node.childNodes)) {
 		if (child.nodeType === 3) out += child.textContent ?? "";
 		else if ((child as Element).localName === "br") out += "\n";
-		else out += textOf(child);
+		else if (!isRubyText(child as Element, rubyStyles))
+			out += textOf(child, rubyStyles);
 	}
 	return out;
 }
@@ -51,13 +78,14 @@ export function parseTtml(xml: string): Ttml {
 	const meta = Array.from(doc.getElementsByTagName("*")).find(
 		(el) => el.localName === "metadata",
 	);
+	const rubyStyles = rubyTextStyles(doc);
 	const cues: Cue[] = [];
 	for (const p of Array.from(doc.getElementsByTagName("*"))) {
 		if (p.localName !== "p") continue;
 		const startMs = parseTime(p.getAttribute("begin") ?? "", tickRate);
 		const endMs = parseTime(p.getAttribute("end") ?? "", tickRate);
 		if (startMs === null || endMs === null || endMs <= startMs) continue;
-		const text = normalizeLines(textOf(p));
+		const text = normalizeLines(textOf(p, rubyStyles));
 		if (text) cues.push({ id: "", startMs, endMs, text });
 	}
 	cues.sort((a, b) => a.startMs - b.startMs);

@@ -1,5 +1,15 @@
-import { type AsrWord, WORD_TAIL_MS } from "../../../core/asr";
-import { type Cue, normalizeLines, tokenize } from "../../../core/cues";
+import {
+	type AsrWord,
+	PAUSE_MS,
+	WORD_MS,
+	WORD_TAIL_MS,
+} from "../../../core/asr";
+import {
+	type Cue,
+	hasUnspaced,
+	normalizeLines,
+	tokenize,
+} from "../../../core/cues";
 
 export interface Json3Event {
 	tStartMs?: number;
@@ -42,13 +52,77 @@ export function parseJson3(json: unknown): Cue[] {
 // Пометки звуков в автосубтитрах: `[music]`, `[applause]`. Это не слова.
 const SOUND = /\[[^\]]*\]|\([^)]*\)/g;
 
+interface RawWord {
+	text: string;
+	startMs: number;
+	turn: boolean;
+}
+
+// Пауза между кусками — как у нарезки фраз (`segmentWords`): через неё слово не тянется.
+const paused = (a: RawWord | undefined, b: RawWord | undefined) =>
+	!!a && !!b && b.startMs - a.startMs - WORD_MS >= PAUSE_MS;
+
+/**
+ * Японский и тайский ASR приходит кусками без пробелов, слово рвётся даже между событиями
+ * (`行き¦まし` | `た`, Я9a). Куски подряд склеиваем и делим `tokenize`: слово берёт начало и
+ * смену говорящего у куска, где начинается. Смена говорящего и пауза — граница.
+ */
+function joinUnspaced(raw: readonly RawWord[]): RawWord[] {
+	const out: RawWord[] = [];
+	for (let i = 0; i < raw.length; ) {
+		const first = raw[i];
+		if (!first || !hasUnspaced(first.text)) {
+			if (first) out.push(first);
+			i++;
+			continue;
+		}
+		let j = i + 1;
+		while (
+			j < raw.length &&
+			hasUnspaced(raw[j]?.text ?? "") &&
+			!raw[j]?.turn &&
+			!paused(raw[j - 1], raw[j])
+		)
+			j++;
+		const run = raw.slice(i, j);
+		const starts: number[] = [];
+		let text = "";
+		for (const piece of run) {
+			starts.push(text.length);
+			text += piece.text;
+		}
+		const pieceAt = (offset: number) => {
+			let k = 0;
+			while (k + 1 < starts.length && (starts[k + 1] ?? 0) <= offset) k++;
+			return k;
+		};
+		let used = -1;
+		const tokens = tokenize(text);
+		tokens.forEach((token, n) => {
+			const k = pieceAt(token.start);
+			// Знаки вокруг слова остаются с ним (`ました。`): по ним режутся фразы.
+			const from = n ? token.start : 0;
+			const to = tokens[n + 1]?.start ?? text.length;
+			out.push({
+				text: text.slice(from, to).trim(),
+				startMs: run[k]?.startMs ?? first.startMs,
+				turn: k > used && (run[k]?.turn ?? false),
+			});
+			used = Math.max(used, k);
+		});
+		i = j;
+	}
+	return out;
+}
+
 /**
  * Автосубтитры json3 → поток слов (F1). Сегмент — слово с началом `tStartMs + tOffsetMs`.
  * `>>` и `isSpeakerChange` — смена говорящего, пометки и слова без букв выпадают. Слово, которое
  * `tokenize` делит на части (`a.m.`), делится на слова с тем же началом: одно слово — один токен.
+ * Письмо без пробелов — словами `tokenize` по склеенным кускам (`joinUnspaced`).
  */
 export function parseAsrJson3(json: unknown): AsrWord[] {
-	const raw: { text: string; startMs: number; turn: boolean }[] = [];
+	let raw: RawWord[] = [];
 	let turn = false;
 	for (const event of eventsOf(json)) {
 		if (event.aAppend || !event.segs) continue;
@@ -72,6 +146,7 @@ export function parseAsrJson3(json: unknown): AsrWord[] {
 		}
 	}
 	raw.sort((a, b) => a.startMs - b.startMs);
+	raw = joinUnspaced(raw);
 	return raw.map((word, i) => {
 		// Конец — начало следующего слова с другим временем: части одного слова звучат вместе.
 		let next = i + 1;

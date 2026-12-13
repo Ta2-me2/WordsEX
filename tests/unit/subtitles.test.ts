@@ -298,6 +298,26 @@ describe("subtitleLines", () => {
 		]);
 	});
 
+	it("японский ASR: невидимый разделитель слов в файл не идёт (Я9a)", () => {
+		const t = track({
+			kind: "asr",
+			trackId: "ja.asr",
+			cues: [
+				{
+					id: "0-2",
+					startMs: 0,
+					endMs: 900,
+					text: "東京​に​行きました",
+				},
+			],
+		});
+		const out = subtitleLines(t, []);
+		expect(out[0]?.lines).toEqual([
+			{ speaker: null, text: "東京に行きました" },
+		]);
+		expect(toSrt(out, false)).not.toContain("​");
+	});
+
 	it("без записей — эвристика с пустым ru", () => {
 		const out = subtitleLines(track(), []);
 		expect(out).toHaveLength(1);

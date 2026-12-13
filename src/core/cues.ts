@@ -26,9 +26,10 @@ export interface Token {
 	end: number;
 }
 
-// Слово: буквы и цифры, внутри — апостроф или дефис (don't, know-it-all), между цифрами — . : , (10:15, 3.5).
+// Слово: буквы, цифры и знаки при буквах (тайские огласовки, матры хинди, огласовки иврита — Я9),
+// внутри — апостроф или дефис (don't, know-it-all), между цифрами — . : , (10:15, 3.5).
 const WORD =
-	/[\p{L}\p{N}]+(?:(?:['’-]|(?<=\p{N})[.:,](?=\p{N}))[\p{L}\p{N}]+)*/gu;
+	/[\p{L}\p{N}\p{M}]+(?:(?:['’-]|(?<=\p{N})[.:,](?=\p{N}))[\p{L}\p{N}\p{M}]+)*/gu;
 // Слова с отброшенным началом: апостроф перед ними — часть слова, а не кавычка.
 const ELIDED = new Set([
 	"em",
@@ -41,12 +42,104 @@ const ELIDED = new Set([
 	"kay",
 ]);
 const APOSTROPHE = /['’]/;
-const LETTER = /[\p{L}\p{N}]/u;
+const LETTER = /[\p{L}\p{N}\p{M}]/u;
+
+// Письмо без пробелов (Я9): иероглифы, кана, тайский. Такой кусок делит `Intl.Segmenter` — он делит
+// одинаково при любом локале, поэтому язык реплики не нужен.
+const UNSPACED =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const HIRAGANA = /^[\p{Script=Hiragana}ー]+$/u;
+const KANJI = /^\p{Script=Han}+$/u;
+const KATAKANA = /^[\p{Script=Katakana}ー]+$/u;
+// Японские частицы: стоят отдельным словом, к ним хвосты не липнут (DECISIONS п. 289).
+const PARTICLES = new Set(
+	"は が を に へ と も の ね よ や わ ぞ さ から まで より けど".split(" "),
+);
+
+/** Есть знаки письма без пробелов: японский, китайский, тайский (Я9). */
+export const hasUnspaced = (text: string): boolean => UNSPACED.test(text);
+
+/**
+ * Разделитель слов фразы ASR у письма без пробелов — невидимый U+200B: номер токена фразы остаётся
+ * номером слова потока (п. 100), а на экране нет лишних пробелов (DECISIONS п. 289).
+ */
+export const WORD_GAP = "\u200b";
+
+/** Слова потока → текст фразы: пробел, а рядом с письмом без пробелов — `WORD_GAP`. */
+export function joinWords(words: readonly string[]): string {
+	let out = "";
+	words.forEach((word, k) => {
+		if (k)
+			out +=
+				hasUnspaced(word) || hasUnspaced(words[k - 1] ?? "") ? WORD_GAP : " ";
+		out += word;
+	});
+	return out;
+}
+
+/** Обратно к `joinWords`: слова фразы ASR. */
+export const splitWords = (text: string): string[] => text.split(/[ \u200b]/);
+
+/** Текст для людей и файлов: без `WORD_GAP`. */
+export const withoutGaps = (text: string): string =>
+	text.replaceAll(WORD_GAP, "");
+
+let segmenter: Intl.Segmenter | undefined;
+
+/**
+ * Слова куска без пробелов. Японские глаголы Segmenter рвёт (`飲|み|ま|した`): хирагана липнет к
+ * предыдущему куску, если она не частица, а кусок — не частица, не катакана и не слово из
+ * нескольких иероглифов (`勉強|しています`, `見|に|行きました`).
+ */
+function unspacedWords(run: string): [number, number][] {
+	segmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
+	const out: [number, number][] = [];
+	let open = false;
+	for (const s of segmenter.segment(run)) {
+		if (!s.isWordLike) {
+			open = false;
+			continue;
+		}
+		const start = s.index;
+		const end = start + s.segment.length;
+		const last = out.at(-1);
+		const particle = PARTICLES.has(s.segment);
+		if (
+			last &&
+			open &&
+			last[1] === start &&
+			HIRAGANA.test(s.segment) &&
+			!particle
+		) {
+			last[1] = end;
+			continue;
+		}
+		out.push([start, end]);
+		open =
+			!particle &&
+			!KATAKANA.test(s.segment) &&
+			!(KANJI.test(s.segment) && s.segment.length > 1);
+	}
+	return out;
+}
 
 /** Слова реплики по порядку. Тире, многоточие, ♪ и кавычки — разделители. */
 export function tokenize(text: string): Token[] {
 	const tokens: Token[] = [];
 	for (const match of text.matchAll(WORD)) {
+		if (UNSPACED.test(match[0])) {
+			for (const [from, to] of unspacedWords(match[0])) {
+				const start = match.index + from;
+				const end = match.index + to;
+				tokens.push({
+					i: tokens.length,
+					text: text.slice(start, end),
+					start,
+					end,
+				});
+			}
+			continue;
+		}
 		let start = match.index;
 		let end = start + match[0].length;
 		const word = match[0].toLowerCase();

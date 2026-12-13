@@ -1,0 +1,76 @@
+{
+	"_note": "Свой японский ASR (Я9a): устроен как у YouTube — куски морфем без пробелов, слово рвётся между событиями (行き¦まし | た). Текст свой.",
+	"events": [
+		{
+			"tStartMs": 0,
+			"dDurationMs": 6000,
+			"id": 1,
+			"wpWinPosId": 1,
+			"wsWinStyleId": 1
+		},
+		{
+			"tStartMs": 500,
+			"dDurationMs": 4000,
+			"wWinId": 1,
+			"segs": [
+				{ "utf8": "こんにちは" },
+				{ "utf8": "1", "tOffsetMs": 1000 },
+				{ "utf8": "月", "tOffsetMs": 1280 },
+				{ "utf8": "の", "tOffsetMs": 1680 },
+				{ "utf8": "終わり", "tOffsetMs": 1840 },
+				{ "utf8": "に", "tOffsetMs": 2320 },
+				{ "utf8": "仕事", "tOffsetMs": 3320 },
+				{ "utf8": "で", "tOffsetMs": 3760 },
+				{ "utf8": "東京", "tOffsetMs": 4240 },
+				{ "utf8": "に", "tOffsetMs": 4720 }
+			]
+		},
+		{
+			"tStartMs": 4500,
+			"dDurationMs": 1000,
+			"wWinId": 1,
+			"aAppend": 1,
+			"segs": [{ "utf8": "\n" }]
+		},
+		{
+			"tStartMs": 5400,
+			"dDurationMs": 800,
+			"wWinId": 1,
+			"segs": [{ "utf8": "行き" }, { "utf8": "まし", "tOffsetMs": 280 }]
+		},
+		{
+			"tStartMs": 6000,
+			"dDurationMs": 5000,
+			"wWinId": 1,
+			"segs": [
+				{ "utf8": "た" },
+				{ "utf8": "帰り", "tOffsetMs": 2000 },
+				{ "utf8": "に", "tOffsetMs": 2440 },
+				{ "utf8": "本屋", "tOffsetMs": 3280 },
+				{ "utf8": "と", "tOffsetMs": 3760 },
+				{ "utf8": "喫茶", "tOffsetMs": 4440 },
+				{ "utf8": "店", "tOffsetMs": 4800 },
+				{ "utf8": "に", "tOffsetMs": 5080 },
+				{ "utf8": "も", "tOffsetMs": 5160 },
+				{ "utf8": "行き", "tOffsetMs": 5280 }
+			]
+		},
+		{
+			"tStartMs": 11500,
+			"dDurationMs": 1500,
+			"wWinId": 1,
+			"segs": [{ "utf8": "まし" }, { "utf8": "た", "tOffsetMs": 300 }]
+		},
+		{
+			"tStartMs": 14000,
+			"dDurationMs": 2000,
+			"wWinId": 1,
+			"segs": [
+				{ "utf8": ">>", "isSpeakerChange": true },
+				{ "utf8": "いい", "tOffsetMs": 200 },
+				{ "utf8": "です", "tOffsetMs": 500 },
+				{ "utf8": "ね", "tOffsetMs": 800 }
+			]
+		}
+	]
+}

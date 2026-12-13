@@ -89,3 +89,28 @@ describe("ttmlEndMs", () => {
 		expect(ttmlEndMs("<html></html>")).toBe(0);
 	});
 });
+
+describe("parseTtml: японские субтитры Netflix с фуриганой (Я9a)", () => {
+	// Как у Netflix (IMSC 1.1): `tts:ruby` — в стилях, span ссылается на стиль. Текст свой.
+	const xml = `<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10000000" xml:lang="ja">
+<head><styling>
+<style xml:id="style1" tts:fontSize="100%"/>
+<style xml:id="style2" tts:ruby="container"/>
+<style xml:id="style3" tts:ruby="base"/>
+<style xml:id="style4" tts:ruby="text" tts:fontSize="50%"/>
+</styling></head>
+<body><div>
+<p begin="10000000t" end="30000000t"><span style="style2"><span style="style3">親父</span><span style="style4">おやじ</span></span><span style="style1">も手 貸すの</span><br/><span style="style1">今回が最後だ</span></p>
+<p begin="40000000t" end="60000000t"><span tts:ruby="container"><span tts:ruby="base">東京</span><span tts:ruby="text">とうきょう</span></span><span>に行く</span></p>
+</div></body></tt>`;
+
+	it("чтение над иероглифами в реплику не попадает", () => {
+		const { lang, cues } = parseTtml(xml);
+		expect(lang).toBe("ja");
+		expect(cues.map((c) => c.text)).toEqual([
+			"親父も手 貸すの\n今回が最後だ",
+			"東京に行く",
+		]);
+	});
+});

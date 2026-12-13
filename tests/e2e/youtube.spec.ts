@@ -88,14 +88,22 @@ async function openFakeYoutube(
 			if (v === "e2pot" || v === "e2dead")
 				return route.fulfill({ contentType: "application/json", body: "" });
 			// Блок Я (Я2a): немецкие реплики по `lang=de`, испанские и французские (Я4a) — по своему.
+			// Я9a: японские и китайские — свои; японский ASR — куски без пробелов.
 			if (v?.startsWith("e2ya-")) {
 				const lang = url.searchParams.get("lang");
 				return route.fulfill({
 					contentType: "application/json",
 					body: fixture(
-						lang === "de" || lang === "es" || lang === "fr"
-							? `e2e-cues-${lang}.json3`
-							: "e2e-cues.json3",
+						lang === "ja" && url.searchParams.get("kind") === "asr"
+							? "e2e-asr-ja.json3"
+							: lang === "zh-Hans"
+								? "e2e-cues-zh.json3"
+								: lang === "de" ||
+										lang === "es" ||
+										lang === "fr" ||
+										lang === "ja"
+									? `e2e-cues-${lang}.json3`
+									: "e2e-cues.json3",
 					),
 				});
 			}
@@ -8543,5 +8551,87 @@ test("Я8b: Meanings in English — перевод «.de-en», подпись En
 		await expect(panel.getByTestId("subtitles-file")).toHaveText(
 			/\.de-en\.txt$/,
 		);
+	});
+});
+
+// Блок Я, этап Я9a: письмо без пробелов — деление на слова и попап через Chrome (словарей ja и zh
+// ещё нет). Двойники `e2ya-ja`, `e2ya-zh`, `e2ya-jaasr` — в youtube-page.html, субтитры свои.
+const wordTexts = (page: Page) =>
+	page.locator("#words-ex-overlay .w").allTextContents();
+
+async function peekSecond(page: Page, text: string) {
+	await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+	await setTime(page, 5500);
+	await page.keyboard.press("ArrowLeft");
+	await expect(cueText(page)).toHaveText(text);
+}
+
+test("Я9a: японский ролик — реплика делится на слова, попап на слове переводит Chrome", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["ja"] });
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-ja",
+			ready: "5 фраз для e2ya-ja (youtube:e2ya-ja:ja.human)",
+		});
+		await peekSecond(page, "日本語を勉強しています。");
+		expect(await wordTexts(page)).toEqual([
+			"日本語",
+			"を",
+			"勉強",
+			"しています",
+		]);
+		await word(page, "勉強").hover();
+		await expect(popup(page)).toContainText("ru: 勉強");
+		await expect(popup(page)).not.toContainText("dictionary");
+	});
+});
+
+test("Я9a: китайский ролик (zh-Hans) — слова по отдельности, попап переводит Chrome", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["zh"] });
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-zh",
+			ready: "5 фраз для e2ya-zh (youtube:e2ya-zh:zh-hans.human)",
+		});
+		await peekSecond(page, "我今天去学校学习中文。");
+		expect(await wordTexts(page)).toEqual([
+			"我",
+			"今天",
+			"去",
+			"学校",
+			"学习",
+			"中文",
+		]);
+		await word(page, "学习").hover();
+		await expect(popup(page)).toContainText("ru: 学习");
+	});
+});
+
+test("Я9a: японский ASR — куски склеены в слова, фраза без пробелов, подсветка по словам", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["ja"] });
+		const { page } = await openFakeYoutube(context, true, {
+			id: "e2ya-jaasr",
+			ready: "3 фраз для e2ya-jaasr (youtube:e2ya-jaasr:ja.asr)",
+		});
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 9800);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("コーヒー​を​飲みました");
+		expect(await wordTexts(page)).toEqual(["コーヒー", "を", "飲みました"]);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+
+		// ↓ — повтор: слова загораются по порядку, к концу не приглушено ни одно.
+		await recordAhead(page);
+		await page.keyboard.press("ArrowDown");
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		const { ahead: log } = await recorded(page);
+		expect(log[0]).toBeGreaterThanOrEqual(2);
+		expect(log).toEqual([...log].sort((a, b) => b - a));
+		expect(log.at(-1)).toBe(0);
+
+		await word(page, "飲みました").hover();
+		await expect(popup(page)).toContainText("ru: 飲みました");
 	});
 });
