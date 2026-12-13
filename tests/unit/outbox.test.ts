@@ -8,6 +8,8 @@ import {
 	type PackRow,
 	READY_DELAY_MS,
 } from "../../src/core/outbox";
+import { createOutboxDrain } from "../../src/core/outbox-drain";
+import type { BridgeResult, WordsOutbound } from "../../src/core/ports";
 import type { VideoMeta } from "../../src/core/video";
 import {
 	addWord,
@@ -248,6 +250,129 @@ describe("очередь отправки", () => {
 		const [row] = await tasks();
 		if (!row) throw new Error("нужна запись");
 		await dropTask(db, row);
+		expect(await tasks()).toEqual([]);
+	});
+});
+
+// Отмена ✓, пока `push` в пути: какой файл в итоге уйдёт в Inbox.
+describe("отмена во время отправки", () => {
+	const meta: VideoMeta = {
+		platform: "youtube",
+		videoId: "v",
+		title: "Видео",
+		channel: "Канал",
+		durationMs: 0,
+	};
+	beforeEach(async () => {
+		await openVideo(db, meta);
+		await addWord(db, word("a"));
+		await markReady(db, "a", 0);
+	});
+
+	/** Очередь на настоящей БД; `push` ждёт, пока тест не отпустит его своим ответом. */
+	function drainOnDb() {
+		const sent: string[] = [];
+		let release: (res: BridgeResult<{ queued: string }>) => void = () => {};
+		let pushing: () => void = () => {};
+		const inFlight = new Promise<void>((resolve) => {
+			pushing = resolve;
+		});
+		let hold = true;
+		const out: WordsOutbound = {
+			push: async (name) => {
+				sent.push(`push ${name}`);
+				if (!hold) return { ok: true, value: { queued: name } };
+				hold = false;
+				pushing();
+				return new Promise((resolve) => {
+					release = resolve;
+				});
+			},
+			remove: async (items) => {
+				sent.push(`remove ${items[0]?.term}`);
+				return { ok: true, value: { queued: "x.wordsremove" } };
+			},
+		};
+		const { drain } = createOutboxDrain({
+			store: {
+				next: (now) => nextDue(db, now),
+				wordPack: async (wordId) => {
+					const row = await db.words.get(wordId);
+					return row ? { video: meta, word: row } : null;
+				},
+				begin: (row, s) => beginTask(db, row, s),
+				retry: (row, maybe) => retryTask(db, row, maybe),
+				packDraft: (row) => packDraft(db, row),
+				finish: (row, at, phrases) => finishTask(db, row, at, phrases),
+				drop: (row) => dropTask(db, row),
+			},
+			out,
+			sink: {
+				write: (p) => ({
+					name: `${p.words[0]?.term}.wordspack`,
+					bytes: new Uint8Array([1]),
+				}),
+			},
+			now: () => 1,
+		});
+		return {
+			sent,
+			drain,
+			inFlight,
+			answer: (res: BridgeResult<{ queued: string }>) => release(res),
+		};
+	}
+	const noHost: BridgeResult<{ queued: string }> = {
+		ok: false,
+		code: "no-host",
+		error: "Specified native messaging host not found.",
+	};
+
+	it("моста нет, ✓ пока push в пути: мост появился — в Words ничего не уходит", async () => {
+		const q = drainOnDb();
+		const first = q.drain();
+		await q.inFlight;
+		await deleteWord(db, "a");
+		q.answer(noHost);
+		expect(await first).toEqual({ sent: 0, stopped: "no-host" });
+
+		expect(await q.drain()).toEqual({ sent: 0 });
+		expect(q.sent).toEqual(["push run.wordspack"]);
+		expect(await tasks()).toEqual([]);
+	});
+
+	it("ответа нет (comm), ✓ пока push в пути: пакет мог дойти — remove уходит", async () => {
+		const q = drainOnDb();
+		const first = q.drain();
+		await q.inFlight;
+		await deleteWord(db, "a");
+		q.answer({ ok: false, code: "comm", error: "нет ответа" });
+		await first;
+
+		await q.drain();
+		expect(q.sent).toEqual(["push run.wordspack", "remove run"]);
+		expect(await tasks()).toEqual([]);
+	});
+
+	it("пакет дошёл, ✓ пока push в пути: remove уходит за ним", async () => {
+		const q = drainOnDb();
+		const first = q.drain();
+		await q.inFlight;
+		await deleteWord(db, "a");
+		q.answer({ ok: true, value: { queued: "run.wordspack" } });
+		await first;
+		await q.drain();
+		expect(q.sent).toEqual(["push run.wordspack", "remove run"]);
+		expect(await tasks()).toEqual([]);
+	});
+
+	it("✓ между выбором записи и beginTask: push не идёт", async () => {
+		const [row] = await tasks();
+		if (row?.kind !== "add") throw new Error("нужен add");
+		await deleteWord(db, "a");
+		expect(await beginTask(db, row, { term: "run", deck: "К › В" })).toBe(
+			false,
+		);
 		expect(await tasks()).toEqual([]);
 	});
 });

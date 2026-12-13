@@ -15,10 +15,11 @@ import type { VideoMeta } from "./video";
 export interface OutboxStore {
 	next(now: number): Promise<OutboxRow | null>;
 	wordPack(wordId: string): Promise<{ video: VideoMeta; word: WordRow } | null>;
+	/** `false` — запись или слово уже сняты отменой: `push` не нужен. */
 	begin(
 		row: OutboxRow & { kind: "add" },
 		sent: { term: string; deck: string },
-	): Promise<void>;
+	): Promise<boolean>;
 	retry(row: OutboxRow, maybeDelivered: boolean): Promise<void>;
 	packDraft(row: PackRow): Promise<ExportDraft | null>;
 	finish(
@@ -70,10 +71,11 @@ export function createOutboxDrain(deps: {
 						nativeCode: data.word.lang ?? "ru",
 						learningCode: data.word.learning,
 					});
-					await store.begin(row, {
+					const go = await store.begin(row, {
 						term: data.word.term,
 						deck: deckFullName(data.video),
 					});
+					if (!go) continue;
 					res = await out.push(file.name, file.bytes);
 				} else if (row.kind === "pack") {
 					const draft = await store.packDraft(row);
