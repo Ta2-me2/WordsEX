@@ -1,5 +1,5 @@
-// Словари 27 языков (Я5, DECISIONS п. 268–272, 281) из того же дампа английского Викисловаря:
-// чистая логика без файлов. Статьи языка дают леммы (значения — по-английски), IPA, род и формы
+// Словари 30 языков (Я5, DECISIONS п. 268–272, 281; японский, китайский, тайский — Я9b, п. 290) из
+// того же дампа английского Викисловаря: чистая логика без файлов. Статьи языка дают леммы (значения — по-английски), IPA, род и формы
 // («form of» и таблица `forms`); русские слова — через таблицы переводов английских статей (`house`:
 // Haus и «дом» в одном значении). Вид файла — как у английского, `DictBundle`.
 import {
@@ -17,8 +17,16 @@ export interface LangWiktEntry {
 	lang_code?: string;
 	pos?: string;
 	tags?: string[];
-	sounds?: { ipa?: string }[];
-	forms?: { form?: string; tags?: string[] }[];
+	sounds?: { ipa?: string; zh_pron?: string; tags?: string[] }[];
+	forms?: {
+		form?: string;
+		tags?: string[];
+		ruby?: [string, string][];
+		source?: string;
+	}[];
+	/** Куда ведёт «мягкая ссылка» (`soft-redirect`): `学习` → 學習, `たべる` → 食べる. */
+	redirects?: string[];
+	head_templates?: { name?: string; args?: Record<string, string> }[];
 	translations?: PivotTranslation[];
 	senses?: {
 		glosses?: string[];
@@ -32,11 +40,13 @@ export interface LangWiktEntry {
 interface PivotTranslation {
 	lang_code?: string;
 	code?: string;
+	lang?: string;
 	sense?: string;
 	word?: string;
+	tags?: string[];
 }
 
-/** Пределы размера (бюджет — ≤ 8 МБ gzip на язык, ≤ 70 МБ всё вместе с английским). */
+/** Пределы размера (бюджет — ≤ 8 МБ gzip на язык, ≤ 85 МБ всё вместе с английским, п. 290). */
 export const LIMITS = {
 	/** Значений на лемму с русскими словами, части речи по очереди. */
 	senses: 4,
@@ -63,6 +73,8 @@ const SOURCE: Partial<Record<LangCode, string>> = { hr: "sh" };
 const PIVOT_CODES: Partial<Record<LangCode, string[]>> = {
 	hr: ["sh", "hr"],
 	nb: ["nb", "no"],
+	// Китайский в таблицах переводов — `cmn` («Chinese Mandarin»), реже `zh` (Я9b).
+	zh: ["cmn", "zh"],
 };
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 /** Языки, где слово на кириллице — не слово языка (хорватский — латиницей). */
@@ -159,6 +171,8 @@ function cut(text: string, max: number): string {
 
 interface LemmaState {
 	ipa?: string;
+	read?: string;
+	simp?: string;
 	pos: Set<string>;
 	/** Значения по части речи, каждой — не больше предела. */
 	senses: Map<string, { pos: string; gloss: string }[]>;
@@ -185,6 +199,200 @@ export interface LangStats {
 }
 
 const shardOf = (key: string) => (key.charCodeAt(0) + key.length) % SHARDS;
+
+// Японский и китайский (Я9b, DECISIONS п. 290). Статьи японского глагола часто лежат под каной
+// (`のむ`, значения «飲む, 呑む: to drink»), а иероглифами — только «мягкая ссылка»; китайские — под
+// традиционным письмом (`學習`), упрощённое `学习` — ссылка и форма. Предобработка превращает такие
+// статьи в обычные: лемма — запись иероглифами, чтение — поле статьи, кана и упрощённое письмо — формы.
+
+const HAN = /\p{Script=Han}/u;
+const KANA = /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u;
+/** Запись CJK: иероглифы, кана, знак повтора. Латиница (`nomu`) — ромадзи, не форма. */
+const CJK = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々〆]+$/u;
+/** Значение канной статьи с иероглифической записью впереди: «飲む, 呑む: to drink». */
+const KANJI_GLOSS =
+	/^((?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]+, )*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]+): (.+)$/u;
+/** Части речи без слов для попапа: отдельный иероглиф у японского, слог, ромадзи. */
+const SKIP_POS: Partial<Record<LangCode, ReadonlySet<string>>> = {
+	ja: new Set(["character", "syllable", "romanization", "affix"]),
+	zh: new Set(["romanization", "syllable"]),
+};
+/** Значения диалектов, а не путунхуа: у `嗎` их пять, а нужно одно. */
+const ZH_DIALECT = new Set([
+	"Cantonese",
+	"Hokkien",
+	"Min",
+	"Min-Nan",
+	"Min-Dong",
+	"Min-Bei",
+	"Southern-Min",
+	"Xiamen",
+	"Quanzhou",
+	"Zhangzhou",
+	"Zhangzhou-Hokkien",
+	"Taiwanese-Hokkien",
+	"Philippine",
+	"Hakka",
+	"Wu",
+	"Shanghainese",
+	"Teochew",
+	"Xiang",
+	"Gan",
+	"Jin",
+	"Puxian-Min",
+	"Hainanese",
+	"Leizhou-Min",
+	"Sichuanese",
+	"Dungan",
+	"Classical",
+]);
+const CLASSIFIER = /\s*\(Classifier:[^)]*\)/gu;
+const isZhDialect = (tags: string[] | undefined) =>
+	!tags?.includes("Mandarin") && hasTag(tags, ZH_DIALECT);
+
+/** Чтение японской записи по `ruby` (`勉強` + [勉,べん][強,きょう] → べんきょう). Не вышло — нет. */
+export function rubyReading(
+	word: string,
+	ruby: readonly [string, string][] | undefined,
+): string | undefined {
+	if (!ruby?.length) return undefined;
+	let out = "";
+	let rest = word;
+	for (const [base, rt] of ruby) {
+		const i = rest.indexOf(base);
+		if (i < 0) return undefined;
+		out += rest.slice(0, i) + rt;
+		rest = rest.slice(i + base.length);
+	}
+	out += rest;
+	return KANA.test(out) ? out : undefined;
+}
+
+/** Чтение японской статьи: `ruby` канонической записи, нет его — кана из шаблона заголовка. */
+function jaReading(entry: LangWiktEntry, word: string): string | undefined {
+	if (KANA.test(word)) return undefined;
+	for (const f of entry.forms ?? [])
+		if (f.tags?.includes("canonical")) {
+			const read = rubyReading(word, f.ruby);
+			if (read) return read;
+		}
+	const arg = entry.head_templates?.[0]?.args?.["1"];
+	return arg && KANA.test(arg) ? arg : undefined;
+}
+
+/** Пиньинь: первое чтение путунхуа (`ma (ma⁵／ma⁰)` → ma). */
+function pinyinOf(entry: LangWiktEntry): string | undefined {
+	const sound = entry.sounds?.find(
+		(s) =>
+			s.zh_pron && s.tags?.includes("Mandarin") && s.tags.includes("Pinyin"),
+	);
+	return sound?.zh_pron?.replace(/\s*\(.*$/u, "").trim() || undefined;
+}
+
+/** Формы японской статьи: только записи CJK, без классической таблицы (`ja-conj-bungo`). */
+function jaForms(entry: LangWiktEntry): NonNullable<LangWiktEntry["forms"]> {
+	const out: NonNullable<LangWiktEntry["forms"]> = [];
+	let table = "";
+	for (const f of entry.forms ?? []) {
+		if (f.tags?.includes("inflection-template")) {
+			table = f.form ?? "";
+			continue;
+		}
+		if (table === "ja-conj-bungo" || !f.form || !CJK.test(f.form)) continue;
+		if (hasTag(f.tags, new Set(["canonical", "romanization", "historical"])))
+			continue;
+		out.push(f);
+	}
+	return out;
+}
+
+/** Статья, готовая к общему пути, и что знает о ней только японский или китайский. */
+interface Prepared {
+	entry: LangWiktEntry;
+	read?: string;
+	simp?: string;
+}
+
+/**
+ * Японская статья → статьи общего пути и формы. Канная статья со значениями «飲む, 呑む: …» делится
+ * по первой записи значения: у `飲む` — значения без приставки, чтение のむ; другие записи (`呑む`),
+ * кана и её формы ведут к ней, формы иероглифами (`飲みました`) — к записи с тем же первым знаком.
+ */
+function prepareJa(
+	entry: LangWiktEntry,
+	addForm: (form: string, lemma: string) => void,
+): Prepared[] {
+	const word = entry.word ?? "";
+	const forms = jaForms(entry);
+	if (!KANA.test(word))
+		return [{ entry: { ...entry, forms }, read: jaReading(entry, word) }];
+	const byKanji = new Map<string, Sense[]>();
+	const rest: Sense[] = [];
+	for (const sense of entry.senses ?? []) {
+		const m = sense.glosses?.at(-1)?.match(KANJI_GLOSS);
+		const spellings = m?.[1]?.split(", ") ?? [];
+		const kanji = spellings.find((w) => HAN.test(w));
+		if (!m || !kanji || isFormOf(sense)) {
+			rest.push(sense);
+			continue;
+		}
+		// Другие записи значения (`呑む`) — формы первой: в субтитрах они редки.
+		for (const other of spellings)
+			if (other !== kanji && HAN.test(other)) addForm(other, kanji);
+		const glosses = [...(sense.glosses ?? [])];
+		glosses[glosses.length - 1] = m[2] ?? "";
+		const list = byKanji.get(kanji) ?? [];
+		list.push({ ...sense, glosses });
+		byKanji.set(kanji, list);
+	}
+	const kanjis = [...byKanji.keys()];
+	for (const kanji of kanjis) addForm(word, kanji);
+	for (const f of forms) {
+		const form = f.form ?? "";
+		const target = HAN.test(form)
+			? kanjis.find((k) => k.charAt(0) === form.charAt(0))
+			: word;
+		if (target) addForm(form, target);
+	}
+	const out: Prepared[] = kanjis.map((kanji) => ({
+		entry: { ...entry, word: kanji, senses: byKanji.get(kanji), forms: [] },
+		read: word,
+	}));
+	if (rest.length) out.push({ entry: { ...entry, senses: rest, forms: [] } });
+	return out;
+}
+
+/** Китайская статья: значения путунхуа, упрощённое письмо — форма и поле `simp`, пиньинь. */
+function prepareZh(
+	entry: LangWiktEntry,
+	addForm: (form: string, lemma: string) => void,
+): Prepared[] {
+	const word = entry.word ?? "";
+	const senses = (entry.senses ?? [])
+		.filter((s) => !isZhDialect(s.tags))
+		.map((s) => ({
+			...s,
+			// «school (Classifier: 所 m; 家 m)» — счётные слова попапу не нужны.
+			glosses: s.glosses?.map((g) => g.replace(CLASSIFIER, "")),
+		}));
+	if (!senses.length) return [];
+	const simp = entry.forms?.find(
+		(f) =>
+			f.tags?.includes("Simplified-Chinese") &&
+			// `么` у `嗎` — упрощённая запись варианта 麼, а не самого слова.
+			!f.tags.includes("alternative") &&
+			f.form &&
+			CJK.test(f.form),
+	)?.form;
+	if (simp && simp !== word) addForm(simp, word);
+	return [
+		{
+			entry: { ...entry, senses, forms: [] },
+			read: pinyinOf(entry),
+			...(simp && simp !== word ? { simp } : {}),
+		},
+	];
+}
 
 /** Один проход по дампу — словари языков `langs`. Английские статьи нужны ради русских слов. */
 export function createLangCollector(langs: readonly LangCode[]) {
@@ -244,19 +452,98 @@ export function createLangCollector(langs: readonly LangCode[]) {
 				const lang = byPivot.get(t.lang_code ?? t.code ?? "");
 				// Русский словарь русских слов через английский не получает: это то же слово.
 				if (!lang || lang === "ru" || !t.word) continue;
-				const key = wordOf(lang, t.word);
-				if (!key || seen.has(`${lang}:${key}`)) continue;
-				seen.add(`${lang}:${key}`);
-				const words = states.get(lang)?.ru;
-				const counts = words?.get(key) ?? new Map<string, number>();
-				for (const w of ru) {
-					const n = counts.get(w);
-					if (n !== undefined) counts.set(w, n + 1);
-					else if (counts.size < LIMITS.ruCandidates) counts.set(w, 1);
+				// Китайский: только путунхуа; запись «飲 /饮» — традиционным и упрощённым письмом.
+				if (
+					lang === "zh" &&
+					(/Cantonese/.test(t.lang ?? "") || hasTag(t.tags, ZH_DIALECT))
+				)
+					continue;
+				const spellings =
+					lang === "zh" ? t.word.split(/\s*[/／]\s*/u) : [t.word];
+				for (const spelling of spellings) {
+					const key = wordOf(lang, spelling);
+					if (!key || seen.has(`${lang}:${key}`)) continue;
+					seen.add(`${lang}:${key}`);
+					const words = states.get(lang)?.ru;
+					const counts = words?.get(key) ?? new Map<string, number>();
+					for (const w of ru) {
+						const n = counts.get(w);
+						if (n !== undefined) counts.set(w, n + 1);
+						else if (counts.size < LIMITS.ruCandidates) counts.set(w, 1);
+					}
+					words?.set(key, counts);
 				}
-				words?.set(key, counts);
 			}
 		}
+	};
+
+	const addEntry = (
+		lang: LangCode,
+		s: LangState,
+		{ entry, read, simp }: Prepared,
+	) => {
+		if (!entry.word) return;
+		const lemma = wordOf(lang, entry.word);
+		if (!lemma) return;
+		const senses = entry.senses ?? [];
+		for (const sense of senses) {
+			if (isFormOf(sense))
+				for (const target of sense.form_of ?? [])
+					if (target.word)
+						addForm(s, lemma, wordOf(lang, formTarget(target.word)));
+			if (isAltOf(sense) && !hasTag(sense.tags, NOT_ALT))
+				for (const target of sense.alt_of ?? [])
+					if (target.word) addForm(s, lemma, wordOf(lang, target.word));
+		}
+		const meanings = senses.filter(
+			(sense) => !isFormOf(sense) && !isAltOf(sense) && glossOf(sense.glosses),
+		);
+		if (!meanings.length || !usable(lemma)) return;
+		const live = meanings.filter((sense) => !hasTag(sense.tags, OLD_SENSE));
+		const pos = entry.pos ?? "";
+		const max = pos === "name" ? LIMITS.nameSenses : LIMITS.senses;
+		const state: LemmaState = s.lemmas.get(lemma) ?? {
+			pos: new Set(),
+			senses: new Map(),
+			heads: new Set(),
+			genders: new Set(),
+		};
+		// У японского и китайского вместо IPA — чтение (кана, пиньинь).
+		if (lang !== "ja" && lang !== "zh")
+			state.ipa ??= entry.sounds?.find((sound) => sound.ipa)?.ipa;
+		state.read ??= read;
+		state.simp ??= simp;
+		state.pos.add(pos);
+		const list = state.senses.get(pos) ?? [];
+		for (const sense of live.length ? live : meanings) {
+			const gloss = glossOf(sense.glosses);
+			if (list.length < max && !list.some((x) => x.gloss === gloss))
+				list.push({ pos, gloss });
+		}
+		state.senses.set(pos, list);
+		state.heads.add(entry.word.normalize("NFC").replace(/’/g, "'").trim());
+		if (pos === "noun") {
+			const tags = [
+				...(entry.tags ?? []),
+				...meanings.flatMap((sense) => sense.tags ?? []),
+				...(entry.forms ?? [])
+					.filter((f) => f.tags?.includes("canonical"))
+					.flatMap((f) => f.tags ?? []),
+			];
+			for (const tag of tags) {
+				const g = GENDER[tag];
+				if (g) state.genders.add(g);
+			}
+		}
+		s.lemmas.set(lemma, state);
+		const rare = RARE_FORM[lang];
+		for (const f of entry.forms ?? [])
+			if (
+				f.form &&
+				!hasTag(f.tags, LANG_NOT_FORM) &&
+				!(rare && hasTag(f.tags, rare))
+			)
+				addForm(s, wordOf(lang, f.form), lemma);
 	};
 
 	return {
@@ -268,64 +555,32 @@ export function createLangCollector(langs: readonly LangCode[]) {
 			const lang = bySource.get(entry.lang_code ?? "");
 			const s = lang && states.get(lang);
 			if (!lang || !s || !entry.word) return;
-			const lemma = wordOf(lang, entry.word);
-			if (!lemma) return;
-			const senses = entry.senses ?? [];
-			for (const sense of senses) {
-				if (isFormOf(sense))
-					for (const target of sense.form_of ?? [])
-						if (target.word)
-							addForm(s, lemma, wordOf(lang, formTarget(target.word)));
-				if (isAltOf(sense) && !hasTag(sense.tags, NOT_ALT))
-					for (const target of sense.alt_of ?? [])
-						if (target.word) addForm(s, lemma, wordOf(lang, target.word));
-			}
-			const meanings = senses.filter(
-				(sense) =>
-					!isFormOf(sense) && !isAltOf(sense) && glossOf(sense.glosses),
-			);
-			if (!meanings.length || !usable(lemma)) return;
-			const live = meanings.filter((sense) => !hasTag(sense.tags, OLD_SENSE));
-			const pos = entry.pos ?? "";
-			const max = pos === "name" ? LIMITS.nameSenses : LIMITS.senses;
-			const state: LemmaState = s.lemmas.get(lemma) ?? {
-				pos: new Set(),
-				senses: new Map(),
-				heads: new Set(),
-				genders: new Set(),
-			};
-			state.ipa ??= entry.sounds?.find((sound) => sound.ipa)?.ipa;
-			state.pos.add(pos);
-			const list = state.senses.get(pos) ?? [];
-			for (const sense of live.length ? live : meanings) {
-				const gloss = glossOf(sense.glosses);
-				if (list.length < max && !list.some((x) => x.gloss === gloss))
-					list.push({ pos, gloss });
-			}
-			state.senses.set(pos, list);
-			state.heads.add(entry.word.normalize("NFC").replace(/’/g, "'").trim());
-			if (pos === "noun") {
-				const tags = [
-					...(entry.tags ?? []),
-					...meanings.flatMap((sense) => sense.tags ?? []),
-					...(entry.forms ?? [])
-						.filter((f) => f.tags?.includes("canonical"))
-						.flatMap((f) => f.tags ?? []),
-				];
-				for (const tag of tags) {
-					const g = GENDER[tag];
-					if (g) state.genders.add(g);
-				}
-			}
-			s.lemmas.set(lemma, state);
-			const rare = RARE_FORM[lang];
-			for (const f of entry.forms ?? [])
+			const form = (from: string, to: string) =>
+				addForm(s, wordOf(lang, from), wordOf(lang, to));
+			// Ссылка — «мягкая» (`soft-redirect`) или упрощённый иероглиф без значений (`说` → 說).
+			if (
+				entry.pos === "soft-redirect" ||
+				(entry.redirects?.length &&
+					(entry.senses ?? []).every((sense) => !sense.glosses?.length))
+			) {
+				// Ссылка ведёт к статье: упрощённое → традиционное, кана → иероглифы. Иероглифы → кана
+				// (`飲む` → のむ) — нет: эту запись даёт значение канной статьи.
+				const target = entry.redirects?.[0];
 				if (
-					f.form &&
-					!hasTag(f.tags, LANG_NOT_FORM) &&
-					!(rare && hasTag(f.tags, rare))
+					target &&
+					(lang === "zh" || (lang === "ja" && KANA.test(entry.word)))
 				)
-					addForm(s, wordOf(lang, f.form), lemma);
+					form(entry.word, target);
+				return;
+			}
+			if (SKIP_POS[lang]?.has(entry.pos ?? "")) return;
+			const prepared =
+				lang === "ja"
+					? prepareJa(entry, form)
+					: lang === "zh"
+						? prepareZh(entry, form)
+						: [{ entry }];
+			for (const one of prepared) addEntry(lang, s, one);
 		},
 
 		finish(): Map<LangCode, { bundle: DictBundle; stats: LangStats }> {
@@ -353,7 +608,10 @@ export function createLangCollector(langs: readonly LangCode[]) {
 				const forms: [string, string[]][] = [];
 				for (const shard of s.forms)
 					for (const form of shard.keys()) {
-						const list = resolve(form).filter(rich);
+						// Китайская упрощённая запись — то же слово, а не форма: ведёт к любой статье (`个` → 個).
+						const list = resolve(form).filter(
+							lang === "zh" ? (l) => s.lemmas.has(l) : rich,
+						);
 						if (list.length) forms.push([form, list]);
 					}
 				s.forms = [];
@@ -383,6 +641,8 @@ export function createLangCollector(langs: readonly LangCode[]) {
 						...(g ? { g } : {}),
 						// У редкой леммы IPA нет: бюджет (у fi, pl, cs IPA почти у всех лемм).
 						...(e.ipa && rich(key) ? { ipa: e.ipa } : {}),
+						...(e.read ? { read: e.read } : {}),
+						...(e.simp ? { simp: e.simp } : {}),
 						pos: [...e.pos],
 						senses,
 					};

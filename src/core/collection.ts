@@ -115,8 +115,12 @@ export function baseForm(
 ): string {
 	if (contraction(dictKey(term))) return term;
 	const entry = mainEntry(entries);
-	return entry ? spelling(entry, lang) : term;
+	return entry ? spelling(entry, lang, term) : term;
 }
+
+/** Транскрипция для Words: чтение у японского и китайского (кана, пиньинь, Я9b), иначе IPA. */
+export const transcriptionOf = (entry: DictEntry | undefined) =>
+	entry?.read ?? entry?.ipa;
 
 // Сколько чужих слов может стоять между словами выражения: «pull it off», «gave it all up».
 const MAX_GAP = 2;
@@ -272,7 +276,7 @@ export function createCollection(deps: {
 			// (Я4b). Словарь языка ещё не загружен — статей нет, слово ложится как в реплике.
 			const entries = await entriesOf(term, word.learning);
 			const card = wordCard(term, entries, meaningsLang.peek(), word.learning);
-			const ipa = mainEntry(entries)?.ipa;
+			const ipa = transcriptionOf(mainEntry(entries));
 			const id = crypto.randomUUID();
 			await deps.store.addWord({
 				id,
@@ -321,7 +325,7 @@ export function createCollection(deps: {
 					: lemma;
 			const entries = await entriesOf(base, learning);
 			const card = wordCard(base, entries, meaningsLang.peek(), learning);
-			const ipa = mainEntry(entries)?.ipa;
+			const ipa = transcriptionOf(mainEntry(entries));
 			await deps.store.refineWord(id, word.meaning, {
 				term: base,
 				lemma: dictKey(base),

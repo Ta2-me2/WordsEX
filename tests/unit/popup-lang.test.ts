@@ -291,7 +291,7 @@ describe("сохранённые слова — языка дорожки (Я8a)
 	});
 });
 
-describe("японская и китайская дорожки без словаря (Я9a)", () => {
+describe("японская и китайская дорожки со словарём (Я9a, Я9b)", () => {
 	const at = (text: string): Cue => ({
 		id: "1",
 		startMs: 0,
@@ -310,23 +310,60 @@ describe("японская и китайская дорожки без слов�
 		],
 		["youtube:abc:zh-Hans.human", "我今天去学校学习中文。", 4, "学习", "zh"],
 	])(
-		"%s: слово %i — строка Chrome, без прогресса словаря",
-		async (key, text, i, word, from) => {
+		"%s: слово %i — из словаря языка, без Chrome, «+» без ключа",
+		async (key, text, i, word, lang) => {
 			uiLang.value = "en";
 			meaningsLang.value = "ru";
+			const ready = signal<DictState | undefined>({ state: "ready" });
 			const ensureDict = vi.fn(
-				async (): Promise<DictState> => ({ state: "none" }),
+				async (): Promise<DictState> => ({ state: "ready" }),
 			);
-			const none = signal<DictState | undefined>({ state: "none" });
-			const s = setup(key, { ensureDict, dictState: () => none }, [], at(text));
+			const s = setup(
+				key,
+				{ ensureDict, dictState: () => ready },
+				[],
+				at(text),
+			);
 			s.word.dataset.i = String(i);
 			await tick();
+			expect(s.lookupWords).toHaveBeenCalledWith(
+				expect.arrayContaining([word]),
+				lang,
+			);
 			s.popup.hover.enter(i, s.word);
 			await tick();
-			expect(s.lookupWords).not.toHaveBeenCalled();
-			expect(s.fallback).toHaveBeenCalledWith(word, { from, to: "ru" });
-			expect(s.popup.view.value?.card).toEqual({ kind: "unknown", word });
+			expect(s.fallback).not.toHaveBeenCalled();
+			expect(s.popup.view.value?.card).toMatchObject({
+				kind: "words",
+				word,
+				words: ["перевод"],
+			});
 			expect(s.popup.view.value).not.toHaveProperty("dictProgress");
+			expect(s.popup.view.value?.save).toEqual({ ids: [] });
 		},
 	);
+
+	it("словарь ещё грузится — строка Chrome и прогресс японского словаря", async () => {
+		uiLang.value = "en";
+		meaningsLang.value = "ru";
+		const loading = signal<DictState | undefined>({
+			state: "loading",
+			done: 0.3,
+		});
+		const ensureDict = vi.fn(
+			async (): Promise<DictState> => ({ state: "loading", done: 0.3 }),
+		);
+		const s = setup(
+			"youtube:abc:ja.human",
+			{ ensureDict, dictState: () => loading },
+			[],
+			at("日本語を勉強しています。"),
+		);
+		s.word.dataset.i = "2";
+		await tick();
+		s.popup.hover.enter(2, s.word);
+		await tick();
+		expect(s.fallback).toHaveBeenCalledWith("勉強", { from: "ja", to: "ru" });
+		expect(s.popup.view.value?.dictProgress).toBe("Japanese dictionary: 30 %");
+	});
 });

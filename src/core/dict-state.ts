@@ -16,7 +16,7 @@ export type DictStates = Partial<Record<LangCode, DictState>>;
 
 export const DICTS_KEY = "words-ex:dicts";
 
-/** У языка свой словарь (Я5): английский — отдельный, ja, zh, th — Я9. */
+/** У языка свой словарь (Я5, ja, zh, th — Я9b): английский — отдельный. */
 export const hasLangDict = (lang: LangCode) => DICT_LANGS.includes(lang);
 
 /** Состояния из хранилища: чужое и битое отбрасываем. */

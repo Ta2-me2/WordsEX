@@ -157,3 +157,58 @@ describe("строка начальной формы (Я6b)", () => {
 		expect(wordCard("ran", [run], "ru", "en")).toEqual(wordCard("ran", [run]));
 	});
 });
+
+describe("японская и китайская карточка (Я9b)", () => {
+	const nomu: DictEntry = {
+		lemma: "飲む",
+		read: "のむ",
+		pos: ["verb"],
+		senses: [{ pos: "verb", gloss: "to drink", ru: ["пить"] }],
+	};
+	const xuexi: DictEntry = {
+		lemma: "學習",
+		read: "xuéxí",
+		simp: "学习",
+		pos: ["verb"],
+		senses: [{ pos: "verb", gloss: "to study", ru: ["учиться"] }],
+	};
+
+	it("строка леммы — с чтением, даже если лемма равна слову", () => {
+		expect(lemmaLine("飲みました", [nomu], "ja")).toBe("飲む · のむ");
+		expect(lemmaLine("飲む", [nomu], "ja")).toBe("飲む · のむ");
+	});
+
+	it("китайская — письмом слова из реплики, с пиньинем", () => {
+		expect(lemmaLine("学习", [xuexi], "zh")).toBe("学习 · xuéxí");
+		expect(lemmaLine("學習", [xuexi], "zh")).toBe("學習 · xuéxí");
+	});
+
+	it("кана без чтения, равная слову, — без строки; частица — без строки, свой перевод", () => {
+		const ii: DictEntry = {
+			lemma: "いい",
+			pos: ["adj"],
+			senses: [{ pos: "adj", gloss: "good", ru: ["хороший"] }],
+		};
+		expect(lemmaLine("いい", [ii], "ja")).toBeNull();
+		expect(wordCard("を", [], "ru", "ja")).toEqual({
+			kind: "words",
+			word: "を",
+			words: ["(прямое дополнение)"],
+		});
+	});
+
+	it("настоящие словари: 飲みました → 飲む · のむ, 学习 → 学习 · xuéxí, русские слова есть", async () => {
+		expect(await line("ja", "飲みました")).toBe("飲む · のむ");
+		expect(await line("zh", "学习")).toBe("学习 · xuéxí");
+		for (const [lang, word] of [
+			["ja", "飲みました"],
+			["ja", "勉強"],
+			["zh", "学习"],
+			["zh", "今天"],
+			["th", "ดื่ม"],
+		] as const) {
+			const got = await card(lang, word);
+			expect(got.kind, `${lang} ${word}`).toBe("words");
+		}
+	}, 30_000);
+});

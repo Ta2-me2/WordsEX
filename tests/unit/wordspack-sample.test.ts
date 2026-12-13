@@ -185,6 +185,34 @@ const packs: ExportPack[] = [
 		learningCode: "de",
 		nativeCode: "ru",
 	},
+	// Я9b: японский ролик — пара ja → ru, профиль Japanese; транскрипция — чтение каной.
+	{
+		video: {
+			platform: "youtube",
+			videoId: "ja-sample",
+			title: "東京の一日",
+			channel: "日本語チャンネル",
+			durationMs: 0,
+		},
+		words: [
+			word({
+				term: "飲む",
+				meaning: "пить",
+				ipa: "のむ",
+				generalMeanings: ["пить", "выпить"],
+				example: "コーヒーを飲みました。",
+				exampleTranslation: "Я выпил кофе.",
+				learning: "ja",
+				audioKey: "w",
+			}),
+		],
+		phrases: [
+			phrase("今日はいい天気ですね。", 60_000, "Сегодня хорошая погода.", "p"),
+		],
+		clips,
+		learningCode: "ja",
+		nativeCode: "ru",
+	},
 ];
 
 it.runIf(process.env.WORDSPACK_SAMPLE)("пишет образцы пакетов", () => {
@@ -195,7 +223,7 @@ it.runIf(process.env.WORDSPACK_SAMPLE)("пишет образцы пакетов
 		const file = sink.write(pack);
 		writeFileSync(resolve(dir, file.name), file.bytes);
 	}
-	expect(packs).toHaveLength(4);
+	expect(packs).toHaveLength(5);
 });
 
 // Серия из БД, как её собирает кнопка в панели (этап 20): 10 слов и 5 фраз, потом новое слово и

@@ -3,6 +3,8 @@ import {
 	bundleReader,
 	type DictBundle,
 	lookup,
+	prefixes,
+	spelling,
 	splits,
 } from "../../src/core/dictionary";
 import { ARTICLE, functionWord } from "../../src/core/function-words";
@@ -157,5 +159,91 @@ describe("служебные слова по языкам (Я5b)", () => {
 		expect(functionWord("the", "de")).toBeUndefined();
 		expect(functionWord("der", "en")).toBeUndefined();
 		expect(functionWord("и", "ru")).toBeUndefined();
+	});
+});
+
+const ja: DictBundle = {
+	lemmas: {
+		いい: entry("good", ["хороший"]),
+		勉強: { ...entry("study", ["учёба"]), read: "べんきょう" },
+		飲む: { ...entry("to drink", ["пить"]), read: "のむ" },
+		喫茶: entry("tea drinking"),
+		喫茶店: entry("café", ["кафе"]),
+		日本: entry("Japan", ["Япония"]),
+		する: entry("to do", ["делать"]),
+	},
+	forms: { 飲みました: ["飲む"], のむ: ["飲む"], して: ["する"] },
+};
+const zh: DictBundle = {
+	lemmas: {
+		學習: { ...entry("to study", ["учиться"]), read: "xuéxí", simp: "学习" },
+		學校: { ...entry("school", ["школа"]), read: "xuéxiào", simp: "学校" },
+		今天: { ...entry("today", ["сегодня"]), read: "jīntiān" },
+	},
+	forms: { 学习: ["學習"], 学校: ["學校"] },
+};
+const cjk = async (bundle: DictBundle, token: string, lang: "ja" | "zh") =>
+	(await lookup(bundleReader(bundle), token, lang)).map((e) => e.lemma);
+
+describe("поиск в словаре письма без пробелов (Я9b)", () => {
+	it("японское слово целиком и его форма", async () => {
+		expect(await cjk(ja, "飲みました", "ja")).toEqual(["飲む"]);
+		expect(await cjk(ja, "のむ", "ja")).toEqual(["飲む"]);
+		expect(await cjk(ja, "勉強", "ja")).toEqual(["勉強"]);
+	});
+
+	it("склеенный хвост (Я9a) — самое длинное начало из словаря", async () => {
+		expect(await cjk(ja, "いいです", "ja")).toEqual(["いい"]);
+		expect(await cjk(ja, "勉強したい", "ja")).toEqual(["勉強"]);
+		expect(await cjk(ja, "していました", "ja")).toEqual(["する"]);
+	});
+
+	it("слово целиком есть — начало не ищется, даже без русских слов у целого", async () => {
+		expect(await cjk(ja, "喫茶店", "ja")).toEqual(["喫茶店"]);
+		expect(await cjk(ja, "喫茶", "ja")).toEqual(["喫茶"]);
+	});
+
+	it("одна кана — не начало: `し` от `します` не ищется", async () => {
+		expect(prefixes("します")).toEqual(["しま"]);
+		expect(await cjk(ja, "します", "ja")).toEqual([]);
+		expect(prefixes("日本人")).toEqual(["日本", "日"]);
+		expect(await cjk(ja, "日本人", "ja")).toEqual(["日本"]);
+	});
+
+	it("у письма с пробелами начала не ищутся", () => {
+		expect(prefixes("hauses")).toEqual([]);
+		expect(prefixes("дома")).toEqual([]);
+	});
+
+	it("китайский: упрощённая запись → традиционная статья; неизвестное сочетание — по началу", async () => {
+		expect(await cjk(zh, "学习", "zh")).toEqual(["學習"]);
+		expect(await cjk(zh, "學習", "zh")).toEqual(["學習"]);
+		expect(await cjk(zh, "学校里", "zh")).toEqual(["學校"]);
+	});
+
+	it("китайское написание — письмом слова из реплики", async () => {
+		const [entry] = await lookup(bundleReader(zh), "学习", "zh");
+		if (!entry) throw new Error("нет статьи");
+		expect(spelling(entry, "zh", "学习")).toBe("学习");
+		expect(spelling(entry, "zh", "學習")).toBe("學習");
+		expect(spelling(entry, "zh")).toBe("學習");
+	});
+});
+
+describe("служебные слова ja, zh, th (Я9b)", () => {
+	it("частицы и связки — свои переводы", () => {
+		expect(functionWord("を", "ja")).toEqual(["(прямое дополнение)"]);
+		expect(functionWord("です", "ja")).toEqual(["(вежливая связка)"]);
+		expect(functionWord("吗", "zh")).toEqual(["(вопрос)"]);
+		expect(functionWord("嗎", "zh")).toEqual(["(вопрос)"]);
+		expect(functionWord("的", "zh")).toEqual(["(принадлежность)"]);
+		expect(functionWord("ครับ", "th")).toEqual(["(вежливо, мужчина)"]);
+	});
+
+	it("знаменательные слова — не служебные", () => {
+		expect(functionWord("勉強", "ja")).toBeUndefined();
+		expect(functionWord("飲みました", "ja")).toBeUndefined();
+		expect(functionWord("学习", "zh")).toBeUndefined();
+		expect(functionWord("ดื่ม", "th")).toBeUndefined();
 	});
 });

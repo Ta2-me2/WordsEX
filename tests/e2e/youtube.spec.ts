@@ -8554,8 +8554,8 @@ test("Я8b: Meanings in English — перевод «.de-en», подпись En
 	});
 });
 
-// Блок Я, этап Я9a: письмо без пробелов — деление на слова и попап через Chrome (словарей ja и zh
-// ещё нет). Двойники `e2ya-ja`, `e2ya-zh`, `e2ya-jaasr` — в youtube-page.html, субтитры свои.
+// Блок Я, этап Я9a: письмо без пробелов — деление на слова; попап открывается на слове (с Я9b — по
+// словарю, это ниже). Двойники `e2ya-ja`, `e2ya-zh`, `e2ya-jaasr` — в youtube-page.html, субтитры свои.
 const wordTexts = (page: Page) =>
 	page.locator("#words-ex-overlay .w").allTextContents();
 
@@ -8566,7 +8566,7 @@ async function peekSecond(page: Page, text: string) {
 	await expect(cueText(page)).toHaveText(text);
 }
 
-test("Я9a: японский ролик — реплика делится на слова, попап на слове переводит Chrome", async () => {
+test("Я9a: японский ролик — реплика делится на слова, попап открывается на слове", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		await storeSettings(context, { [LEARNING]: ["ja"] });
 		const { page } = await openFakeYoutube(context, true, {
@@ -8581,12 +8581,11 @@ test("Я9a: японский ролик — реплика делится на �
 			"しています",
 		]);
 		await word(page, "勉強").hover();
-		await expect(popup(page)).toContainText("ru: 勉強");
-		await expect(popup(page)).not.toContainText("dictionary");
+		await expect(popup(page)).toBeVisible();
 	});
 });
 
-test("Я9a: китайский ролик (zh-Hans) — слова по отдельности, попап переводит Chrome", async () => {
+test("Я9a: китайский ролик (zh-Hans) — слова по отдельности, попап открывается на слове", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		await storeSettings(context, { [LEARNING]: ["zh"] });
 		const { page } = await openFakeYoutube(context, true, {
@@ -8603,7 +8602,7 @@ test("Я9a: китайский ролик (zh-Hans) — слова по отде
 			"中文",
 		]);
 		await word(page, "学习").hover();
-		await expect(popup(page)).toContainText("ru: 学习");
+		await expect(popup(page)).toBeVisible();
 	});
 });
 
@@ -8632,6 +8631,102 @@ test("Я9a: японский ASR — куски склеены в слова, ф
 		expect(log.at(-1)).toBe(0);
 
 		await word(page, "飲みました").hover();
-		await expect(popup(page)).toContainText("ru: 飲みました");
+		await expect(popup(page)).toBeVisible();
+	});
+});
+
+// Блок Я, этап Я9b — критерий: японский и китайский ролики без ключа и без сети — попап по словарю
+// языка: начальная форма с чтением и значение; «+» уносит слово с чтением.
+async function openWithDict(
+	context: BrowserContext,
+	lang: "ja" | "zh",
+	video: { id: string; ready: string },
+) {
+	const logs = await workerLogs(context);
+	await storeSettings(context, { [LEARNING]: [lang] });
+	const opened = await openFakeYoutube(context, true, video);
+	await waitDict(logs, lang);
+	return opened;
+}
+
+/** Сеть выключена: дальше — только IndexedDB расширения. Вернёт адреса, ушедшие наружу. */
+async function goOffline(context: BrowserContext) {
+	const online: string[] = [];
+	context.on("request", (req) => {
+		if (!req.url().startsWith("chrome-extension://")) online.push(req.url());
+	});
+	await context.setOffline(true);
+	return online;
+}
+
+test("Я9b: японский ролик без ключа и без сети — попап «飲む · のむ» и значение; «+» уносит слово с чтением", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openWithDict(context, "ja", {
+			id: "e2ya-ja",
+			ready: "5 фраз для e2ya-ja (youtube:e2ya-ja:ja.human)",
+		});
+		const online = await goOffline(context);
+
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 8500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("コーヒーを飲みました。");
+		await word(page, "飲みました").hover();
+		await expect(lemmaLine(page)).toHaveText("飲む · のむ");
+		await expect(popup(page)).toContainText("пить");
+		// Строки Chrome (подделка пишет `ru: …`) нет: перевод — словарный.
+		await expect(popup(page)).not.toContainText("ru: 飲みました");
+		await expect(popup(page).getByTestId("dict-progress")).toHaveCount(0);
+
+		// «+» без ключа: начальная форма иероглифами, чтение — в транскрипции.
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		await expect.poll(async () => (await readWords(context)).length).toBe(1);
+		const [saved] = await readWords(context);
+		expect(saved).toMatchObject({
+			term: "飲む",
+			lemmas: ["飲む"],
+			ipa: "のむ",
+			learning: "ja",
+		});
+
+		// Частица — свой перевод, без строки леммы.
+		await page.mouse.move(5, 5, { steps: 3 });
+		await word(page, "を").hover();
+		await expect(popup(page)).toContainText("прямое дополнение");
+		await expect(lemmaLine(page)).toHaveCount(0);
+
+		expect(online).toEqual([]);
+		await context.setOffline(false);
+	});
+});
+
+test("Я9b: китайский ролик (zh-Hans) без ключа и без сети — «学习 · xuéxí» и значение, «+» — запись как в реплике", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openWithDict(context, "zh", {
+			id: "e2ya-zh",
+			ready: "5 фраз для e2ya-zh (youtube:e2ya-zh:zh-hans.human)",
+		});
+		const online = await goOffline(context);
+
+		await peekSecond(page, "我今天去学校学习中文。");
+		await word(page, "学习").hover();
+		await expect(lemmaLine(page)).toHaveText("学习 · xuéxí");
+		await expect(popup(page)).toContainText("учиться");
+		await expect(popup(page)).not.toContainText("ru: 学习");
+
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		await expect.poll(async () => (await readWords(context)).length).toBe(1);
+		const [saved] = await readWords(context);
+		expect(saved).toMatchObject({
+			term: "学习",
+			lemmas: ["學習"],
+			ipa: "xuéxí",
+			learning: "zh",
+		});
+
+		expect(online).toEqual([]);
+		await context.setOffline(false);
 	});
 });

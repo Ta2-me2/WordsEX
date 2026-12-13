@@ -1,6 +1,7 @@
 // Офлайн-словари (SPEC §5 «Словарь», F5): статьи английского Викисловаря с русскими переводами и
 // словоформы (ran → run) вместо лемматизатора. Английский — свой файл (этап 13), 27 других языков с
-// пробелами — `dictionaries/<язык>` (Я5). Собирает `tools/build-dictionary`.
+// пробелами (Я5) и японский, китайский, тайский (Я9b) — `dictionaries/<язык>`. Собирает
+// `tools/build-dictionary`.
 import type { LangCode } from "./languages";
 
 /** Значение статьи: английская подпись из таблицы переводов и русские слова к ней. */
@@ -18,13 +19,17 @@ export interface DictEntry {
 	/** Род существительного: `m`, `f`, `n`, `c` (общий), несколько — через `/` (`m/n`). */
 	g?: string;
 	ipa?: string;
+	/** Чтение (Я9b): кана у японского (`飲む` → のむ), пиньинь у китайского (`學習` → xuéxí). */
+	read?: string;
+	/** Китайская статья: запись упрощённым письмом, если она не равна ключу (`學習` → 学习). */
+	simp?: string;
 	pos: string[];
 	senses: DictSense[];
 }
 
 /**
- * Языки со своим словарём (Я5): языки Words с пробелами, кроме английского — у него свой файл.
- * Японский, китайский и тайский — Я9. Порядок — как `LANG_CODES`.
+ * Языки со своим словарём: языки Words, кроме английского — у него свой файл. С пробелами — Я5,
+ * японский, китайский и тайский — Я9b. Порядок — как `LANG_CODES`.
  */
 export const DICT_LANGS: readonly LangCode[] = [
 	"ar",
@@ -41,6 +46,7 @@ export const DICT_LANGS: readonly LangCode[] = [
 	"hu",
 	"id",
 	"it",
+	"ja",
 	"ka",
 	"kk",
 	"ko",
@@ -51,9 +57,11 @@ export const DICT_LANGS: readonly LangCode[] = [
 	"ro",
 	"ru",
 	"sv",
+	"th",
 	"tr",
 	"uk",
 	"vi",
+	"zh",
 ];
 
 /** Файл словаря в расширении: статьи по лемме и формы → леммы (`left → [leave]`). */
@@ -261,10 +269,17 @@ export const mainEntry = (
 
 /**
  * Написание начальной формы: `head` статьи, нет его — ключ леммы. Немецкое существительное — всегда
- * с заглавной: у `licht` одна статья на «Licht» и «licht», и `head` у неё нет (Я6b).
+ * с заглавной: у `licht` одна статья на «Licht» и «licht», и `head` у неё нет (Я6b). Китайская
+ * статья — письмом слова из реплики (Я9b): ключ традиционный (`學習`), а слово `学习` — упрощённое.
  */
-export function spelling(entry: DictEntry, lang: LangCode = "en"): string {
+export function spelling(
+	entry: DictEntry,
+	lang: LangCode = "en",
+	word?: string,
+): string {
 	if (entry.head) return entry.head;
+	if (entry.simp && word !== undefined && langKey(lang, word) !== entry.lemma)
+		return entry.simp;
 	if (lang === "de" && entry.pos[0] === "noun")
 		return entry.lemma.charAt(0).toUpperCase() + entry.lemma.slice(1);
 	return entry.lemma;
@@ -399,6 +414,27 @@ export function splits(key: string, lang: LangCode): string[][] {
 	return out;
 }
 
+/** Письмо без пробелов (Я9b): хань, кана, тайский — как `UNSPACED` в `cues.ts`. */
+const UNSPACED_KEY =
+	/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}ー々〆]/u;
+
+/**
+ * Начала слова письма без пробелов, длинные первыми (Я9b): деление на слова (Я9a) склеивает
+ * японский хвост (`いいです`, `勉強して`), а в словаре — `いい`, `勉強`. Одна буква — только у
+ * иероглифа: кана `し` от `します` найдёт не то.
+ */
+export function prefixes(key: string): string[] {
+	if (!UNSPACED_KEY.test(key)) return [];
+	const chars = [...key];
+	const out: string[] = [];
+	for (let n = chars.length - 1; n >= 1; n--) {
+		const head = chars.slice(0, n).join("");
+		if (n === 1 && !/\p{Script=Han}/u.test(head)) continue;
+		out.push(head);
+	}
+	return out;
+}
+
 async function lookupLang(
 	reader: DictReader,
 	token: string,
@@ -408,6 +444,12 @@ async function lookupLang(
 	if (!key) return [];
 	const whole = await entriesOf(reader, key);
 	if (hasRu(whole)) return whole;
+	// Слово целиком есть — оно и есть (`喫茶店`, а не `喫茶`); нет — самое длинное начало.
+	if (!whole.length)
+		for (const head of prefixes(key)) {
+			const found = await entriesOf(reader, head);
+			if (found.length) return found;
+		}
 	let fallback: DictEntry[] = whole;
 	for (const parts of splits(key, lang)) {
 		const found = await partsOf(reader, parts);

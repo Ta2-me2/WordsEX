@@ -38,11 +38,27 @@ const ZEILE: DictEntry = {
 	senses: [{ pos: "noun", gloss: "line", ru: ["строка", "строчка"] }],
 };
 const SEHEN = entry("sehen", ["видеть", "смотреть"], "/ˈzeːən/");
+// Японский и китайский (Я9b): чтение вместо IPA, китайская запись — письмом реплики.
+const NOMU: DictEntry = {
+	lemma: "飲む",
+	read: "のむ",
+	pos: ["verb"],
+	senses: [{ pos: "verb", gloss: "to drink", ru: ["пить"] }],
+};
+const XUEXI: DictEntry = {
+	lemma: "學習",
+	read: "xuéxí",
+	simp: "学习",
+	pos: ["verb"],
+	senses: [{ pos: "verb", gloss: "to study", ru: ["учиться", "изучать"] }],
+};
 const GERMAN: Record<string, DictEntry[]> = {
 	Zeilen: [ZEILE],
 	Zeile: [ZEILE],
 	sah: [SEHEN],
 	sehen: [SEHEN],
+	飲みました: [NOMU],
+	学习: [XUEXI],
 };
 
 const saved = (term: string, lemmas: string[]): SavedWord => ({
@@ -374,6 +390,37 @@ describe("createCollection", () => {
 			generalMeanings: ["строка", "строчка"],
 			ipa: "/ˈt͡saɪ̯lə/",
 			learning: "de",
+		});
+	});
+
+	it("add японского и китайского: начальная форма, чтение в транскрипции, `learning` (Я9b)", async () => {
+		const { rows, collection } = setup();
+		await collection.add({
+			videoKey: "youtube:ja",
+			learning: "ja",
+			cue,
+			term: "飲みました",
+			meaning: "пить",
+		});
+		await collection.add({
+			videoKey: "youtube:zh",
+			learning: "zh",
+			cue,
+			term: "学习",
+			meaning: "учиться",
+		});
+		expect(rows[0]).toMatchObject({
+			term: "飲む",
+			lemmas: ["飲む"],
+			ipa: "のむ",
+			generalMeanings: ["пить"],
+			learning: "ja",
+		});
+		expect(rows[1]).toMatchObject({
+			term: "学习",
+			lemmas: ["學習"],
+			ipa: "xuéxí",
+			learning: "zh",
 		});
 	});
 

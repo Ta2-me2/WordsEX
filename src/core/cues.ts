@@ -55,6 +55,13 @@ const KATAKANA = /^[\p{Script=Katakana}ー]+$/u;
 const PARTICLES = new Set(
 	"は が を に へ と も の ね よ や わ ぞ さ から まで より けど".split(" "),
 );
+// Самостоятельные слова хираганой (Я9b): не липнут к соседу и сами хвостов не берут —
+// иначе «どうしてそんなこと» — одно слово.
+const STANDALONE = new Set(
+	"こと もの ところ とき ここ そこ あそこ どこ これ それ あれ どれ この その あの どの こんな そんな あんな どんな いつ だれ なに なん どう どうして なぜ もう まだ また よく とても ちょっと すごく みんな".split(
+		" ",
+	),
+);
 
 /** Есть знаки письма без пробелов: японский, китайский, тайский (Я9). */
 export const hasUnspaced = (text: string): boolean => UNSPACED.test(text);
@@ -88,8 +95,9 @@ let segmenter: Intl.Segmenter | undefined;
 
 /**
  * Слова куска без пробелов. Японские глаголы Segmenter рвёт (`飲|み|ま|した`): хирагана липнет к
- * предыдущему куску, если она не частица, а кусок — не частица, не катакана и не слово из
- * нескольких иероглифов (`勉強|しています`, `見|に|行きました`).
+ * предыдущему куску, если она не частица и не самостоятельное слово (`こと`, `そんな`), а кусок —
+ * не частица, не самостоятельное слово, не катакана и не слово из нескольких иероглифов
+ * (`勉強|しています`, `見|に|行きました`, `どうして|そんな|こと`).
  */
 function unspacedWords(run: string): [number, number][] {
 	segmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
@@ -104,12 +112,14 @@ function unspacedWords(run: string): [number, number][] {
 		const end = start + s.segment.length;
 		const last = out.at(-1);
 		const particle = PARTICLES.has(s.segment);
+		const alone = STANDALONE.has(s.segment);
 		if (
 			last &&
 			open &&
 			last[1] === start &&
 			HIRAGANA.test(s.segment) &&
-			!particle
+			!particle &&
+			!alone
 		) {
 			last[1] = end;
 			continue;
@@ -117,6 +127,7 @@ function unspacedWords(run: string): [number, number][] {
 		out.push([start, end]);
 		open =
 			!particle &&
+			!alone &&
 			!KATAKANA.test(s.segment) &&
 			!(KANJI.test(s.segment) && s.segment.length > 1);
 	}

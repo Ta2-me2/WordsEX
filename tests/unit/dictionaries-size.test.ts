@@ -1,4 +1,4 @@
-// Словари 27 языков в расширении (Я5a): все на месте, meta верна, бюджет размера соблюдён.
+// Словари 30 языков в расширении (Я5a, ja, zh, th — Я9b): все на месте, meta верна, бюджет соблюдён.
 // Собирает `npm run dictionary`; тест читает только готовые файлы.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,8 @@ const meta = (file: string) =>
 	JSON.parse(readFileSync(file, "utf8")) as DictMeta;
 
 describe("словари языков в расширении", () => {
-	it("по паре файлов на каждый из 27 языков, лишних нет", () => {
+	it("по паре файлов на каждый из 30 языков, лишних нет", () => {
+		expect(DICT_LANGS).toHaveLength(30);
 		const expected = DICT_LANGS.flatMap((lang) => [
 			`${lang}.json.gz`,
 			`${lang}.meta.json`,
@@ -24,7 +25,7 @@ describe("словари языков в расширении", () => {
 		expect(readdirSync(DIR).sort()).toEqual(expected);
 	});
 
-	it("meta совпадает с файлом; язык ≤ 8 МБ, всё с английским ≤ 70 МБ", () => {
+	it("meta совпадает с файлом; язык ≤ 8 МБ, всё с английским ≤ 85 МБ (п. 290)", () => {
 		let total = statSync("public/dictionary.json.gz").size;
 		for (const lang of DICT_LANGS) {
 			const m = meta(join(DIR, `${lang}.meta.json`));
@@ -34,7 +35,7 @@ describe("словари языков в расширении", () => {
 			expect(m.lemmas, lang).toBeGreaterThan(5_000);
 			total += bytes;
 		}
-		expect(total).toBeLessThanOrEqual(70 * MB);
+		expect(total).toBeLessThanOrEqual(85 * MB);
 	});
 
 	it("английский словарь — прежний (этап 13)", () => {
@@ -52,5 +53,36 @@ describe("словари языков в расширении", () => {
 		expect(haus?.senses[0]?.ru).toContain("дом");
 		expect(de.forms.häuser).toContain("haus");
 		expect(de.forms.ging).toContain("gehen");
+	});
+
+	const bundleOf = (lang: string) =>
+		JSON.parse(
+			gunzipSync(readFileSync(join(DIR, `${lang}.json.gz`))).toString(),
+		) as DictBundle;
+
+	it("японский на настоящих данных: 飲む — чтение, русское слово; 飲みました и のむ ведут к нему", () => {
+		const ja = bundleOf("ja");
+		const nomu = ja.lemmas["飲む"];
+		expect(nomu?.read).toBe("のむ");
+		expect(nomu?.senses[0]?.ru).toContain("пить");
+		expect(ja.forms["飲みました"]).toContain("飲む");
+		expect(ja.forms["のむ"]).toContain("飲む");
+		expect(ja.lemmas["天気"]?.read).toBe("てんき");
+		expect(ja.lemmas["天気"]?.senses[0]?.ru.length).toBeGreaterThan(0);
+	});
+
+	it("китайский на настоящих данных: 學習 — упрощённая запись, пиньинь, русское слово; 学习 ведёт к нему", () => {
+		const zh = bundleOf("zh");
+		const xuexi = zh.lemmas["學習"];
+		expect(xuexi?.simp).toBe("学习");
+		expect(xuexi?.read).toBe("xuéxí");
+		expect(xuexi?.senses.flatMap((s) => s.ru).length).toBeGreaterThan(0);
+		expect(zh.forms["学习"]).toContain("學習");
+	});
+
+	it("тайский на настоящих данных: ดื่ม — IPA и русское слово", () => {
+		const th = bundleOf("th");
+		expect(th.lemmas["ดื่ม"]?.ipa).toBeTruthy();
+		expect(th.lemmas["ดื่ม"]?.senses[0]?.ru).toContain("пить");
 	});
 });

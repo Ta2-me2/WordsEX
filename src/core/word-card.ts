@@ -211,8 +211,8 @@ function withGender(lang: LangCode, head: string, g: string): string {
 
 /**
  * Начальная форма слова с родом для попапа (Я6b): по первой статье с русскими словами, нет таких —
- * по первой. Словосочетание, слово без
- * статьи и лемма, равная слову, без рода, — `null`.
+ * по первой. С чтением у японского и китайского (Я9b). Словосочетание, слово без статьи и лемма,
+ * равная слову, без рода и чтения, — `null`.
  */
 export function lemmaLine(
 	word: string,
@@ -221,10 +221,12 @@ export function lemmaLine(
 ): string | null {
 	const entry = mainEntry(entries);
 	if (!entry || /\s/.test(word.trim())) return null;
-	const head = spelling(entry, lang);
+	const head = spelling(entry, lang, word);
 	// Род — только у существительного: у `sein` он от «das Sein», а первым идёт глагол.
 	if (entry.g && entry.pos[0] === "noun")
 		return withGender(lang, head, entry.g);
+	// Чтение (Я9b) — всегда: `飲む · のむ`, `学习 · xuéxí`.
+	if (entry.read) return `${head} · ${entry.read}`;
 	return langKey(lang, head) === langKey(lang, word) ? null : head;
 }
 

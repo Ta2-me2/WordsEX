@@ -1,5 +1,6 @@
 // Словари с нуля: npm run dictionary. Английский EN→RU (этап 13) — `public/dictionary.json.gz`,
-// 27 языков с пробелами (Я5) — `public/dictionaries/<язык>.json.gz`, всё за один проход дампа.
+// 27 языков с пробелами (Я5), японский, китайский и тайский (Я9b) — `public/dictionaries/<язык>.json.gz`,
+// всё за один проход дампа.
 // `--fresh` — скачать дамп заново; `--only de,fr` — только эти языки (английский не пишется).
 // Дамп английского Викисловаря от kaikki.org (2,9 ГБ) лежит в ~/.words-ex/cache, в репозиторий
 // не попадает. Файл английских статей kaikki помечен устаревшим, поэтому берём сырой дамп
@@ -28,9 +29,9 @@ const DUMP = join(CACHE, "raw-wiktextract-data.jsonl.gz");
 const OUT = "public/dictionary.json.gz";
 const META = "public/dictionary.meta.json";
 const LANG_DIR = "public/dictionaries";
-/** Бюджет (DECISIONS п. 271): язык — не больше 8 МБ gzip, все словари с английским — 70 МБ. */
+/** Бюджет (DECISIONS п. 271): язык — не больше 8 МБ gzip, все словари с английским — 85 МБ (п. 290). */
 const MAX_LANG_BYTES = 8 * 1024 * 1024;
-const MAX_ALL_BYTES = 70 * 1024 * 1024;
+const MAX_ALL_BYTES = 85 * 1024 * 1024;
 
 const onlyArg = process.argv.indexOf("--only");
 const ONLY = onlyArg > 0 ? process.argv[onlyArg + 1]?.split(",") : undefined;
@@ -196,7 +197,7 @@ console.info(rows.join("\n"));
 console.info(`Готово за ${seconds()}: всего ${mb(total)}`);
 if (over.length || total > MAX_ALL_BYTES) {
 	console.error(
-		`Сверх бюджета (8 МБ на язык, 70 МБ всего): ${[...over, `всего ${mb(total)}`].join(", ")}`,
+		`Сверх бюджета (8 МБ на язык, 85 МБ всего): ${[...over, `всего ${mb(total)}`].join(", ")}`,
 	);
 	process.exitCode = 1;
 }

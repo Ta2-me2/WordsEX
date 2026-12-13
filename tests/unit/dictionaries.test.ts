@@ -207,6 +207,8 @@ describe("состояния словарей из хранилища", () => {
 				de: { state: "loading", done: 1.7 },
 				fr: { state: "ready", extra: 1 },
 				en: { state: "ready" },
+				// Не язык Words; ja — с Я9b язык со словарём.
+				xx: { state: "ready" },
 				ja: { state: "ready" },
 				es: { state: "loading" },
 				it: "ready",
@@ -215,6 +217,7 @@ describe("состояния словарей из хранилища", () => {
 		).toEqual({
 			de: { state: "loading", done: 1 },
 			fr: { state: "ready" },
+			ja: { state: "ready" },
 			pt: { state: "none" },
 		});
 		expect(dictStatesOf(undefined)).toEqual({});

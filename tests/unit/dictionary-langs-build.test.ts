@@ -31,10 +31,9 @@ const bundle = (lang: LangCode, list?: LangWiktEntry[]) => {
 };
 
 describe("словари языков (Я5)", () => {
-	it("языки со словарём — 31 без английского, японского, китайского и тайского", () => {
-		expect(DICT_LANGS).toEqual(
-			LANG_CODES.filter((c) => !["en", "ja", "zh", "th"].includes(c)),
-		);
+	it("языки со словарём — все языки Words, кроме английского (30, с ja, zh, th — Я9b)", () => {
+		expect(DICT_LANGS).toEqual(LANG_CODES.filter((c) => c !== "en"));
+		expect(DICT_LANGS).toHaveLength(30);
 	});
 
 	it("вид — как у английского: леммы по ключу и формы → леммы; чужой язык не попадает", () => {
