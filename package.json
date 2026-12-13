@@ -1,6 +1,6 @@
 {
 	"name": "words-ex",
-	"version": "0.0.0",
+	"version": "1.0.0",
 	"description": "Words EX — смотреть сериалы на английском на слух и уносить слова в Words",
 	"private": true,
 	"type": "module",
