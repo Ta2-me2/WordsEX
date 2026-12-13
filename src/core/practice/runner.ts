@@ -84,7 +84,8 @@ export interface PracticeRunner {
 	/** Убрать слово на всём видео. */
 	muteWord(word: number): void;
 	setBox(box: number, text: string): void;
-	fill(box: number, words: readonly string[]): void;
+	/** `stay` — набор через IME (Я9c): фокус на последнем слове. */
+	fill(box: number, words: readonly string[], stay?: boolean): void;
 	frame(ms: number): void;
 	/** Вкладка на фоне: кадров нет, только редкий `timeupdate`. */
 	background(ms: number, rate: number): void;
@@ -254,7 +255,8 @@ export function createPracticeRunner(deps: {
 				at: now(),
 			}),
 		setBox: (box, text) => dispatch({ type: "setBox", box, text }),
-		fill: (box, words) => dispatch({ type: "fill", box, words }),
+		fill: (box, words, stay) =>
+			dispatch({ type: "fill", box, words, ...(stay && { stay }) }),
 		frame(ms) {
 			if (stopped || scrubbing) return;
 			if (!ad.peek() && game.peek().stage.kind === "start") place.value = ms;

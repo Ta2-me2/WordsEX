@@ -118,3 +118,17 @@ describe("напевки не в английском", () => {
 		expect(soundsOf(wordsOf("la da dee"))).toEqual(new Set([0, 1]));
 	});
 });
+
+describe("напев письмом без пробелов (Я9c)", () => {
+	it("`ラララ`, `ららら`, `啦啦啦` — напев; `ララ` в «ララ・ランド» и обычные слова — нет", () => {
+		// Segmenter делит напев на знаки: `ラ|ラ|ラ`, `啦|啦|啦`; хирагану склеивает в одно слово.
+		expect(wordsOf("ラララ")).toEqual(["ラ", "ラ", "ラ"]);
+		expect([...soundsOf(wordsOf("ラララ"), "ja")]).toEqual([0, 1, 2]);
+		expect([...soundsOf(wordsOf("ららら"), "ja")]).toEqual([0]);
+		expect([...soundsOf(wordsOf("啦啦啦"), "zh")]).toEqual([0, 1, 2]);
+		expect([...soundsOf(wordsOf("ラララ、愛してる"), "ja")]).toEqual([0, 1, 2]);
+		expect(soundsOf(wordsOf("ララ・ランド"), "ja").size).toBe(0);
+		expect(soundsOf(wordsOf("日本語を勉強しています"), "ja").size).toBe(0);
+		expect(isFiller(wordsOf("ラララ"), "ja")).toBe(true);
+	});
+});

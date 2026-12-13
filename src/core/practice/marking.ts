@@ -4,6 +4,8 @@ import type { LangCode } from "../languages";
 // Проверка диктанта (F16): порт DictationCheck из Words плюс допуски песен (DECISIONS п. 249).
 // Допуски песен — числа словами, `'cause`, `ok`, `lovin'` — английские (Я8a): у других языков
 // верно только то же слово, без регистра, пунктуации и апострофа; диакритика — «почти».
+// Японский, китайский, тайский (Я9c, DECISIONS п. 291): сравнение по знакам — кана вместо иероглифов
+// неверна; знаки при буквах (дакутэн, тоны, матры) считаются, без них — «почти».
 
 export type Mark = "right" | "almost" | "wrong" | "missing";
 
@@ -33,12 +35,16 @@ export interface Fill {
 export const wordsOf = (text: string): string[] =>
 	tokenize(text).map((token) => token.text);
 
-/** Вид слова для сравнения: регистр, пунктуация и апостроф не важны. */
+/**
+ * Вид слова для сравнения: регистр, пунктуация и апостроф не важны. NFKC — цифры и латиница полной
+ * ширины равны обычным (`１２３` = 123). Знаки при буквах (`\p{M}`: тайские огласовки и тоны,
+ * матры хинди) — часть слова (Я9c): без них ответ «почти», а не «верно».
+ */
 export function compared(word: string): string {
 	const letters = word
-		.normalize("NFC")
+		.normalize("NFKC")
 		.toLowerCase()
-		.match(/[\p{L}\p{N}]/gu);
+		.match(/[\p{L}\p{N}\p{M}]/gu);
 	return letters?.join("") ?? "";
 }
 

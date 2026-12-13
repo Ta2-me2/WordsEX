@@ -125,7 +125,9 @@ function inBox(
 
 /** Что сделать по клавише; `null` — не трогать. */
 export function keyAction(event: Press, ctx: KeyContext): KeyAction | null {
-	if (event.isComposing) return null;
+	// Клавиши IME (Я9c): Enter и пробел, которыми выбирают иероглиф, стрелки по вариантам — его.
+	// Chrome помечает их `isComposing`, а иногда — только `key: "Process"` (код 229).
+	if (event.isComposing || event.key === "Process") return null;
 	const writing = ctx.screen === "write";
 	if (event.metaKey || event.ctrlKey || event.altKey) {
 		const alone = event.altKey && !event.metaKey && !event.ctrlKey;

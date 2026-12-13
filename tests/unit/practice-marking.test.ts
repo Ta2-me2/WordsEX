@@ -332,3 +332,89 @@ describe("другие языки (Я8a)", () => {
 		});
 	});
 });
+
+describe("японский, китайский, тайский (Я9c)", () => {
+	const marks = (phrase: string, boxes: string[], lang: "ja" | "zh" | "th") => {
+		const words = wordsOf(phrase);
+		return markAnswer(words, every(words), boxes, lang).words.map(
+			(w) => w.mark,
+		);
+	};
+
+	it("тот же текст — верно, слово за словом", () => {
+		expect(
+			marks(
+				"日本語を勉強しています。",
+				["日本語", "を", "勉強", "しています"],
+				"ja",
+			),
+		).toEqual(["right", "right", "right", "right"]);
+		expect(marks("我今天去学校。", ["我", "今天", "去", "学校"], "zh")).toEqual(
+			["right", "right", "right", "right"],
+		);
+		expect(marks("ฉันชอบกินข้าว", ["ฉัน", "ชอบ", "กิน", "ข้าว"], "th")).toEqual([
+			"right",
+			"right",
+			"right",
+			"right",
+		]);
+	});
+
+	it("кана вместо иероглифов — неверно (решение пользователя 12.12.2026); другой иероглиф — неверно", () => {
+		expect(sameWord("べんきょう", "勉強", "ja")).toBe(false);
+		expect(marks("勉強", ["べんきょう"], "ja")).toEqual(["wrong"]);
+		expect(marks("学习", ["学刁"], "zh")).toEqual(["wrong"]);
+	});
+
+	it("дакутэн — «почти»: が против か", () => {
+		expect(marks("が", ["か"], "ja")).toEqual(["almost"]);
+		expect(marks("ドア", ["トア"], "ja")).toEqual(["almost"]);
+	});
+
+	it("цифры и латиница полной ширины равны обычным", () => {
+		expect(compared("１２３")).toBe("123");
+		expect(sameWord("１２３", "123", "ja")).toBe(true);
+		expect(sameWord("ＴＶ", "tv", "ja")).toBe(true);
+	});
+
+	it("знаки при буквах считаются: тайский без тона и хинди без матры — «почти», а не «верно»", () => {
+		expect(compared("ไม่")).toBe("ไม่");
+		expect(marks("ไม่", ["ไม"], "th")).toEqual(["almost"]);
+		expect(marks("ข้าว", ["ขาว"], "th")).toEqual(["almost"]);
+		expect(sameWord("किताब", "कताब", "en")).toBe(false);
+	});
+
+	it("вся фраза в первой клетке раскладывается по словам", () => {
+		expect(
+			marks("日本語を勉強しています。", ["日本語を勉強しています"], "ja"),
+		).toEqual(["right", "right", "right", "right"]);
+		expect(marks("我今天去学校。", ["我今天去学校"], "zh")).toEqual([
+			"right",
+			"right",
+			"right",
+			"right",
+		]);
+	});
+
+	it("«A Letter» даёт следующий знак, «A Word» — слово", () => {
+		const words = wordsOf("日本語を勉強しています。");
+		const asked = every(words);
+		expect(giveLetter(words, asked, [], "ja")).toEqual({
+			index: 0,
+			text: "日",
+		});
+		expect(giveLetter(words, asked, ["日"], "ja")).toEqual({
+			index: 0,
+			text: "日本",
+		});
+		expect(giveWord(words, asked, ["日本語", "を"], "ja")).toEqual({
+			index: 2,
+			text: "勉強",
+		});
+	});
+
+	it("подсказка — по знакам", () => {
+		expect(drawHint("firstLetter", "勉強")).toBe("勉·");
+		expect(drawHint("length", "しています")).toBe("·····");
+	});
+});

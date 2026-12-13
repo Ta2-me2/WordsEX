@@ -2,6 +2,7 @@
 import { signal } from "@preact/signals";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Subtitles } from "../../src/core/episode-status";
+import type { LangCode } from "../../src/core/languages";
 import { buildDeck } from "../../src/core/practice/deck";
 import type { PracticeRow, SavedRun } from "../../src/core/practice/memory";
 import { createPracticeRunner } from "../../src/core/practice/runner";
@@ -32,6 +33,8 @@ function setup(
 		pack?: PackState;
 		/** Ключ ИИ есть (Д6). */
 		ai?: boolean;
+		/** Язык колоды (Я9c). */
+		lang?: LangCode;
 	} = {},
 ) {
 	const { asr = false, texts = ["Red cats sleep.", "Blue dogs."] } = opts;
@@ -97,6 +100,7 @@ function setup(
 				repeats: settings.value.peek().repeats,
 				level: settings.value.peek().level,
 				asr,
+				...(opts.lang && { lang: opts.lang }),
 			}),
 		settings,
 		runner,
@@ -1109,5 +1113,95 @@ describe("перевод фразы", () => {
 		]);
 		await s.key("ArrowUp", { altKey: true });
 		expect(s.get("translation")?.title).toContain("Free Chrome translation");
+	});
+});
+
+describe("японский и китайский клип: ввод через IME (Я9c)", () => {
+	// Как IME в Chrome: `compositionstart`, `input` с `isComposing`, Enter выбора — тоже с ним,
+	// в конце `compositionend`.
+	async function compose(
+		s: Awaited<ReturnType<typeof play>>,
+		steps: string[],
+		final: string,
+	) {
+		const el = s.active();
+		el.dispatchEvent(
+			new CompositionEvent("compositionstart", { bubbles: true }),
+		);
+		for (const text of steps) {
+			el.value = text;
+			el.dispatchEvent(
+				new InputEvent("input", { bubbles: true, isComposing: true }),
+			);
+			await tick();
+		}
+		const enter = await s.key("Enter", { isComposing: true });
+		const space = await s.key(" ", { isComposing: true });
+		// Chrome: последний `input` набора — с итоговым текстом и `isComposing`, потом `compositionend`.
+		el.value = final;
+		el.dispatchEvent(
+			new InputEvent("input", { bubbles: true, isComposing: true }),
+		);
+		el.dispatchEvent(
+			new CompositionEvent("compositionend", { bubbles: true, data: final }),
+		);
+		await tick();
+		return { enter, space };
+	}
+
+	it("посреди набора клетка не меняется и не проверяется; фраза одним набором раскладывается по клеткам", async () => {
+		const s = await play({
+			texts: ["日本語を勉強しています。", "コーヒーを飲みました。"],
+			lang: "ja",
+		});
+		expect(s.boxes()).toHaveLength(4);
+		const { enter, space } = await compose(
+			s,
+			["に", "にほんご", "日本語を"],
+			"日本語を勉強しています",
+		);
+		// Enter и пробел у IME: браузер отдаёт их ему, проверки нет.
+		expect(enter).toBe(false);
+		expect(space).toBe(false);
+		expect(s.get("marked")).toBeNull();
+		expect(s.values()).toEqual(["日本語", "を", "勉強", "しています"]);
+		await s.key("Enter");
+		expect(s.text("verdict")).not.toBe("");
+		expect(s.shadow.querySelectorAll('[data-mark="right"]').length).toBe(4);
+	});
+
+	it("фраза кусками: кусок кончился посреди слова — фокус на нём, следующий кусок дописывает слово", async () => {
+		const s = await play({
+			texts: ["日本語を勉強しています。", "コーヒーを飲みました。"],
+			lang: "ja",
+		});
+		await compose(s, ["にほんご"], "日本語を");
+		expect(s.values()).toEqual(["日本語", "を", "", ""]);
+		expect(s.active()).toBe(s.boxes()[1]);
+		await compose(s, ["べんきょう"], "を勉強し");
+		expect(s.values()).toEqual(["日本語", "を", "勉強", "し"]);
+		expect(s.active()).toBe(s.boxes()[3]);
+		await compose(s, ["ています"], "しています");
+		expect(s.values()).toEqual(["日本語", "を", "勉強", "しています"]);
+		await s.key("Enter");
+		expect(s.shadow.querySelectorAll('[data-mark="right"]').length).toBe(4);
+	});
+
+	it("одно слово набором — остаётся в своей клетке", async () => {
+		const s = await play({ texts: ["我今天去学校。", "好。"], lang: "zh" });
+		await compose(s, ["wo", "我"], "我");
+		expect(s.values()).toEqual(["我", "", "", ""]);
+		expect(s.active()).toBe(s.boxes()[0]);
+	});
+});
+
+describe("ширина клетки (Я9c)", () => {
+	it("знак полной ширины шире латинской буквы; потолок прежний", async () => {
+		const { boxWidth } = await import("../../src/core/practice/ui/WordBox");
+		expect(boxWidth("ab")).toBe(62);
+		expect(boxWidth("しています")).toBe(5 * 26 + 26);
+		expect(boxWidth("勉強")).toBeGreaterThan(boxWidth("ab"));
+		expect(boxWidth("日本語を勉強しています日本語を勉強")).toBe(260);
+		expect(boxWidth("abcdefgh")).toBe(8 * 16 + 26);
 	});
 });

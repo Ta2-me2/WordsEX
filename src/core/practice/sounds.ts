@@ -21,6 +21,28 @@ const SOUND =
 // Слоги напева: поодиночке бывают словом (`LA`).
 const SYLLABLE = /^(?:l+a+|n+a+|d+a+|d+o{2,}|b+a+)$/i;
 
+// Напев письмом без пробелов (Я9c): один слог каны три раза и больше (`ラララ`, `ららら`),
+// китайское `啦啦`. Два слога каны — слово (`ララ` в «ララ・ランド»). Segmenter обычно делит напев
+// на знаки (`ラ|ラ|ラ`), поэтому считается и серия одинаковых слов из одного знака.
+const CJK_SOUND =
+	/^(?:([\p{Script=Hiragana}\p{Script=Katakana}])\1{2,}ー*|啦{2,})$/u;
+const CJK_SYLLABLE = /^(?:[\p{Script=Hiragana}\p{Script=Katakana}]ー*|啦)$/u;
+
+/** Номера слов в сериях одного знака каны (от трёх) или `啦` (от двух). */
+function cjkRuns(plain: readonly string[]): Set<number> {
+	const out = new Set<number>();
+	let start = 0;
+	for (let i = 1; i <= plain.length; i++) {
+		const word = plain[start] ?? "";
+		if (i < plain.length && plain[i] === word) continue;
+		const need = word === "啦" ? 2 : 3;
+		if (CJK_SYLLABLE.test(word) && i - start >= need)
+			for (let k = start; k < i; k++) out.add(k);
+		start = i;
+	}
+	return out;
+}
+
 const partsOf = (word: string) =>
 	word.split(/[-'’]/).map(compared).filter(Boolean);
 
@@ -53,11 +75,12 @@ export function soundsOf(
 		lang === "en"
 			? (other: string) => SYLLABLE.test(other)
 			: (other: string) => other === word;
-	const found = new Set<number>();
+	const found = cjkRuns(plain);
 	plain.forEach((word, i) => {
 		const chain = partsOf(words[i] ?? "").length > 1;
 		const sound =
 			SOUND.test(word) ||
+			CJK_SOUND.test(word) ||
 			(chain && isFillerWord(words[i] ?? "")) ||
 			(SYLLABLE.test(word) && near(i, syllables(word))) ||
 			(FILLER.test(word) && near(i, (other) => other === word));

@@ -732,6 +732,26 @@ describe("уровни и клетки", () => {
 		});
 		expect(fillBoxes(empty, asked, 1, [])).toEqual({ boxes: empty, focus: 1 });
 	});
+	it("fillBoxes с `stay` (набор IME, Я9c): фокус на последнем слове, лишнее — в последнюю клетку", () => {
+		const asked = [0, 1, 2, 3];
+		const empty = ["", "", "", ""];
+		expect(
+			fillBoxes(empty, asked, 0, ["日本語", "を", "勉強", "し"], true),
+		).toEqual({
+			boxes: ["日本語", "を", "勉強", "し"],
+			focus: 3,
+		});
+		expect(fillBoxes(empty, asked, 1, ["を", "勉強"], true)).toEqual({
+			boxes: ["", "を", "勉強", ""],
+			focus: 2,
+		});
+		expect(
+			fillBoxes(empty, asked, 2, ["勉強", "して", "います"], true),
+		).toEqual({
+			boxes: ["", "", "勉強", "しています"],
+			focus: 3,
+		});
+	});
 	it("пустой ответ и пробелы не проверяются", () => {
 		expect(run(deck, [key("check")], game).game).toBe(game);
 		const spaces = run(deck, [box(1, "   ")], game).game;

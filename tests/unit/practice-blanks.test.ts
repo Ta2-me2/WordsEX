@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blanks } from "../../src/core/practice/blanks";
+import { wordsOf } from "../../src/core/practice/marking";
 
 const eight = ["red", "cats", "chase", "grey", "mice", "past", "old", "barns"];
 
@@ -67,5 +68,21 @@ describe("служебные слова языка фразы (Я8a)", () => {
 			),
 		);
 		expect(asEnglish.size).toBeGreaterThan(1);
+	});
+});
+
+describe("японская и китайская фраза (Я9c)", () => {
+	it("Few — сначала не частицы: служебные слова Я9b спрашиваются последними", () => {
+		const words = wordsOf("日本語を勉強しています。");
+		for (const key of ["a", "b", "c", "d", "e"]) {
+			const asked = blanks(words, "few", key, undefined, "ja");
+			expect(asked).toHaveLength(1);
+			expect(words[asked[0] ?? -1], key).not.toBe("を");
+		}
+		const zh = wordsOf("你吃饭了吗？");
+		for (const key of ["a", "b", "c"]) {
+			const asked = blanks(zh, "few", key, undefined, "zh");
+			expect(asked.map((i) => zh[i])).toEqual(["吃饭"]);
+		}
 	});
 });

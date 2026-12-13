@@ -210,3 +210,34 @@ describe("keyAction", () => {
 		expect(press("k", on("marked"))).toBeNull();
 	});
 });
+
+describe("ввод через IME (Я9c)", () => {
+	it("Enter, пробел и стрелки во время набора — у IME: не проверяют и не двигают клетку", () => {
+		for (const key of [
+			"Enter",
+			"Space",
+			"ArrowUp",
+			"ArrowDown",
+			"ArrowLeft",
+			"ArrowRight",
+			"Tab",
+			"Backspace",
+		])
+			expect(
+				press(key, at({ caretEnd: true, caretStart: true }), {
+					isComposing: true,
+				}),
+				key,
+			).toBeNull();
+	});
+
+	it("клавиша с `key: Process` (код 229) — тоже IME", () => {
+		for (const key of ["Process"])
+			expect(press(key, at({ caretEnd: true }))).toBeNull();
+	});
+
+	it("набор закончен — Enter снова проверяет, пробел снова ведёт в следующую клетку", () => {
+		expect(press("Enter")).toBe("check");
+		expect(press("Space", at({ caretEnd: true }))).toBe("next/end");
+	});
+});

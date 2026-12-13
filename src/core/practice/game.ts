@@ -172,7 +172,7 @@ export type GameEvent =
 	/** Крестик на слове: убрать его на всём видео. */
 	| { type: "muteWord"; word: number; nowMs: number; at: number }
 	| { type: "setBox"; box: number; text: string }
-	| { type: "fill"; box: number; words: readonly string[] }
+	| { type: "fill"; box: number; words: readonly string[]; stay?: boolean }
 	| { type: "letter" | "word" | "meaning" | "showMe" | "iWasRight" }
 	| { type: "practiceMissed" | "nextRound"; at: number }
 	| { type: "stop" };
@@ -689,20 +689,35 @@ function mute(
 		: to(now, { ...stage, turn: next }, [why]);
 }
 
-/** Несколько слов сразу (вставка, пробел): по спрошенным клеткам от `box`; `focus` — куда встать. */
+/**
+ * Несколько слов сразу (вставка, пробел): по спрошенным клеткам от `box`; `focus` — куда встать.
+ * `stay` — набор через IME (Я9c): фокус остаётся на последнем слове, его могут дописывать
+ * (`勉強し` + `ています`); лишние слова не теряются, а уходят в последнюю клетку.
+ */
 export function fillBoxes(
 	boxes: readonly string[],
 	asked: readonly number[],
 	box: number,
 	words: readonly string[],
+	stay = false,
 ): { boxes: string[]; focus: number } {
 	const filled = [...boxes];
 	if (!words.length) return { boxes: filled, focus: box };
 	const places = asked.filter((i) => i >= box);
-	words.slice(0, places.length).forEach((word, k) => {
+	const placed =
+		stay && words.length > places.length && places.length
+			? [
+					...words.slice(0, places.length - 1),
+					words.slice(places.length - 1).join(""),
+				]
+			: words.slice(0, places.length);
+	placed.forEach((word, k) => {
 		filled[places[k] ?? box] = word;
 	});
-	return { boxes: filled, focus: places[words.length] ?? asked.at(-1) ?? box };
+	const focus = stay
+		? places[placed.length - 1]
+		: (places[words.length] ?? asked.at(-1));
+	return { boxes: filled, focus: focus ?? box };
 }
 
 function edit(
@@ -732,6 +747,7 @@ function edit(
 				turn.asked,
 				event.box,
 				event.words,
+				event.stay,
 			);
 			return put({ boxes }, [{ type: "focus", box: focus }]);
 		}

@@ -8730,3 +8730,127 @@ test("Я9b: китайский ролик (zh-Hans) без ключа и без 
 		await context.setOffline(false);
 	});
 });
+
+// Блок Я, этап Я9c: Practice на японском и китайском. Набор через IME — по CDP: Chromium сам шлёт
+// `compositionstart`, `input` с `isComposing` и `compositionend`, как при настоящей раскладке.
+async function compose(page: Page, text: string, keys: string[] = []) {
+	const cdp = await page.context().newCDPSession(page);
+	const letters = Array.from(text);
+	for (let k = 1; k <= letters.length; k++) {
+		const part = letters.slice(0, k).join("");
+		await cdp.send("Input.imeSetComposition", {
+			text: part,
+			selectionStart: part.length,
+			selectionEnd: part.length,
+		});
+	}
+	// Клавиши посреди набора: у IME они выбирают вариант, Chrome шлёт их с `isComposing`. Через
+	// `keyboard.press` нельзя: синтетический Enter вставил бы перевод строки мимо IME.
+	for (const key of keys)
+		await page.evaluate((name) => {
+			let el: Element | null = document.activeElement;
+			while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+			el?.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: name,
+					isComposing: true,
+					bubbles: true,
+					composed: true,
+					cancelable: true,
+				}),
+			);
+		}, key);
+	await cdp.send("Input.insertText", { text });
+	await cdp.detach();
+}
+
+async function composeAnswer(page: Page, text: string) {
+	await waitBox(page);
+	await compose(page, text);
+	await page.keyboard.press("Enter");
+	await expect(gameMarked(page)).toBeVisible();
+}
+
+test("Я9c: японский клип — фраза одним набором IME раскладывается по клеткам; Enter посреди набора не проверяет; дакутэн — «почти»", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["ja"] });
+		const { page } = await openFakeYoutube(context, false, {
+			id: "e2ya-ja",
+			ready: "5 фраз для e2ya-ja (youtube:e2ya-ja:ja.human)",
+		});
+		await enterPractice(page);
+		await page.keyboard.press("Enter");
+		await composeAnswer(page, "最初の行です");
+		await page.keyboard.press("Enter");
+		// Вторая фраза: Enter и пробел во время набора — у IME.
+		await waitBox(page);
+		await expect(gameBoxes(page)).toHaveCount(4);
+		await compose(page, "日本語を勉強しています", ["Enter", " "]);
+		await expect(gameMarked(page)).toHaveCount(0);
+		expect(await boxValues(page)).toEqual([
+			"日本語",
+			"を",
+			"勉強",
+			"しています",
+		]);
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		await expect(
+			gameMarked(page).locator('.word[data-mark="right"]'),
+		).toHaveCount(4);
+		await page.keyboard.press("Enter");
+		// ピ вместо ヒ — «почти».
+		await composeAnswer(page, "コーピーを飲みました");
+		await expect(
+			gameMarked(page).locator('.word[data-mark="almost"]'),
+		).toHaveCount(1);
+		await page.keyboard.press("Enter");
+		// Кусками: второй кусок дописывается к последнему слову первого.
+		await waitBox(page);
+		await compose(page, "四番目の");
+		await compose(page, "行です");
+		await page.keyboard.press("Enter");
+		await expect(gameMarked(page)).toBeVisible();
+		await expect(
+			gameMarked(page).locator('.word:not([data-mark="right"])'),
+		).toHaveCount(0);
+		await page.keyboard.press("Enter");
+		// Кана вместо иероглифов — ошибка.
+		await composeAnswer(page, "ごばんめの行です");
+		await expect(
+			gameMarked(page).locator('.word[data-mark="wrong"]'),
+		).not.toHaveCount(0);
+		await page.keyboard.press("Enter");
+		await expect(gameTotal(page, "phrases")).toHaveText("5");
+		await expect(gameTotal(page, "right")).toHaveText("4");
+	});
+});
+
+test("Я9c: китайский клип — фраза одним набором раскладывается по клеткам, круг до итогов", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["zh"] });
+		const { page } = await openFakeYoutube(context, false, {
+			id: "e2ya-zh",
+			ready: "5 фраз для e2ya-zh (youtube:e2ya-zh:zh-hans.human)",
+		});
+		await enterPractice(page);
+		await page.keyboard.press("Enter");
+		for (const text of [
+			"第一行",
+			"我今天去学校学习中文",
+			"这是什么",
+			"第四行",
+			"第五行",
+		]) {
+			await composeAnswer(page, text);
+			await expect(
+				gameMarked(page).locator('.word:not([data-mark="right"])'),
+			).toHaveCount(0);
+			await page.keyboard.press("Enter");
+		}
+		await expect(gameTotal(page, "phrases")).toHaveText("5");
+		await expect(gameTotal(page, "right")).toHaveText("5");
+	});
+});
