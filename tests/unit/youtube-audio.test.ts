@@ -7,6 +7,7 @@ import {
 	speechLangOf,
 } from "../../src/adapters/platforms/youtube/audio";
 import {
+	type Captions,
 	captionsOf,
 	type PlayerResponse,
 } from "../../src/adapters/platforms/youtube/captions";
@@ -137,12 +138,9 @@ describe("дорожка роликов спайка (готово, когда: 
 		});
 	});
 
+	// «Despacito» (kJQP7kiw5Fk) раньше брался английским по угадыванию; с Н6 — по испанскому
+	// названию, см. «Я10a: ролики живой проверки».
 	it("английские ролики — как раньше", () => {
-		expect(caps("kJQP7kiw5Fk", ["en"])).toMatchObject({
-			kind: "human",
-			lang: "en",
-			reason: "guess",
-		});
 		expect(caps("6C-xmYnZ_Rc", ["en"])).toMatchObject({
 			kind: "human",
 			lang: "en",
@@ -155,6 +153,72 @@ describe("дорожка роликов спайка (готово, когда: 
 			kind: "human",
 			lang: "es",
 			options: ["es", "ko"],
+		});
+	});
+});
+
+// Живая проверка блока Я (Я10a, 13.12.2026): изучаемые en, de, es, fr, it, ja — как у пользователя.
+describe("Я10a: ролики живой проверки", () => {
+	const LEARNING: LangCode[] = ["en", "de", "es", "fr", "it", "ja"];
+
+	it("выбор на роликах, где звук известен, — как в Dia", () => {
+		// Третье — озвучка, что играла в Dia.
+		const picks: [string, Partial<Captions>, LangCode?][] = [
+			["lrrBNFqG1oI", { kind: "human", lang: "de", reason: "speech" }],
+			["mECAxJYzj0Y", { kind: "human", lang: "es", reason: "speech" }],
+			["mvnEsr64MWg", { kind: "asr", lang: "es", reason: "speech" }],
+			["A3LnSY76m6E", { kind: "asr", lang: "es", reason: "speech" }, "es"],
+			["e_9R40bGGtA", { kind: "human", lang: "fr", reason: "speech" }],
+			["KdOY_aGZ1b8", { kind: "asr", lang: "fr", reason: "speech" }],
+			["ur7munIHQUA", { kind: "asr", lang: "it", reason: "speech" }],
+			// 24 дорожки от людей и одна ASR `ja`: звук японский по ASR.
+			["dtAvmNUriDY", { kind: "human", lang: "ja", reason: "speech" }],
+			["0kAYCBSfqAA", { kind: null, reason: "no-tracks", original: "de" }],
+		];
+		for (const [id, want, playing] of picks)
+			expect(caps(id, LEARNING, playing), id).toMatchObject(want);
+	});
+
+	it("Н6: звук неизвестен, дорожек от людей несколько — язык названия и описания", () => {
+		// Итальянский влог с дорожками en fr de it pt es: раньше брался de, первый по каталогу.
+		expect(caps("7agOsCw71b4", LEARNING)).toMatchObject({
+			kind: "human",
+			lang: "it",
+			speechLang: "it",
+			reason: "speech",
+		});
+	});
+
+	it("Н6: язык названия не среди изучаемых — нет субтитров на ваших языках", () => {
+		expect(caps("7agOsCw71b4", ["en", "de"])).toMatchObject({
+			kind: null,
+			reason: "not-mine",
+		});
+		// «Despacito»: испанское название и описание, английские дорожки — перевод песни.
+		expect(caps("kJQP7kiw5Fk", ["en"])).toMatchObject({
+			kind: null,
+			reason: "not-mine",
+		});
+		expect(caps("kJQP7kiw5Fk", ["en", "es"])).toMatchObject({
+			kind: "human",
+			lang: "es",
+			reason: "speech",
+		});
+	});
+
+	it("Н6: у языка названия нет дорожки — прежнее правило, первый изучаемый по каталогу", () => {
+		// Китайский влог для изучающих китайский: название и описание английские, дорожки en нет.
+		expect(caps("oLHfnK9IVZs", LEARNING)).toMatchObject({
+			kind: "human",
+			lang: "de",
+			reason: "guess",
+		});
+	});
+
+	it("Н6: выбор в панели сильнее языка названия", () => {
+		expect(caps("7agOsCw71b4", LEARNING, null, "de")).toMatchObject({
+			lang: "de",
+			reason: "chosen",
 		});
 	});
 });

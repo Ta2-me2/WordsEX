@@ -44,8 +44,7 @@ import {
 } from "../core/display";
 import {
 	type EpisodeLang,
-	missingText,
-	originalText,
+	playerNotices,
 	watchEpisode,
 } from "../core/episode-status";
 import {
@@ -272,23 +271,14 @@ export default defineContentScript({
 				...(original && { original }),
 			};
 		});
-		// Субтитров нет или сломались (F1): сказать в плеере, а не только в панели.
+		// Субтитров нет или сломались (F1), оригинал на изучаемом языке, а звучит дубляж (п. 264):
+		// сказать в плеере, а не только в панели. Друг за другом, каждое — раз на видео (Я10a).
+		const notices = playerNotices();
 		effect(() => {
-			const text =
-				tab.enabled.value && !practice.value
-					? missingText(subtitles.value, lang.value)
-					: null;
-			if (text) notice(`Words EX: ${text}`);
-		});
-		// Оригинал на изучаемом языке, а звучит дубляж (п. 264): подсказать переключить озвучку.
-		let hinted: string | null = null;
-		effect(() => {
-			const text =
-				tab.enabled.value && !practice.value ? originalText(lang.value) : null;
-			const key = text && `${lang.value?.videoKey}:${text}`;
-			if (!text || key === hinted) return;
-			hinted = key;
-			notice(`Words EX: ${text}`);
+			if (!tab.enabled.value) return notices.reset();
+			if (practice.value) return;
+			for (const text of notices(subtitles.value, lang.value))
+				notice(`Words EX: ${text}`);
 		});
 		const practiceSettings = createPracticeSettings(extensionSettings(), (cb) =>
 			onSettingsChange([PRACTICE_KEY], cb),

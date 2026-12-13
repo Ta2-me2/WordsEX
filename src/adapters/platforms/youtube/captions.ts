@@ -1,4 +1,5 @@
-import type { LangCode } from "../../../core/languages";
+import { type LangCode, langOfCode } from "../../../core/languages";
+import { langOfText } from "../../../core/text-lang";
 import type { PickReason } from "../../../core/track-pick";
 import { type AudioResponse, originalAudioLang, speechLangOf } from "./audio";
 import type { VideoDetails } from "./meta";
@@ -31,10 +32,45 @@ export interface Captions {
 
 /** `getPlayerResponse()`: только то, что нам нужно. */
 export interface PlayerResponse extends AudioResponse {
-	videoDetails?: VideoDetails & { isLive?: boolean; isUpcoming?: boolean };
+	videoDetails?: VideoDetails & {
+		isLive?: boolean;
+		isUpcoming?: boolean;
+		shortDescription?: string;
+	};
 	captions?: {
 		playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] };
 	};
+}
+
+/** Сколько знаков описания смотрим: в начале — о самом видео, дальше — ссылки, соцсети, реклама. */
+const DESCRIPTION_SAMPLE = 500;
+const LINK = /\S*(?:https?:\/\/|www\.)\S*/g;
+
+/**
+ * Язык видео: язык звука (п. 263, 264). Звук не узнать, а дорожек от людей на разных языках
+ * несколько (Я10a, Н6) — язык названия и начала описания, если у видео есть дорожка на нём. Иначе
+ * `null`: дорожку выберет прежнее правило — первый изучаемый по каталогу.
+ */
+export function videoLangOf(
+	response: PlayerResponse | undefined,
+	playing: LangCode | null,
+): LangCode | null {
+	const speech = speechLangOf(response, playing);
+	if (speech) return speech;
+	const tracks =
+		response?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+	const langs = (list: readonly CaptionTrack[]) =>
+		new Set(list.map((t) => langOfCode(t.languageCode)).filter(Boolean));
+	if (langs(tracks.filter((t) => t.kind !== "asr")).size < 2) return null;
+	const details = response?.videoDetails;
+	const text = [
+		details?.title ?? "",
+		(details?.shortDescription ?? "").slice(0, DESCRIPTION_SAMPLE),
+	]
+		.join("\n")
+		.replace(LINK, " ");
+	const lang = langOfText(text);
+	return lang && langs(tracks).has(lang) ? lang : null;
 }
 
 /**
@@ -52,7 +88,7 @@ export function captionsOf(
 	const seconds = Number(details.lengthSeconds);
 	const tracks =
 		response?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
-	const speech = speechLangOf(response, playing);
+	const speech = videoLangOf(response, playing);
 	const original = originalAudioLang(response);
 	const pick = pickYoutubeTrack(tracks, speech, prefs);
 	const live = details.isLive || details.isUpcoming;

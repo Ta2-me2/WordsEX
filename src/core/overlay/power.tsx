@@ -569,14 +569,20 @@ export function mountPowerButton(
 	// Вспышка с новым состоянием после кнопки или E: значок маленький, режим по нему не видно.
 	const flash = signal<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	// Сообщение (F1) не перебивает вспышку режима после клика: ждёт её конца.
+	// Сообщение (F1) не перебивает вспышку режима после клика и другое сообщение: ждёт в очереди
+	// (Я10a, Н1: «нет субтитров на ваших языках» стирала подсказку об оригинале). Повтор того же — нет.
 	let touching = false;
-	let queued: string | null = null;
+	let noticing: string | null = null;
+	const queue: string[] = [];
 	const showNotice = (text: string) => {
 		flash.value = text;
+		noticing = text;
 		clearTimeout(timer);
 		timer = setTimeout(() => {
 			flash.value = null;
+			noticing = null;
+			const next = queue.shift();
+			if (next) showNotice(next);
 		}, NOTICE_MS);
 	};
 	let seen = power.touched.peek();
@@ -585,14 +591,19 @@ export function mountPowerButton(
 		const label = powerText(power);
 		if (touched === seen) return;
 		seen = touched;
+		// Вспышка режима важнее: показанное сообщение ждёт её конца, а если EX выключили — пропадает
+		// вместе с очередью (Я10a: подсказку об оригинале стирал второй клик по кнопке).
+		if (!power.enabled.peek()) queue.length = 0;
+		else if (noticing) queue.unshift(noticing);
+		noticing = null;
 		flash.value = label;
 		touching = true;
 		clearTimeout(timer);
 		timer = setTimeout(() => {
 			touching = false;
 			flash.value = null;
-			if (queued) showNotice(queued);
-			queued = null;
+			const next = queue.shift();
+			if (next) showNotice(next);
 		}, FLASH_MS);
 	});
 
@@ -623,7 +634,8 @@ export function mountPowerButton(
 	return {
 		button,
 		notice(text) {
-			if (touching) queued = text;
+			if (text === noticing || queue.includes(text)) return;
+			if (touching || noticing) queue.push(text);
 			else showNotice(text);
 		},
 		setAskSpace(px) {

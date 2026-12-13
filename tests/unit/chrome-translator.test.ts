@@ -214,5 +214,16 @@ describe("createChromePack", () => {
 			stubPairs(["de-en", "en-ru"]);
 			expect(await createChromePack().downloadMb?.(DE_RU)).toBe(0);
 		});
+
+		// Я10a, Н8: Chrome назвал de→ru доступной, а de→en — «downloadable»; скачивание de→en заняло
+		// полсекунды — пакет немецкого уже был. Язык из доступной пары вкладки — в счёт не идёт.
+		it("Н8: язык уже был в доступной паре вкладки — его ногу не считаем", async () => {
+			stubPairs(["de-ru"]);
+			const pack = createChromePack();
+			expect(await pack.downloadMb?.(DE_EN)).toBe(80);
+			expect(await pack.availability(DE_RU)).toBe("available");
+			expect(await pack.downloadMb?.(DE_EN)).toBe(0);
+			expect(await pack.downloadMb?.({ from: "fr", to: "en" })).toBe(80);
+		});
 	});
 });

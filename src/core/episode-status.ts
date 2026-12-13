@@ -124,6 +124,43 @@ export function originalText(
 	);
 }
 
+/**
+ * Сообщения о субтитрах поверх плеера (F1, п. 264): на каждое изменение — тексты, что сказать сейчас.
+ * Одно и то же на видео — один раз, пока не появилась дорожка (Я10a). «Субтитров нет», когда выбор
+ * языка уже нашёл дорожку, — прежнее состояние, ещё до смены озвучки (Н2): молчим. Подсказка об
+ * оригинале — тоже раз на видео; оба сообщения идут друг за другом (Н1). `reset` — EX выключили.
+ */
+export function playerNotices(): ((
+	subtitles: Subtitles,
+	lang: EpisodeLang | null | undefined,
+) => string[]) & { reset(): void } {
+	let missing: string | null = null;
+	let hinted: string | null = null;
+	const next = (subtitles: Subtitles, lang: EpisodeLang | null | undefined) => {
+		const out: string[] = [];
+		const video = lang?.videoKey ?? "";
+		if (subtitles.kind === "track") missing = null;
+		const stale = subtitles.kind === "none" && !!lang?.current;
+		const text = stale ? null : missingText(subtitles, lang);
+		if (text && `${video}:${text}` !== missing) {
+			missing = `${video}:${text}`;
+			out.push(text);
+		}
+		const hint = originalText(lang);
+		if (hint && `${video}:${hint}` !== hinted) {
+			hinted = `${video}:${hint}`;
+			out.push(hint);
+		}
+		return out;
+	};
+	return Object.assign(next, {
+		reset() {
+			missing = null;
+			hinted = null;
+		},
+	});
+}
+
 /** Прогресс перевода (F4): кто переводит и сколько готово, или почему не переводит. */
 export function translationText(status: EpisodeStatus): string | null {
 	const { subtitles, translation: state, translated, fallback } = status;

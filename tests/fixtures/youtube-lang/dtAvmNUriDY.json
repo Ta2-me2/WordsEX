@@ -1,0 +1,94 @@
+{
+	"videoDetails": {
+		"videoId": "dtAvmNUriDY",
+		"title": "A Day in Tokyo | Japanese Listening Practice"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "ar"
+				},
+				{
+					"languageCode": "bn"
+				},
+				{
+					"languageCode": "my"
+				},
+				{
+					"languageCode": "zh-Hant"
+				},
+				{
+					"languageCode": "hr"
+				},
+				{
+					"languageCode": "cs"
+				},
+				{
+					"languageCode": "da"
+				},
+				{
+					"languageCode": "en"
+				},
+				{
+					"languageCode": "fr"
+				},
+				{
+					"languageCode": "de"
+				},
+				{
+					"languageCode": "id"
+				},
+				{
+					"languageCode": "it"
+				},
+				{
+					"languageCode": "ja"
+				},
+				{
+					"languageCode": "ja",
+					"kind": "asr"
+				},
+				{
+					"languageCode": "ko"
+				},
+				{
+					"languageCode": "no"
+				},
+				{
+					"languageCode": "fa"
+				},
+				{
+					"languageCode": "pt"
+				},
+				{
+					"languageCode": "si"
+				},
+				{
+					"languageCode": "es"
+				},
+				{
+					"languageCode": "sv"
+				},
+				{
+					"languageCode": "th"
+				},
+				{
+					"languageCode": "tr"
+				},
+				{
+					"languageCode": "vi"
+				}
+			]
+		}
+	},
+	"audioTrack": {
+		"id": "und",
+		"Vb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

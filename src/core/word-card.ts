@@ -17,8 +17,9 @@ export type WordCard =
 	// Переводить нечего (артикль): пометка вместо перевода.
 	| { kind: "note"; word: string; note: string }
 	// Статьи нет — слово даст Translator (SPEC §5 «Словарь»). `lemma` — начальная форма из словаря
-	// языка, когда переводов на языке значений у словаря нет (Я6b).
-	| { kind: "unknown"; word: string; lemma?: string };
+	// языка, когда переводов на языке значений у словаря нет (Я6b). `gloss` — английское значение той
+	// же статьи (Я10a, Н7): его видно, пока переводчик не дал строку (недоступен или не скачан).
+	| { kind: "unknown"; word: string; lemma?: string; gloss?: string[] };
 
 export const MAX_WORDS = 3;
 // Переводы длиннее — обороты из таблицы переводов («поставить в тупик»): в попап — только если больше нечего.
@@ -153,8 +154,10 @@ function baseCard(
 		words.push(ru);
 		if (words.length === MAX_WORDS) break;
 	}
-	return words.length
-		? { kind: "words", word, words }
+	if (words.length) return { kind: "words", word, words };
+	const english = englishCard(word, entries, learning);
+	return english.kind === "words"
+		? { kind: "unknown", word, gloss: english.words }
 		: { kind: "unknown", word };
 }
 

@@ -95,6 +95,16 @@ describe("карточка немецкого слова (Я6b)", () => {
 		expect(await card("de", "der", "fr")).toMatchObject({ kind: "note" });
 	});
 
+	it("Н7: статья без русских слов — английское значение из неё, строку переводчика ждём", async () => {
+		expect(await card("ja", "駐輪場")).toMatchObject({
+			kind: "unknown",
+			word: "駐輪場",
+			gloss: ["bicycle parking area"],
+		});
+		// Другой язык значений: английские подписи — не его слова.
+		expect(await card("ja", "駐輪場", "fr")).not.toHaveProperty("gloss");
+	});
+
 	it("слова нет в словаре — unknown без строки леммы", async () => {
 		expect(await card("de", "Freizeitaktivitäten")).toEqual({
 			kind: "unknown",

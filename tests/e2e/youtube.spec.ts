@@ -84,8 +84,12 @@ async function openFakeYoutube(
 		}
 		if (url.pathname === "/api/timedtext") {
 			const v = url.searchParams.get("v");
-			// Сбой pot (этап 26): пустое тело вместо субтитров.
-			if (v === "e2pot" || v === "e2dead")
+			// Сбой pot (этап 26): пустое тело вместо субтитров. `e2late` (Я10a, Н4) — пусто без pot.
+			if (
+				v === "e2pot" ||
+				v === "e2dead" ||
+				(v === "e2late" && !url.searchParams.get("pot"))
+			)
 				return route.fulfill({ contentType: "application/json", body: "" });
 			// Блок Я (Я2a): немецкие реплики по `lang=de`, испанские и французские (Я4a) — по своему.
 			// Я9a: японские и китайские — свои; японский ASR — куски без пробелов.
@@ -4437,6 +4441,30 @@ test("сбой pot и транскрипта: в плеере «субтитры
 	});
 });
 
+test("Я10a Н4: pot пришёл позже ожидания — дорожка грузится заново, «недоступны» сменяют субтитры", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2late",
+			ready: "youtube.main",
+		});
+		// Pot ждали 5 с, json3 без него пуст, транскрипт не дали: «недоступны».
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 10_000 })
+			.toContain("нет подходящих субтитров для e2late");
+		// Плеер прислал свой запрос с pot через 6,5 с: прежде на этом всё и кончалось.
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 10_000 })
+			.toContain("pot пришёл позже — грузим дорожку заново");
+		await expect
+			.poll(() => logs.join("\n"), { timeout: 10_000 })
+			.toContain("5 фраз для e2late");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+	});
+});
+
 test("нет английской дорожки: «субтитров нет», транскрипт не запрашивается", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page, transcriptCalls } = await openFakeYoutube(context, true, {
@@ -7395,6 +7423,53 @@ test("Я2a: смена озвучки посреди видео — дорожк
 	});
 });
 
+test("Я10a Н1, Н2: звучит дубляж без дорожки — оба сообщения в плеере; смена озвучки — без «субтитров нет»", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		// Все вспышки кнопки Words EX по порядку: сообщение могло пропасть, перебитое другим.
+		await context.addInitScript(() => {
+			const seen: string[] = [];
+			(window as unknown as { __flashes: string[] }).__flashes = seen;
+			const watch = () => {
+				const root = document.querySelector("#words-ex-controls")?.shadowRoot;
+				if (!root) return void setTimeout(watch, 50);
+				new MutationObserver(() => {
+					const text = root.querySelector("[data-testid=flash]")?.textContent;
+					if (text && seen.at(-1) !== text) seen.push(text);
+				}).observe(root, {
+					subtree: true,
+					childList: true,
+					characterData: true,
+				});
+			};
+			watch();
+		});
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-dubde",
+			ready: "нет подходящих субтитров для e2ya-dubde",
+		});
+		const flashes = () =>
+			page.evaluate(
+				() => (window as unknown as { __flashes: string[] }).__flashes,
+			);
+		const MISSING =
+			"Words EX: no subtitles in your languages — pick the video language in the Words EX panel";
+		const HINT =
+			"Words EX: Original audio is available (German) — switch to it in the player settings";
+		await expect
+			.poll(flashes, { timeout: 15_000 })
+			.toEqual(expect.arrayContaining([MISSING, HINT]));
+
+		logs.length = 0;
+		await page.evaluate(() =>
+			(window as unknown as { __setAudio(l: string): void }).__setAudio("de"),
+		);
+		await expect.poll(() => logs.join("\n")).toContain(deReady("e2ya-dubde"));
+		await peekCue(page, "Erste Zeile.");
+		expect(await flashes()).not.toContain("Words EX: no subtitles");
+	});
+});
+
 test("Я2a: звучит не изучаемый язык — «нет субтитров на ваших языках», выбор в панели открывает их", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { page, logs } = await openFakeYoutube(context, true, {
@@ -8695,6 +8770,29 @@ test("Я9b: японский ролик без ключа и без сети —
 		await word(page, "を").hover();
 		await expect(popup(page)).toContainText("прямое дополнение");
 		await expect(lemmaLine(page)).toHaveCount(0);
+
+		expect(online).toEqual([]);
+		await context.setOffline(false);
+	});
+});
+
+test("Я10a Н7: японское слово без русских значений, переводчика нет — английское значение статьи", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await fakeTranslator(context, "unavailable");
+		const { page } = await openWithDict(context, "ja", {
+			id: "e2ya-ja",
+			ready: "5 фраз для e2ya-ja (youtube:e2ya-ja:ja.human)",
+		});
+		const online = await goOffline(context);
+
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 11500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("四番目の行です。");
+		// У «番目» в словаре только английская подпись: раньше — «not in the dictionary».
+		await word(page, "番目").hover();
+		await expect(popup(page)).toContainText("ordinal numeral");
+		await expect(popup(page)).not.toContainText("not in the dictionary");
 
 		expect(online).toEqual([]);
 		await context.setOffline(false);

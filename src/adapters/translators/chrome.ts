@@ -1,6 +1,7 @@
 import {
 	chromeCode,
 	chromeNever,
+	type LangCode,
 	type LangPair,
 	PACK_MB,
 	pairKey,
@@ -54,11 +55,13 @@ export const CHROME_INFO: TranslatorInfo = chromeInfo({ from: "en", to: "ru" });
 /**
  * Сколько МБ докачать для пары: пакеты идут через английский (Я0a). Пара без английского — две
  * ноги, `X → en` и `en → Y`; уже скачанная нога не в счёт. Общую библиотеку (21 МБ) не называем:
- * скачана ли она, не узнать.
+ * скачана ли она, не узнать. `present` — языки, чей пакет уже есть (Я10a, Н8): Chrome зовёт ногу
+ * «downloadable», пока её не открыли, хотя файлы на диске и «скачивание» занимает полсекунды.
  */
 export async function packMb(
 	pair: LangPair,
 	availability: (pair: LangPair) => Promise<PackAvailability>,
+	present: ReadonlySet<LangCode> = new Set(),
 ): Promise<number> {
 	const legs =
 		pair.from === "en" || pair.to === "en"
@@ -67,7 +70,13 @@ export async function packMb(
 					{ from: pair.from, to: "en" as const },
 					{ from: "en" as const, to: pair.to },
 				];
-	const states = await Promise.all(legs.map(availability));
+	const states = await Promise.all(
+		legs.map((leg) =>
+			present.has(leg.from === "en" ? leg.to : leg.from)
+				? "available"
+				: availability(leg),
+		),
+	);
 	return states.filter((s) => s !== "available").length * PACK_MB;
 }
 
@@ -96,6 +105,8 @@ function wrap(native: NativeTranslator, pair: LangPair): Translator {
 /** Встроенный переводчик Chrome: один экземпляр на пару и вкладку. */
 export function createChromePack(): TranslatorPack {
 	const ready = new Map<string, Promise<Translator>>();
+	// Языки доступных пар вкладки, кроме английского: их пакеты уже на диске (Н8).
+	const present = new Set<LangCode>();
 	const create = (pair: LangPair, monitor?: (m: CreateMonitor) => void) => {
 		const translator = api();
 		if (!translator)
@@ -117,6 +128,9 @@ export function createChromePack(): TranslatorPack {
 		if (chromeNever(pair)) return "unsupported";
 		try {
 			const state = await translator.availability(languages(pair));
+			if (state === "available")
+				for (const lang of [pair.from, pair.to])
+					if (lang !== "en") present.add(lang);
 			// Переводчик в браузере есть, а пары нет.
 			return state === "unavailable" ? "unsupported" : state;
 		} catch (error) {
@@ -134,6 +148,6 @@ export function createChromePack(): TranslatorPack {
 				m.addEventListener("downloadprogress", (e) => onProgress(e.loaded)),
 			),
 		open: (pair) => ready.get(pairKey(pair)) ?? create(pair),
-		downloadMb: (pair) => packMb(pair, availability),
+		downloadMb: (pair) => packMb(pair, availability, present),
 	};
 }

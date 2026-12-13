@@ -10,6 +10,7 @@ import {
 	PAUSE_MS,
 	phrasesOf,
 	relocate,
+	SILENCE_MS,
 	segmentWords,
 	splitLong,
 	WORD_MS,
@@ -134,6 +135,19 @@ describe("segmentWords: эвристика", () => {
 		]);
 	});
 
+	it("Н3: с пунктуацией долгая тишина (музыка) — тоже граница; 3 с — да, чуть меньше — нет", () => {
+		// Я10a: одиночное слово в 0:00, 48 с [Musik], потом речь — было одной фразой 0:00–0:50.
+		const list = stream(8, 300, {
+			1: SILENCE_MS + WORD_MS,
+			5: SILENCE_MS + WORD_MS - 1,
+		});
+		list[7] = { ...(list[7] as AsrWord), text: "end." };
+		expect(ranges(list)).toEqual([
+			[0, 0],
+			[1, 7],
+		]);
+	});
+
 	it("смена говорящего — граница", () => {
 		const list = stream(5);
 		list[2] = { ...(list[2] as AsrWord), turn: true };
@@ -214,6 +228,32 @@ describe("нарезка LLM поверх эвристики (этап 11b)", ()
 
 	it("фраза, начавшаяся посреди эвристической, не применяется", () => {
 		expect(ids(phrasesOf(heuristic, list, [p(2, 9)]))).toEqual(ids(heuristic));
+	});
+
+	it("Н3: фраза LLM через тишину ≥ 3 с не применяется; пауза короче — склейка как раньше", () => {
+		const marked = (gap: number) =>
+			stream(20, 300, { 5: gap }).map((w, i) => ({
+				...w,
+				text: i % 5 === 4 ? `w${i}.` : w.text,
+			}));
+		const quiet = marked(SILENCE_MS + WORD_MS + 300);
+		const silent = segmentWords(quiet);
+		expect(ids(silent)).toEqual(["0-4", "5-9", "10-14", "15-19"]);
+		expect(ids(phrasesOf(silent, quiet, [p(0, 9), p(10, 14)]))).toEqual([
+			"0-4",
+			"5-9",
+			"10-14",
+			"15-19",
+		]);
+		expect([...coveredByLlm(silent, [p(0, 9), p(10, 14)])]).toEqual(["10-14"]);
+
+		const short = marked(1000);
+		const near = segmentWords(short);
+		expect(ids(phrasesOf(near, short, [p(0, 9)]))).toEqual([
+			"0-9",
+			"10-14",
+			"15-19",
+		]);
 	});
 
 	it("покрытые эвристические — по id", () => {

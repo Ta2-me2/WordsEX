@@ -1,0 +1,34 @@
+{
+	"videoDetails": {
+		"videoId": "oLHfnK9IVZs",
+		"title": "Slow Chinese Vlog | What I Eat in a Day (comprehensible input, HSK1-3)",
+		"shortDescription": "Hi nǐhǎo! I’m Jiajia, welcome to my Chinese learning channel!\n\n📺 In this video, you will learn:\n- Food vocabulary\n- Cooking vocabulary\n- How to talk about your day\n- How to introduce your favorite TV show\n- Authentic Chinese small talk\n\n00:00 Highlight reel\n00:24 Breakfast\n05:47 One of my favorite American TV series \n06:58  Lunch\n09:03 Grocery shopping\n11:24 Dinner\n13:50 late-night snack\n15:27 Outro\n\n📚Want the PDF transcript (Chinese+Pinyin+English)   key language points summary   mp3 audio, a"
+	},
+	"captions": {
+		"playerCaptionsTracklistRenderer": {
+			"captionTracks": [
+				{
+					"languageCode": "zh-Hans"
+				},
+				{
+					"languageCode": "de-DE"
+				},
+				{
+					"languageCode": "id"
+				},
+				{
+					"languageCode": "vi"
+				}
+			]
+		}
+	},
+	"audioTrack": {
+		"id": "und",
+		"Vb": {
+			"name": "Default",
+			"id": "und",
+			"isDefault": true,
+			"isAutoDubbed": false
+		}
+	}
+}

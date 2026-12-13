@@ -220,7 +220,7 @@ export function firstMeaning(
 ): string {
 	if (idiomMeaning) return idiomMeaning;
 	if (card.kind === "words") return card.words.join(", ");
-	if (card.kind === "unknown") return fallback ?? "";
+	if (card.kind === "unknown") return fallback || card.gloss?.join(", ") || "";
 	return "";
 }
 

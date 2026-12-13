@@ -7,6 +7,7 @@ import {
 	type EpisodeStatus,
 	missingText,
 	originalText,
+	playerNotices,
 	type Subtitles,
 	subtitlesText,
 	translationText,
@@ -333,5 +334,63 @@ describe("язык видео (Я2a)", () => {
 		});
 		l.value = lang({ current: "en", chosen: "en", reason: "chosen" });
 		expect(sent.at(-1)?.lang).toMatchObject({ chosen: "en" });
+	});
+});
+
+describe("playerNotices: сообщения в плеере (Я10a, Н1, Н2)", () => {
+	const dub = (over: Partial<EpisodeLang> = {}): EpisodeLang => ({
+		videoKey: "youtube:dub",
+		current: null,
+		options: ["de"],
+		chosen: null,
+		reason: "no-tracks",
+		original: "de",
+		...over,
+	});
+	const MISSING =
+		"нет субтитров на ваших языках — выберите язык видео в панели Words EX";
+	const HINT =
+		"Есть оригинальная озвучка (Немецкий) — переключите её в настройках плеера";
+
+	it("Н1: дубляж без дорожки, оригинал изучаемый — оба сообщения, в любом порядке прихода", () => {
+		const late = playerNotices();
+		expect(late({ kind: "waiting" }, dub())).toEqual([HINT]);
+		expect(late({ kind: "none" }, dub())).toEqual([MISSING]);
+		const both = playerNotices();
+		expect(both({ kind: "none" }, dub())).toEqual([MISSING, HINT]);
+	});
+
+	it("то же сообщение на том же видео — один раз, пока не появилась дорожка", () => {
+		const notices = playerNotices();
+		expect(notices({ kind: "none" }, dub({ original: undefined }))).toEqual([
+			MISSING,
+		]);
+		expect(notices({ kind: "waiting" }, dub({ original: undefined }))).toEqual(
+			[],
+		);
+		expect(notices({ kind: "none" }, dub({ original: undefined }))).toEqual([]);
+		notices(
+			track,
+			dub({ original: undefined, current: "de", reason: "speech" }),
+		);
+		expect(notices({ kind: "none" }, dub({ original: undefined }))).toEqual([
+			MISSING,
+		]);
+	});
+
+	it("Н2: выбор уже нашёл дорожку, а субтитры прежние — «субтитров нет» не говорим", () => {
+		const notices = playerNotices();
+		const found = dub({ current: "de", reason: "speech", original: undefined });
+		expect(notices({ kind: "none" }, found)).toEqual([]);
+		expect(notices({ kind: "broken" }, found)).toEqual([
+			"субтитры недоступны, обновите расширение",
+		]);
+	});
+
+	it("reset — выключили и включили: можно сказать снова", () => {
+		const notices = playerNotices();
+		expect(notices({ kind: "none" }, dub())).toHaveLength(2);
+		notices.reset();
+		expect(notices({ kind: "none" }, dub())).toHaveLength(2);
 	});
 });

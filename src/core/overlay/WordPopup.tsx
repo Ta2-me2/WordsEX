@@ -76,7 +76,9 @@ function lines(view: PopupView): string[] {
 	if (card.kind === "note") return [card.note];
 	if (card.kind === "loading") return ["…"];
 	if (view.fallback === undefined) return ["…"];
-	return [view.fallback ?? t("not in the dictionary", "нет в словаре")];
+	if (view.fallback) return [view.fallback];
+	// Переводчик строки не дал (Н7): английское значение статьи лучше, чем «нет в словаре».
+	return card.gloss ?? [t("not in the dictionary", "нет в словаре")];
 }
 
 /** Начальная форма с родом над переводами (Я6b): «die Zeile», «sein». */

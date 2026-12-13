@@ -1,14 +1,12 @@
 import { defineContentScript } from "#imports";
 import { askCache, BRIDGE } from "../adapters/platforms/bridge";
 import { isAdShowing, whenNoAd } from "../adapters/platforms/youtube/ads";
-import {
-	playingAudioLang,
-	speechLangOf,
-} from "../adapters/platforms/youtube/audio";
+import { playingAudioLang } from "../adapters/platforms/youtube/audio";
 import {
 	type Captions,
 	captionsOf,
 	type PlayerResponse,
+	videoLangOf,
 } from "../adapters/platforms/youtube/captions";
 import { hasJson3Text } from "../adapters/platforms/youtube/json3";
 import { youtubeMeta } from "../adapters/platforms/youtube/meta";
@@ -51,6 +49,12 @@ export default defineContentScript({
 	main() {
 		let pot: string | null = null;
 		let potWaiters: (() => void)[] = [];
+		// Видео, чья дорожка не скачалась без pot (Я10a, Н4): плеер прислал свой запрос позже
+		// `POT_WAIT_MS` — грузим заново, один раз на видео.
+		let potLate: string | null = null;
+		// Видео, для которого pot уже дождались позже: второй раз не перезагружаем.
+		let potRetried: string | null = null;
+		let reloadLate = () => {};
 
 		const noteUrl = (raw: string) => {
 			if (!raw.includes("/api/timedtext")) return;
@@ -59,6 +63,7 @@ export default defineContentScript({
 			pot = found;
 			for (const wake of potWaiters) wake();
 			potWaiters = [];
+			if (potLate) reloadLate();
 		};
 
 		const nativeFetch = window.fetch;
@@ -168,7 +173,7 @@ export default defineContentScript({
 				return null;
 			}
 		};
-		/** Дорожка по языку: панель → звук среди изучаемых → люди → ASR. */
+		/** Дорожка по языку: панель → звук (или название, Н6) среди изучаемых → люди → ASR. */
 		const choose = (
 			player: YtPlayer,
 			response: PlayerResponse,
@@ -176,7 +181,7 @@ export default defineContentScript({
 		) =>
 			pickYoutubeTrack(
 				response.captions?.playerCaptionsTracklistRenderer?.captionTracks,
-				speechLangOf(response, playing(player)),
+				videoLangOf(response, playing(player)),
 				langs,
 			).track;
 		// Какую дорожку выбрала последняя загрузка и для какого видео: сменилась озвучка или язык —
@@ -218,6 +223,7 @@ export default defineContentScript({
 			)
 				return;
 			await waitForPot(player);
+			const usedPot = pot !== null;
 			let json = await viaTimedtext(track);
 			if (!json && mine === generation) {
 				console.warn("[Words EX] timedtext пуст — запасной путь: транскрипт");
@@ -226,8 +232,18 @@ export default defineContentScript({
 			}
 			if (mine !== generation) return;
 			if (json) post({ source: BRIDGE, type: "track", videoId, trackId, json });
-			else
+			else {
 				post({ source: BRIDGE, type: "no-track", videoId, reason: "broken" });
+				if (!usedPot && potRetried !== videoId) potLate = videoId;
+			}
+		};
+		reloadLate = () => {
+			const videoId = potLate;
+			potLate = null;
+			if (!on || !videoId || youtubeVideoId(location.href) !== videoId) return;
+			potRetried = videoId;
+			console.info("[Words EX] pot пришёл позже — грузим дорожку заново");
+			void load();
 		};
 
 		// Кнопка Practice (F16) и строка «Язык видео» (F17): какая дорожка и на каком языке.

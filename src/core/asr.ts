@@ -18,6 +18,11 @@ export interface AsrWord {
 
 /** Пауза, по которой режем поток без пунктуации (F1). */
 export const PAUSE_MS = 600;
+/**
+ * Тишина, которая режет и поток с пунктуацией (Я10a, Н3): музыка или молчание между словами. Паузы
+ * короче внутри предложения не режут — говорящий задумался.
+ */
+export const SILENCE_MS = 3000;
 /** Типичная длина слова: пауза — шаг между началами слов минус она. */
 export const WORD_MS = 250;
 /** Сколько звучит последнее слово перед долгой паузой: фраза не обрывается на полуслове. */
@@ -55,8 +60,9 @@ export function wordCount(id: string): number | null {
 
 /**
  * Эвристическая нарезка (F1), пока нет границ от LLM. У новых автосубтитров YouTube есть
- * пунктуация: тогда режем по концам предложений, иначе — по паузам ≥ `PAUSE_MS`. Смена
- * говорящего — граница всегда. Длиннее `MAX_WORDS` — делим по запятой или самой длинной паузе.
+ * пунктуация: тогда режем по концам предложений и тишине ≥ `SILENCE_MS`, иначе — по паузам
+ * ≥ `PAUSE_MS`. Смена говорящего — граница всегда. Длиннее `MAX_WORDS` — делим по запятой или
+ * самой длинной паузе.
  */
 export function segmentWords(words: readonly AsrWord[]): Cue[] {
 	const punctuated =
@@ -96,9 +102,8 @@ export function segmentWords(words: readonly AsrWord[]): Cue[] {
 		const end =
 			!next ||
 			next.turn ||
-			(punctuated
-				? SENTENCE_END.test(word.text)
-				: gapAfter(words, i) - WORD_MS >= PAUSE_MS);
+			gapAfter(words, i) - WORD_MS >= (punctuated ? SILENCE_MS : PAUSE_MS) ||
+			(punctuated && SENTENCE_END.test(word.text));
 		if (!end) return;
 		split(from, i);
 		from = i + 1;
@@ -192,8 +197,8 @@ export function llmPhrases(
 /**
  * Какие эвристические фразы заменяет нарезка LLM. Замена — цепочка фраз LLM подряд, от начала
  * эвристической фразы до конца той же или более поздней: пачки режутся по границам эвристики,
- * поэтому фраза LLM может склеить соседние эвристические, но не начаться посреди них.
- * Цепочка без такой границы не применяется. Возвращает замены по индексу первой эвристической.
+ * поэтому фраза LLM может склеить соседние эвристические, но не начаться посреди них и не перейти
+ * тишину ≥ `SILENCE_MS` между ними (Я10a). Цепочка без такой границы не применяется. Возвращает замены по индексу первой эвристической.
  */
 export function llmRuns(
 	heuristic: readonly Cue[],
@@ -205,13 +210,28 @@ export function llmRuns(
 		const range = wordRange(cue.id);
 		if (range) endAt.set(range[1], i);
 	});
+	// Конец эвристической фразы перед тишиной (Я10a, Н3): фраза LLM через неё не склеивает.
+	// Конец последнего слова — не дальше `WORD_TAIL_MS` от его начала, отсюда порог.
+	const silentAfter = new Set<number>();
+	heuristic.forEach((cue, i) => {
+		const next = heuristic[i + 1];
+		const range = wordRange(cue.id);
+		if (
+			range &&
+			next &&
+			next.startMs - cue.endMs >= SILENCE_MS + WORD_MS - WORD_TAIL_MS
+		)
+			silentAfter.add(range[1]);
+	});
+	const crossesSilence = (p: LlmPhrase) =>
+		[...silentAfter].some((w) => p.from <= w && w < p.to);
 	const runs = new Map<number, { phrases: LlmPhrase[]; last: number }>();
 	for (let i = 0; i < heuristic.length; ) {
 		const range = wordRange(heuristic[i]?.id ?? "");
 		const chain: LlmPhrase[] = [];
 		let best: { phrases: LlmPhrase[]; last: number } | null = null;
 		let phrase = range ? byStart.get(range[0]) : undefined;
-		while (phrase) {
+		while (phrase && !crossesSilence(phrase)) {
 			chain.push(phrase);
 			const last = endAt.get(phrase.to);
 			if (last !== undefined && last >= i) best = { phrases: [...chain], last };

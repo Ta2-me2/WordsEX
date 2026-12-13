@@ -81,10 +81,11 @@
 	// Блок Я (Я2a): `e2ya-de` — немецкий ролик (люди + ASR, звук по ASR), `e2ya-mix` — дорожки en и de
 	// без ASR (звук не узнать), `e2ya-dub` — две озвучки: автодубляж en (по умолчанию) и оригинал de.
 	// Я4a: `e2ya-es` — испанский ролик, как `e2ya-de`; Я4a-2: `e2ya-fr` — французский.
+	// Я10a: `e2ya-dubde` — озвучки как у `e2ya-dub`, а дорожка одна, немецкая (как 0kAYCBSfqAA).
 	// Я9a: `e2ya-ja` — японские субтитры от людей, `e2ya-zh` — китайские (zh-Hans), `e2ya-jaasr` — только японский ASR.
 	const T = (lang, kind) => ({ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=" + lang + (kind ? "&kind=" + kind : ""), languageCode: lang, ...(kind && { kind }) });
-	const langTracks = () => videoId === "e2ya-de" ? [T("de"), T("de", "asr")] : videoId === "e2ya-es" ? [T("es"), T("es", "asr")] : videoId === "e2ya-fr" ? [T("fr"), T("fr", "asr")] : videoId === "e2ya-ja" ? [T("ja")] : videoId === "e2ya-zh" ? [T("zh-Hans")] : videoId === "e2ya-jaasr" ? [T("ja", "asr")] : videoId === "e2ya-mix" || videoId === "e2ya-dub" ? [T("en"), T("de")] : null;
-	const audioFormats = () => videoId === "e2ya-dub" ? [
+	const langTracks = () => videoId === "e2ya-de" ? [T("de"), T("de", "asr")] : videoId === "e2ya-es" ? [T("es"), T("es", "asr")] : videoId === "e2ya-fr" ? [T("fr"), T("fr", "asr")] : videoId === "e2ya-ja" ? [T("ja")] : videoId === "e2ya-zh" ? [T("zh-Hans")] : videoId === "e2ya-jaasr" ? [T("ja", "asr")] : videoId === "e2ya-mix" || videoId === "e2ya-dub" ? [T("en"), T("de")] : videoId === "e2ya-dubde" ? [T("de")] : null;
+	const audioFormats = () => videoId === "e2ya-dub" || videoId === "e2ya-dubde" ? [
 		{ audioTrack: { id: "en-US.10", displayName: "English (US)", audioIsDefault: true } },
 		{ audioTrack: { id: "de-DE.4", displayName: "German (DE) original", audioIsDefault: false } },
 	] : [];
@@ -108,12 +109,16 @@
 		]) } },
 	});
 	// Как настоящий плеер: сам запрашивает timedtext с pot.
+	// Я10a, Н4: `e2late` — плеер шлёт свой запрос с pot только через 6,5 с, тумблер CC его не торопит.
 	window.__ccToggles = 0;
 	player.toggleSubtitles = () => {
 		window.__ccToggles++;
+		if (videoId === "e2late") return;
 		fetch("/api/timedtext?v=" + videoId + "&lang=en&pot=e2e-pot").catch(() => {});
 	};
 	player.toggleSubtitles();
+	if (videoId === "e2late")
+		setTimeout(() => fetch("/api/timedtext?v=e2late&lang=en&pot=e2e-pot").catch(() => {}), 6500);
 
 	// Ряд лайка и «Share» (Д2): YouTube рисует его заново вместе с чужими узлами в нём.
 	window.__drawRow = () => {

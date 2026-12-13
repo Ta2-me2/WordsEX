@@ -16,6 +16,7 @@ import {
 import { type Cue, tokenize } from "../../src/core/cues";
 import type { DictEntry } from "../../src/core/dictionary";
 import { uiLang } from "../../src/core/i18n";
+import type { WordCard } from "../../src/core/word-card";
 
 // Здесь проверяются русские надписи; английские — в i18n.test.ts.
 uiLang.value = "ru";
@@ -241,6 +242,15 @@ describe("firstMeaning", () => {
 		expect(firstMeaning(card, "Тайлер")).toBe("Тайлер");
 		expect(firstMeaning(card, null)).toBe("");
 		expect(firstMeaning(card, undefined)).toBe("");
+	});
+	it("Н7: строки переводчика нет — английское значение статьи, как в попапе", () => {
+		const card: WordCard = {
+			kind: "unknown",
+			word: "駐輪場",
+			gloss: ["bicycle parking area"],
+		};
+		expect(firstMeaning(card, null)).toBe("bicycle parking area");
+		expect(firstMeaning(card, "велопарковка")).toBe("велопарковка");
 	});
 	it("артикль — пусто", () => {
 		expect(

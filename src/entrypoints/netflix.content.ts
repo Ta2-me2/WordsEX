@@ -45,8 +45,7 @@ import {
 } from "../core/display";
 import {
 	type EpisodeLang,
-	missingText,
-	originalText,
+	playerNotices,
 	watchEpisode,
 } from "../core/episode-status";
 import {
@@ -276,23 +275,18 @@ export default defineContentScript({
 		context = session.context;
 		const { subtitles, replay } = session;
 		listenReplay(replay);
-		// Нет дорожки на изучаемых языках (F17): сказать в плеере, где выбрать язык.
+		// Нет дорожки на изучаемых языках (F17) — где выбрать язык; оригинал на изучаемом, а звучит
+		// дубляж (п. 264) — переключить. Друг за другом, каждое — раз на видео (Я10a).
+		const notices = playerNotices();
 		effect(() => {
+			if (!tab.enabled.value) return notices.reset();
 			const now = lang.value;
-			const text =
-				tab.enabled.value && now?.options.length
-					? missingText(subtitles.value, now)
-					: null;
-			if (text) controls.notice(`Words EX: ${text}`);
-		});
-		// Оригинал на изучаемом языке, а звучит дубляж (п. 264): подсказать один раз на видео.
-		let hinted: string | null = null;
-		effect(() => {
-			const text = tab.enabled.value ? originalText(lang.value) : null;
-			const key = text && `${lang.value?.videoKey}:${text}`;
-			if (!text || key === hinted) return;
-			hinted = key;
-			controls.notice(`Words EX: ${text}`);
+			// Как раньше: языков дорожек нет — о субтитрах молчим.
+			const subs = now?.options.length
+				? subtitles.value
+				: { kind: "waiting" as const };
+			for (const text of notices(subs, now))
+				controls.notice(`Words EX: ${text}`);
 		});
 		watchEpisode(
 			{ enabled: tab.enabled, subtitles, translation, lang },
