@@ -1,5 +1,6 @@
 import type { ComponentChildren, TargetedPointerEvent } from "preact";
 import { plural, t } from "../../i18n";
+import { textDir } from "../../languages";
 import { isPerfect, isRight, mistakes, type Result } from "../marking";
 import type { Phrase } from "../phrases";
 import type { PracticeRunner } from "../runner";
@@ -12,24 +13,21 @@ function verdict(
 	result: Result,
 	flags: { revealed: boolean; wordGiven: boolean; forgiven: boolean },
 ): string {
-	if (flags.revealed)
-		return t(
-			"Shown to you — it will come round again",
-			"Подсмотрено — спросим ещё раз",
-		);
+	if (flags.revealed) return t("Shown to you — it will come round again");
 	const n = mistakes(result);
 	const text = flags.forgiven
-		? t("Counted as right", "Засчитано")
+		? t("Counted as right")
 		: isPerfect(result)
-			? t("Every word", "Все слова")
+			? t("Every word")
 			: isRight(result)
-				? t("Right — mind the spelling", "Верно, но есть опечатка в буквах")
-				: t(
-						`${n} ${plural(n, ["word", "words"], ["", "", ""])} to catch next time`,
-						`Ошибок: ${n}`,
+				? t("Right — mind the spelling")
+				: plural(
+						n,
+						"{n} word to catch next time",
+						"{n} words to catch next time",
 					);
 	return flags.wordGiven && isRight(result)
-		? text + t(" · it will come round again", " · спросим ещё раз")
+		? text + t(" · it will come round again")
 		: text;
 }
 
@@ -84,6 +82,7 @@ export function MarkedRow({
 			<div
 				class="words heard"
 				data-testid="practice-marked"
+				dir={textDir(phrase.lang)}
 				onPointerUp={(e) => {
 					if (e.button === 0) popup?.hover.up?.(e.currentTarget);
 				}}
@@ -120,7 +119,7 @@ export function MarkedRow({
 			</div>
 			{result.extra.length > 0 && (
 				<p class="extra">
-					{t("Nothing was said after that: ", "После этого ничего не было: ")}
+					{t("Nothing was said after that: ")}
 					{result.extra.join(" ")}
 				</p>
 			)}

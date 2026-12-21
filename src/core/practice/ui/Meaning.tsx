@@ -25,6 +25,7 @@ export function Meaning({
 			class="ru"
 			data-testid="practice-translation"
 			data-look={view.look}
+			dir="auto"
 			title={view.source}
 		>
 			{view.text}

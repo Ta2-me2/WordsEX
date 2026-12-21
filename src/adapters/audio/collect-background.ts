@@ -105,16 +105,13 @@ async function onCollect(req: {
 	)
 		return {
 			ok: false,
-			error: t("collecting is already running", "сбор уже идёт"),
+			error: t("collecting is already running"),
 		};
 	const videoKey = await videoKeyOf(tabId);
 	if (!videoKey)
 		return {
 			ok: false,
-			error: t(
-				"no video with subtitles in the tab",
-				"на вкладке нет видео с субтитрами",
-			),
+			error: t("no video with subtitles in the tab"),
 		};
 	const lines = await audioPlanOf(openDbRef(), videoKey);
 	if (!lines.length) {
@@ -234,7 +231,7 @@ async function onClip(
 ): Promise<{ ok: boolean; error?: string }> {
 	const state = await readCollectState();
 	if (!state || state.tabId !== tabId || state.finishedAt !== undefined)
-		return { ok: false, error: t("collecting isn’t running", "сбор не идёт") };
+		return { ok: false, error: t("collecting isn’t running") };
 	if ("error" in req) return { ok: false, error: req.error };
 	const tab =
 		tabId === undefined
@@ -253,10 +250,7 @@ async function onClip(
 	if ((cut.peak ?? 0) < HEARD_PEAK)
 		return {
 			ok: false,
-			error: t(
-				"silence: the tab audio wasn’t recorded",
-				"тишина: звук вкладки не записался",
-			),
+			error: t("silence: the tab audio wasn’t recorded"),
 		};
 	await saveClip(
 		openDbRef(),

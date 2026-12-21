@@ -18,11 +18,13 @@ export default defineConfig({
 	// Всё импортируем явно из `#imports`: так видно, откуда что берётся.
 	imports: false,
 	manifest: () => ({
-		name: "Words EX",
-		description: "Watch English shows by ear and take the words to Words",
+		// Название, описание и команда — из `public/_locales` (30b, `npm run i18n`): на языке браузера.
+		name: "__MSG_extName__",
+		description: "__MSG_extDescription__",
+		default_locale: "en",
 		minimum_chrome_version: "138",
 		key: MANIFEST_KEY,
-		action: { default_title: "Words EX" },
+		action: { default_title: "__MSG_extName__" },
 		permissions: [
 			"sidePanel",
 			"storage",
@@ -47,7 +49,7 @@ export default defineConfig({
 				// ⌃R / Alt+R — «record» (27j): ⌥⇧A на Mac не срабатывал. Chrome берёт это сочетание только
 				// при установке; у установленного расширения его меняют в chrome://extensions/shortcuts.
 				suggested_key: { default: "Alt+R", mac: "MacCtrl+R" },
-				description: "Collect phrase audio for Words",
+				description: "__MSG_collectAudio__",
 			},
 		},
 	}),

@@ -159,7 +159,7 @@ export function createTalk(deps: {
 			if (!explainable.peek()) return;
 			const at = visit;
 			explained.value = true;
-			void send(t("Explain my mistakes", "Объясни мои ошибки")).then((ok) => {
+			void send(t("Explain my mistakes|message")).then((ok) => {
 				if (!ok && visit === at) explained.value = false;
 			});
 		},

@@ -85,7 +85,7 @@ export function WordBox({
 				data-gramm="false"
 				data-testid="practice-box"
 				data-index={index}
-				aria-label={t(`Word ${index + 1}`, `Слово ${index + 1}`)}
+				aria-label={t("Word {n}", { n: index + 1 })}
 				value={turn.boxes[index] ?? ""}
 				onInput={onInput}
 				onCompositionEnd={onCompositionEnd}

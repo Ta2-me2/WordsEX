@@ -23,6 +23,7 @@ import {
 	isThisMac,
 	normalizeBase,
 } from "../adapters/translators/openai";
+import { loadUiStrings, serveCatalogs } from "../adapters/ui-strings";
 import { serveBridgeProbe } from "../adapters/words/bridge-probe";
 import { serveOutbox } from "../adapters/words/bridge-push";
 import { serveBridgeSync } from "../adapters/words/bridge-sync";
@@ -34,9 +35,7 @@ import {
 	LEARNING_KEY,
 	learningOf,
 	loadMeanings,
-	loadUiLang,
 	MEANINGS_KEY,
-	UI_LANG_KEY,
 } from "../core/i18n";
 import type { UsageMeta } from "../core/llm/translator";
 import type { Translator } from "../core/ports";
@@ -221,7 +220,9 @@ function serveLangDictionaries(db: WordsDb) {
 export default defineBackground(() => {
 	console.info("[Words EX] background");
 	// Язык интерфейса (этап 27): ошибки фона видны в панели.
-	loadUiLang(extensionSettings(), (cb) => onSettingsChange([UI_LANG_KEY], cb));
+	// Каталоги строк — контент-скриптам (30a): слушатель — до первого `await`.
+	serveCatalogs();
+	void loadUiStrings("page");
 	// Язык значений (27h): пакет сбора и сверка с Words — по профилю этого языка.
 	loadMeanings(extensionSettings(), (cb) =>
 		onSettingsChange([MEANINGS_KEY], cb),

@@ -9,10 +9,7 @@ export function MuteWord({
 	index: number;
 	runner: PracticeRunner;
 }) {
-	const text = t(
-		"Not a word: skip it in this video",
-		"Это не слово: не спрашивать в этом видео",
-	);
+	const text = t("Not a word: skip it in this video");
 	return (
 		<button
 			type="button"

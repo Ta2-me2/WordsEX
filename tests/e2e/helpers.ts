@@ -1213,3 +1213,181 @@ export const packEntries = (dataDir: string, name: string) => {
 	};
 	return { manifest, files };
 };
+
+/**
+ * Строки мимо каталога на псевдоязыке (этап 30a): видимый текст и подписи (`aria-label`, `title`,
+ * `placeholder`, `alt`) с латиницей. Строки каталога на псевдоязыке латиницы не содержат
+ * (`src/core/pseudo.ts`); `skip` — содержимое, а не интерфейс: субтитры, слова, словарь.
+ * Сканирует и открытые shadow root. Бренды — `allowed`.
+ */
+export async function pseudoLeaks(
+	page: Page,
+	roots: string[],
+	skip: string[] = [],
+	allowed: string[] = [],
+): Promise<string[]> {
+	return page.evaluate(
+		({ roots, skip, allowed }) => {
+			const BRANDS = [
+				"Words EX",
+				// Имя провайдера в списке, как Chrome, Claude и Gemini.
+				"Custom API",
+				"Words",
+				"YouTube",
+				"Netflix",
+				"Chrome",
+				"Gemini",
+				"Claude",
+				"Google",
+				"AI Studio",
+				"Anthropic",
+				"OpenAI",
+				"Wiktionary",
+				"kaikki.org",
+				"CC BY-SA",
+				"GFDL",
+				"API",
+				"SRT",
+				"Markdown",
+				"VTT",
+				"ASS",
+				"Haiku",
+				"Flash-Lite",
+				"Flash",
+				...allowed,
+			];
+			const leaks = new Set<string>();
+			const clean = (text: string) => {
+				let rest = text;
+				for (const brand of BRANDS) rest = rest.split(brand).join(" ");
+				return (
+					rest
+						.replace(/https?:\/\/\S+|chrome:\/\/\S+/g, " ")
+						// Адреса сайтов: `meet.google.com` в подписи «Remove …».
+						.replace(/\b[\w-]+(\.[\w-]+)+\b/g, " ")
+						.replace(/\b[A-Z]{1,3}\d*\b/g, " ")
+						.replace(/\b\d+(\.\d+)?\s?(K|MB|KB|ms|px|%)\b/g, " ")
+				);
+			};
+			const check = (text: string | null | undefined, where: string) => {
+				if (!text?.trim()) return;
+				if (/[A-Za-z]{2,}/.test(clean(text)))
+					leaks.add(`${where}: ${text.trim().slice(0, 140)}`);
+			};
+			const hidden = (el: Element) => {
+				const style = getComputedStyle(el);
+				return style.display === "none" || style.visibility === "hidden";
+			};
+			const visit = (node: Node, path: string) => {
+				if (node instanceof Element) {
+					if (skip.some((s) => node.matches(s))) return;
+					if (node.tagName === "STYLE" || node.tagName === "SCRIPT") return;
+					if (hidden(node)) return;
+					const name =
+						node.getAttribute("data-testid") ?? node.id ?? node.tagName;
+					const here = `${path}/${name || node.tagName.toLowerCase()}`;
+					for (const attr of ["aria-label", "title", "placeholder", "alt"])
+						check(node.getAttribute(attr), `${here}[${attr}]`);
+					if (node.shadowRoot) visit(node.shadowRoot, `${here}#shadow`);
+					for (const child of node.childNodes) visit(child, here);
+					return;
+				}
+				if (node.nodeType === Node.TEXT_NODE) check(node.textContent, path);
+				else for (const child of node.childNodes) visit(child, path);
+			};
+			for (const selector of roots)
+				for (const root of document.querySelectorAll(selector))
+					visit(root, selector);
+			return [...leaks];
+		},
+		{ roots, skip, allowed },
+	);
+}
+
+/**
+ * Вёрстка на длинных языках и справа налево (этап 30b): текст, вылезший из своего элемента без
+ * многоточия; соседи в строке `.row`, наехавшие друг на друга; элементы за краем окна.
+ * Сканирует и открытые shadow root.
+ */
+export async function layoutProblems(
+	page: Page,
+	roots: string[],
+): Promise<string[]> {
+	return page.evaluate((roots) => {
+		const problems = new Set<string>();
+		const name = (el: Element) =>
+			el.getAttribute("data-testid") ??
+			(el.id || `${el.tagName.toLowerCase()}.${el.className}`);
+		const width = document.documentElement.clientWidth;
+		const visible = (el: Element) => {
+			const style = getComputedStyle(el);
+			const box = el.getBoundingClientRect();
+			return (
+				style.display !== "none" &&
+				style.visibility !== "hidden" &&
+				box.width > 0 &&
+				box.height > 0
+			);
+		};
+		// Спрятано для глаз (только для читалки) или прозрачный слой поверх строки (`input` выбора).
+		const hidden = (el: Element) => {
+			const style = getComputedStyle(el);
+			const box = el.getBoundingClientRect();
+			return (
+				style.clipPath.startsWith("inset(50%") ||
+				box.width <= 1 ||
+				style.opacity === "0"
+			);
+		};
+		const visit = (el: Element) => {
+			if (!visible(el) || hidden(el)) return;
+			const style = getComputedStyle(el);
+			const box = el.getBoundingClientRect();
+			const clipped =
+				style.textOverflow === "ellipsis" ||
+				style.overflowX === "auto" ||
+				style.overflowX === "scroll";
+			if (
+				!clipped &&
+				el.scrollWidth > el.clientWidth + 1 &&
+				el.clientWidth > 0 &&
+				style.overflowX !== "visible"
+			)
+				problems.add(`${name(el)}: текст шире элемента`);
+			if (box.left < -1 || box.right > width + 1)
+				problems.add(
+					`${name(el)}: за краем окна (${Math.round(box.left)}…${Math.round(box.right)} из ${width})`,
+				);
+			if (el.classList.contains("row")) {
+				const kids = [...el.children].filter(
+					(kid) =>
+						visible(kid) &&
+						!hidden(kid) &&
+						getComputedStyle(kid).position !== "absolute",
+				);
+				for (const kid of kids) {
+					const k = kid.getBoundingClientRect();
+					if (k.left < box.left - 1 || k.right > box.right + 1)
+						problems.add(`${name(kid)}: вылез из строки ${name(el)}`);
+				}
+				for (let i = 1; i < kids.length; i++) {
+					const a = kids[i - 1]?.getBoundingClientRect();
+					const b = kids[i]?.getBoundingClientRect();
+					if (!a || !b) continue;
+					const sameLine = a.top < b.bottom - 2 && b.top < a.bottom - 2;
+					const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+					if (sameLine && overlap > 1)
+						problems.add(
+							`${name(el)}: соседи наехали на ${Math.round(overlap)} px`,
+						);
+				}
+			}
+			if (el.shadowRoot)
+				for (const child of el.shadowRoot.children) visit(child);
+			for (const child of el.children) visit(child);
+		};
+		for (const selector of roots)
+			for (const root of document.querySelectorAll(selector)) visit(root);
+		return [...problems];
+	}, roots);
+}

@@ -123,7 +123,7 @@ export function attachAudioCollect(deps: {
 			return { done: 0, failed: total };
 		}
 		if (deps.context().videoKey !== videoKey) {
-			progress(0, total, t("the episode changed", "серия сменилась"));
+			progress(0, total, t("the episode changed"));
 			return { done: 0, failed: total };
 		}
 		deps.release();
@@ -147,13 +147,11 @@ export function attachAudioCollect(deps: {
 		for (const [i, step] of steps.entries()) {
 			if (stopped) break;
 			if (deps.context().videoKey !== videoKey) {
-				for (let n = i; n < steps.length; n++)
-					fail(t("the episode changed", "серия сменилась"));
+				for (let n = i; n < steps.length; n++) fail(t("the episode changed"));
 				break;
 			}
 			if (deps.video().playbackRate !== 1) {
-				for (let n = i; n < steps.length; n++)
-					fail(t("speed isn’t 1×", "скорость не 1×"));
+				for (let n = i; n < steps.length; n++) fail(t("speed isn’t 1×"));
 				break;
 			}
 			const startedAt = epoch();
@@ -166,10 +164,9 @@ export function attachAudioCollect(deps: {
 			if (stopped) break;
 			if (!arrived(step, startedAt)) {
 				fail(
-					t(
-						`didn’t play to the end of the phrase (${where(step)})`,
-						`не доиграла до конца фразы (${where(step)})`,
-					),
+					t("didn’t play to the end of the phrase ({where})", {
+						where: where(step),
+					}),
 					step,
 				);
 				progress(done, failed, lastError);

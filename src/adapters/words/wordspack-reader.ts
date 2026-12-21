@@ -28,11 +28,7 @@ export const knownPackSchema = v.object({
 	),
 });
 
-const NOT_PACK = () =>
-	t(
-		"This isn’t a Words pack: no words.json",
-		"Это не пакет Words: нет words.json",
-	);
+const NOT_PACK = () => t("This isn’t a Words pack: no words.json");
 
 /** Из `.wordspack` — только `words.json`; медиа не распаковываются. */
 export function readKnownPack(bytes: Uint8Array): KnownPack {
@@ -49,20 +45,14 @@ export function readKnownPack(bytes: Uint8Array): KnownPack {
 	try {
 		data = JSON.parse(strFromU8(json));
 	} catch {
-		throw new Error(
-			t(
-				"Can’t read the Words pack: words.json",
-				"Пакет Words не читается: words.json",
-			),
-		);
+		throw new Error(t("Can’t read the Words pack: words.json"));
 	}
 	const result = v.safeParse(knownPackSchema, data);
 	if (!result.success)
 		throw new Error(
-			t(
-				`Can’t read the Words pack: ${v.getDotPath(result.issues[0]) ?? "words.json"}`,
-				`Пакет Words не читается: ${v.getDotPath(result.issues[0]) ?? "words.json"}`,
-			),
+			t("Can’t read the Words pack: {path}", {
+				path: v.getDotPath(result.issues[0]) ?? "words.json",
+			}),
 		);
 	return result.output;
 }

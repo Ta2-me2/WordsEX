@@ -59,15 +59,15 @@ function progressText(game: Game, deck: Deck | null): string {
 	if (game.mode === "missed") {
 		const k = game.answers.length + 1;
 		const n = game.answers.length + game.queue.length;
-		return t(`Missed ${k} of ${n}`, `Ошибки ${k} из ${n}`);
+		return t("Missed {k} of {n}", { k, n });
 	}
 	const i = "turn" in stage ? stage.turn.index : stage.target;
 	const n = deck.phrases.length;
-	const phrase = t(`Phrase ${i + 1} of ${n}`, `Фраза ${i + 1} из ${n}`);
+	const phrase = t("Phrase {k} of {n}", { k: i + 1, n });
 	const rounds = deck.rounds.length;
 	if (rounds < 2) return phrase;
 	const k = game.round + 1;
-	return `${t(`Round ${k} of ${rounds}`, `Круг ${k} из ${rounds}`)} · ${phrase}`;
+	return `${t("Round {k} of {rounds}", { k, rounds })} · ${phrase}`;
 }
 
 /** Место выбрали сами: раньше секунды — всё равно начало. */
@@ -327,11 +327,11 @@ export function Panel({ control }: { control: PanelControl }) {
 				{now && game.stage.kind !== "finished" && (
 					<span class="progress" data-testid="practice-count">
 						{rounds > 1 &&
-							`${t(
-								`Round ${game.round + 1} of ${rounds}`,
-								`Круг ${game.round + 1} из ${rounds}`,
-							)} · `}
-						{now.done} / {now.total}
+							`${t("Round {round} of {rounds}", { round: game.round + 1, rounds })} · `}
+						{/* «3 / 12» — слева направо и при арабском интерфейсе (30b). */}
+						<bdi dir="ltr">
+							{now.done} / {now.total}
+						</bdi>
 					</span>
 				)}
 				<span class="unseen" data-testid="practice-progress">
@@ -343,10 +343,10 @@ export function Panel({ control }: { control: PanelControl }) {
 					aria-pressed={blur.value}
 					onClick={() => progress.setBlur(!blur.peek())}
 				>
-					{t("Blur video", "Размыть видео")}
+					{t("Blur video")}
 				</button>
 				<button type="button" data-testid="practice-stop" onClick={onStop}>
-					{t("Stop", "Выйти")}
+					{t("Stop|exit")}
 				</button>
 			</header>
 			{stage.kind === "start" ? (

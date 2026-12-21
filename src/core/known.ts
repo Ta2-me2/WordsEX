@@ -2,8 +2,8 @@ import { type ReadonlySignal, signal } from "@preact/signals";
 import { type SavedWord, termLemmas } from "./collection";
 import { contraction, type DictEntry, dictKey } from "./dictionary";
 import { articlesOf, functionWord } from "./function-words";
-import { t } from "./i18n";
-import { type LangCode, langName } from "./languages";
+import { t, uiLang } from "./i18n";
+import { arrowOf, type LangCode, langName, langNameInline } from "./languages";
 import { HEAR_SUFFIX } from "./video";
 
 // Импорт из Words (F10): слова, которые уже учатся в Words, подсвечиваются в субтитрах.
@@ -128,13 +128,13 @@ export function knownTerm(term: string, lang: LangCode = "en"): string {
 	return text;
 }
 
-/** Профиль пары «изучаемый → значения» словами для ошибки: English → Russian, английский → русский. */
-function pairName(learning: LangCode, native: LangCode): [string, string] {
-	const ru = (code: LangCode) => langName(code, "ru").toLocaleLowerCase("ru");
-	return [
-		`${langName(learning, "en")} → ${langName(native, "en")}`,
-		`${ru(learning)} → ${ru(native)}`,
-	];
+/** Профиль пары «изучаемый → значения» для ошибки: `{pair}` — English → Russian, `{lower}` — английский → русский. */
+function pairVars(learning: LangCode, native: LangCode) {
+	const ui = uiLang.value;
+	return {
+		pair: `${langName(learning, ui)} ${arrowOf(ui)} ${langName(native, ui)}`,
+		lower: `${langNameInline(learning, ui)} ${arrowOf(ui)} ${langNameInline(native, ui)}`,
+	};
 }
 
 /** Слова и выражения профиля `learning → native` (по умолчанию en→ru), как их подсвечивать. */
@@ -154,11 +154,11 @@ export function knownTerms(
 			.map((p) => p.id),
 	);
 	if (!profiles.size) {
-		const [en, ru] = pairName(learning, native);
+		const vars = pairVars(learning, native);
 		throw new Error(
 			native === "ru"
-				? t(`The pack has no ${en} profile`, `В пакете нет профиля ${ru}`)
-				: t(`Words has no ${en} profile`, `В Words нет профиля ${ru}`),
+				? t("The pack has no {pair} profile", vars)
+				: t("Words has no {pair} profile", vars),
 		);
 	}
 	const hear = new Set(
@@ -192,12 +192,7 @@ export function knownTerms(
 	);
 	if (learned.length) out.mature = learned;
 	if (!options.allowEmpty && !out.words.length && !out.expressions.length)
-		throw new Error(
-			t(
-				"The pack has no words to highlight",
-				"В пакете нет слов для подсветки",
-			),
-		);
+		throw new Error(t("The pack has no words to highlight"));
 	return out;
 }
 
@@ -239,12 +234,7 @@ export function knownByLang(
 		!options.allowEmpty &&
 		Object.values(out).every((t) => !t?.words.length && !t?.expressions.length)
 	)
-		throw new Error(
-			t(
-				"The pack has no words to highlight",
-				"В пакете нет слов для подсветки",
-			),
-		);
+		throw new Error(t("The pack has no words to highlight"));
 	return out;
 }
 

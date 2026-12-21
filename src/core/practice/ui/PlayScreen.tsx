@@ -1,5 +1,6 @@
 import type { Signal } from "@preact/signals";
 import { t } from "../../i18n";
+import { textDir } from "../../languages";
 import type { PracticeTranslation } from "../line";
 import type { Hint } from "../marking";
 import type { Command, PracticeRunner } from "../runner";
@@ -58,22 +59,19 @@ export function PlayScreen({
 			{label}
 		</button>
 	);
-	const again = button("again", "again", t("Again ↓", "Ещё раз ↓"));
+	const again = button("again", "again", t("Again ↓"));
 	const slower: HelpItem = {
 		id: "slower",
 		command: "slower",
-		label: t("Slower", "Медленнее"),
+		label: t("Slower"),
 		keys: "⇧↓",
 	};
 	const skipLine: HelpItem = {
 		id: "mute-line",
 		command: "muteLine",
-		label: t("Skip line", "Убрать строку"),
+		label: t("Skip line"),
 		keys: "⇧↩",
-		title: t(
-			"Don't ask this line in this video",
-			"Не спрашивать эту строку в этом видео",
-		),
+		title: t("Don't ask this line in this video"),
 	};
 	const help = (label: string, items: HelpItem[], title?: string) => (
 		<HelpMenu
@@ -88,12 +86,7 @@ export function PlayScreen({
 
 	if (stage.kind === "suspended")
 		return (
-			<p data-testid="practice-ad">
-				{t(
-					"Ad. The game will go on after it",
-					"Реклама. Игра продолжится после неё",
-				)}
-			</p>
+			<p data-testid="practice-ad">{t("Ad. The game will go on after it")}</p>
 		);
 	if (!deck) return null;
 	if (stage.kind === "lead" || stage.kind === "passing")
@@ -105,12 +98,11 @@ export function PlayScreen({
 							{deck.phrases[stage.index]?.text}
 						</p>
 					) : (
-						<p>{t("Listen…", "Слушайте…")}</p>
+						<p>{t("Listen…")}</p>
 					)}
 				</div>
 				<footer class="quiet">
-					{runner.skippable.value &&
-						button("skip", "skip", t("Skip ↩", "Пропустить ↩"))}
+					{runner.skippable.value && button("skip", "skip", t("Skip ↩"))}
 				</footer>
 			</>
 		);
@@ -131,7 +123,7 @@ export function PlayScreen({
 						{
 							id: "explain",
 							command: "explain" as const,
-							label: t("Explain my mistakes", "Объяснить ошибки"),
+							label: t("Explain my mistakes"),
 							keys: meaningKey(),
 						},
 					]
@@ -141,7 +133,7 @@ export function PlayScreen({
 						{
 							id: "question",
 							command: "ask" as const,
-							label: t("Ask about this line", "Спросить о фразе"),
+							label: t("Ask about this line"),
 							keys: askKey(),
 						},
 					]
@@ -174,13 +166,13 @@ export function PlayScreen({
 					{help(
 						"⋯",
 						[...aiItems, { ...slower, apart: aiItems.length > 0 }, skipLine],
-						t("More", "Ещё"),
+						t("More"),
 					)}
 					{runner.passable.value &&
-						button("right", "iWasRight", t("I was right", "Я прав"), {
+						button("right", "iWasRight", t("I was right"), {
 							"aria-pressed": stage.forgiven,
 						})}
-					{button("next", "next", t("Next", "Дальше"), {
+					{button("next", "next", t("Next"), {
 						...main,
 						title: "↩",
 					})}
@@ -194,7 +186,7 @@ export function PlayScreen({
 	return (
 		<>
 			<div class="body">
-				<div class="words">
+				<div class="words" dir={textDir(phrase.lang)}>
 					{phrase.words.map((word, i) =>
 						turn.asked.includes(i) ? (
 							<WordBox
@@ -227,35 +219,35 @@ export function PlayScreen({
 			</div>
 			<footer class="quiet">
 				{again}
-				{help(t("Help", "Помощь"), [
+				{help(t("Help"), [
 					{
 						id: "letter",
 						command: "letter",
-						label: t("A letter", "Буква"),
+						label: t("A letter"),
 						keys: "↑",
 					},
 					{
 						id: "word",
 						command: "word",
-						label: t("A word", "Слово"),
+						label: t("A word"),
 						keys: "⇧↑",
 					},
 					{
 						id: "meaning",
 						command: "meaning",
-						label: t("What it means", "Что это значит"),
+						label: t("What it means"),
 						keys: meaningKey(),
 					},
 					{
 						id: "show",
 						command: "showMe",
-						label: t("Show me", "Показать"),
+						label: t("Show me"),
 						keys: showKey(),
 					},
 					{ ...slower, apart: true },
 					skipLine,
 				])}
-				{button("check", "check", t("Check", "Проверить"), {
+				{button("check", "check", t("Check"), {
 					title: "↩",
 					...main,
 					disabled: blank,

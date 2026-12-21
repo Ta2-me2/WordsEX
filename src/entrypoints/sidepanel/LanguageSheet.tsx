@@ -1,28 +1,31 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { extensionSettings } from "../../adapters/settings";
+import { FLAG_COUNTRY, flagPath } from "../../core/flags";
 import {
+	hasCatalog,
 	LEARNING_KEY,
 	learningLangs,
 	MEANINGS_KEY,
 	meaningsLang,
 	t,
 	UI_LANG_KEY,
+	UI_LANGS,
 	type UiLang,
 	uiLang,
 } from "../../core/i18n";
 import {
+	arrowOf,
+	isLangCode,
 	LANG_CODES,
 	type LangCode,
 	langName,
 	MEANINGS_READY,
+	selfName,
 	sortedCodes,
 } from "../../core/languages";
 
 // Язык (27h, Я1): строка в «Настройках» и лист поверх панели, как «Language» в Words — изучаемые
 // языки (несколько из 31), язык интерфейса и язык значений.
-
-// Язык интерфейса — каждый своим именем: его ищут, когда интерфейс на незнакомом языке.
-const SELF: Record<UiLang, string> = { en: "English", ru: "Русский" };
 
 /** Изучаемые через запятую, в порядке названий. */
 const learningText = (codes: readonly LangCode[], ui: UiLang) =>
@@ -31,9 +34,22 @@ const learningText = (codes: readonly LangCode[], ui: UiLang) =>
 		.map((code) => langName(code, ui))
 		.join(", ");
 
+/** Флаг языка (30b): картинка из `public/flags`, подпись — у текста рядом. */
+export function Flag({ code }: { code: LangCode }) {
+	return (
+		<img
+			class="flag"
+			src={flagPath(code)}
+			alt=""
+			data-flag={FLAG_COUNTRY[code]}
+		/>
+	);
+}
+
 /**
  * Всплывающая кнопка macOS: значение и стрелки ⌃⌄, по клику — список с галочкой. `keepOpen` —
- * список с несколькими галочками: клик ставит или снимает свою и список не закрывает.
+ * список с несколькими галочками: клик ставит или снимает свою и список не закрывает. `flag` у
+ * пункта — флаг его языка (30b); `flags` — флаги выбранного у закрытой кнопки.
  */
 export function PopupButton<T extends string>({
 	text,
@@ -44,15 +60,17 @@ export function PopupButton<T extends string>({
 	keepOpen = false,
 	testId,
 	label,
+	flags = [],
 }: {
 	text: string;
-	options: { id: T; label: string }[];
+	options: { id: T; label: string; flag?: LangCode }[];
 	selected(id: T): boolean;
 	disabled?: (id: T) => boolean;
 	onPick(id: T): void;
 	keepOpen?: boolean;
 	testId: string;
 	label: string;
+	flags?: readonly LangCode[];
 }) {
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
@@ -76,6 +94,14 @@ export function PopupButton<T extends string>({
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
+				{flags.length > 0 && (
+					<span class="flags">
+						{/* Изучаемых может быть много: три флага, остальное — в тексте. */}
+						{flags.slice(0, 3).map((code) => (
+							<Flag key={code} code={code} />
+						))}
+					</span>
+				)}
 				<span class="popup-text">{text}</span>
 				<svg class="chev" viewBox="0 0 9 13" aria-hidden="true">
 					<path
@@ -111,7 +137,8 @@ export function PopupButton<T extends string>({
 								}}
 							>
 								<span class="tick">{selected(o.id) ? "✓" : ""}</span>
-								{o.label}
+								{o.flag && <Flag code={o.flag} />}
+								<span class="option-text">{o.label}</span>
 							</button>
 						);
 					})}
@@ -133,8 +160,9 @@ function Sheet({ onClose }: { onClose(): void }) {
 	const ui = uiLang.value;
 	const meanings = meaningsLang.value;
 	const learning = learningLangs.value;
+	// Каталог ещё не загружен — язык сменит загрузчик, когда каталог придёт (`loadUiStrings`).
 	const setUi = (next: UiLang) => {
-		uiLang.value = next;
+		if (hasCatalog(next)) uiLang.value = next;
 		void extensionSettings().set(UI_LANG_KEY, next);
 	};
 	const setMeanings = (next: LangCode) => {
@@ -159,17 +187,19 @@ function Sheet({ onClose }: { onClose(): void }) {
 				aria-modal="true"
 				aria-labelledby="language-title"
 			>
-				<h2 id="language-title">{t("Language", "Язык")}</h2>
+				<h2 id="language-title">{t("Language")}</h2>
 				<div class="group">
 					<div class="row">
-						<span>{t("Learning", "Изучаю")}</span>
+						<span>{t("Learning")}</span>
 						<PopupButton<LangCode>
-							label={t("Learning", "Изучаю")}
+							label={t("Learning")}
 							testId="language-learning"
 							text={learningText(learning, ui)}
+							flags={sortedCodes(ui).filter((code) => learning.includes(code))}
 							options={sortedCodes(ui).map((id) => ({
 								id,
 								label: langName(id, ui),
+								flag: id,
 							}))}
 							selected={(id) => learning.includes(id)}
 							disabled={(id) => learning.length === 1 && learning[0] === id}
@@ -178,28 +208,31 @@ function Sheet({ onClose }: { onClose(): void }) {
 						/>
 					</div>
 					<div class="row">
-						<span>{t("Interface", "Интерфейс")}</span>
+						<span>{t("Interface")}</span>
 						<PopupButton<UiLang>
-							label={t("Interface", "Интерфейс")}
+							label={t("Interface")}
 							testId="language-ui"
-							text={SELF[ui]}
-							options={(["en", "ru"] as const).map((id) => ({
+							text={selfName(ui)}
+							flags={isLangCode(ui) ? [ui] : []}
+							options={UI_LANGS.map((id) => ({
 								id,
-								label: SELF[id],
+								label: selfName(id),
+								flag: id,
 							}))}
 							selected={(id) => id === ui}
 							onPick={setUi}
 						/>
 					</div>
 					<div class="row">
-						<span>{t("Meanings in", "Значения на")}</span>
+						<span>{t("Meanings in")}</span>
 						<PopupButton<LangCode>
-							label={t("Meanings in", "Значения на")}
+							label={t("Meanings in")}
 							testId="language-meanings"
 							text={langName(meanings, ui)}
+							flags={[meanings]}
 							options={sortedCodes(ui)
 								.filter((id) => MEANINGS_READY.includes(id))
-								.map((id) => ({ id, label: langName(id, ui) }))}
+								.map((id) => ({ id, label: langName(id, ui), flag: id }))}
 							selected={(id) => id === meanings}
 							onPick={setMeanings}
 						/>
@@ -209,7 +242,6 @@ function Sheet({ onClose }: { onClose(): void }) {
 					<p class="footnote" data-testid="language-en-note">
 						{t(
 							"Lines are retold in simple English; word meanings and AI answers are in English. Needs a Gemini or Claude key.",
-							"Реплики пересказываются простым английским, значения слов и ответы ИИ — по-английски. Нужен ключ Gemini или Claude.",
 						)}
 					</p>
 				)}
@@ -225,7 +257,7 @@ function Sheet({ onClose }: { onClose(): void }) {
 						data-testid="language-done"
 						onClick={onClose}
 					>
-						{t("Done", "Готово")}
+						{t("Done")}
 					</button>
 				</div>
 			</div>
@@ -240,8 +272,8 @@ function Sheet({ onClose }: { onClose(): void }) {
 function simpleNote(meanings: LangCode, ui: UiLang): string {
 	const name = langName(meanings, ui);
 	return t(
-		`Lines in ${name} are retold in simple ${name}; word meanings and AI answers are in simple ${name}. Needs a Gemini or Claude key.`,
-		`Реплики на языке «${name}» пересказываются простым языком, значения слов и ответы ИИ — на нём же. Нужен ключ Gemini или Claude.`,
+		"Lines in {name} are retold in simple {name}; word meanings and AI answers are in simple {name}. Needs a Gemini or Claude key.",
+		{ name },
 	);
 }
 
@@ -258,14 +290,14 @@ export function LanguageRow() {
 					data-testid="language-row"
 					onClick={() => setOpen(true)}
 				>
-					<span>{t("Language", "Язык")}</span>
+					<span>{t("Language")}</span>
 					<span class="value">
 						{/* Многоточие — только у изучаемых: язык значений виден всегда. */}
 						<span class="value-text">
 							{learningText(learningLangs.value, ui)}
 						</span>
 						<span class="value-pair">
-							&nbsp;→ {langName(meaningsLang.value, ui)}
+							&nbsp;{arrowOf(ui)} {langName(meaningsLang.value, ui)}
 						</span>
 						<span class="disclosure" aria-hidden="true">
 							›

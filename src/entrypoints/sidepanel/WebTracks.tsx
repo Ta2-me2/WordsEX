@@ -43,21 +43,21 @@ export function useWebPanel(tabId: number | null): WebPanelState | null {
 
 const rejectText = (reject: Reject): string =>
 	({
-		"not-mine": t("not your language", "не ваш язык"),
-		forced: t("forced", "форсированные"),
-		commentary: t("commentary", "комментарий"),
-		short: t("ends early", "кончается рано"),
-		empty: t("empty", "пустая"),
+		"not-mine": t("not your language"),
+		forced: t("forced"),
+		commentary: t("commentary"),
+		short: t("ends early"),
+		empty: t("empty"),
 	})[reject];
 
 const errorText = (error: string): string =>
 	error === "not-subtitles"
-		? t("This is not a subtitles file", "Это не файл субтитров")
+		? t("This is not a subtitles file")
 		: error === "no-video"
-			? t("Start the video first", "Сначала запустите видео")
+			? t("Start the video first")
 			: error === "too-big"
-				? t("The file is too big", "Файл слишком большой")
-				: t("The player didn't answer", "Плеер не ответил");
+				? t("The file is too big")
+				: t("The player didn't answer");
 
 const NEAR_MS = 1000;
 
@@ -114,7 +114,7 @@ export function WebTracks({
 	return (
 		<section class="web-tracks" data-testid="web-tracks">
 			<label class="field">
-				{t("Subtitles track", "Дорожка субтитров")}
+				{t("Subtitles track")}
 				<select
 					data-testid="web-track-select"
 					disabled={!state.ready}
@@ -125,7 +125,7 @@ export function WebTracks({
 						void ask({ call: "pick", hash: value === "auto" ? null : value });
 					}}
 				>
-					<option value="auto">{t("Automatic", "Автовыбор")}</option>
+					<option value="auto">{t("Automatic")}</option>
 					{state.tracks.map((row) => (
 						<option key={row.hash} value={row.hash}>
 							{`${row.label} · ${row.cues} · ${row.first}`}
@@ -134,7 +134,7 @@ export function WebTracks({
 					))}
 					{state.file && (
 						<option value="file">
-							{t(`File: ${state.file.name}`, `Файл: ${state.file.name}`)}
+							{t("File: {name}", { name: state.file.name })}
 						</option>
 					)}
 				</select>
@@ -147,7 +147,7 @@ export function WebTracks({
 					disabled={!state.ready}
 					onClick={() => input.current?.click()}
 				>
-					{t("Subtitles from file…", "Субтитры из файла…")}
+					{t("Subtitles from file…")}
 				</button>
 				<input
 					ref={input}
@@ -160,31 +160,27 @@ export function WebTracks({
 				{state.file && (
 					<>
 						<span data-testid="web-file">
-							{t(
-								`${state.file.name}, ${state.file.cues} lines`,
-								`${state.file.name}, ${state.file.cues} фраз`,
-							)}
+							{t("{name}, {cues} lines", {
+								name: state.file.name,
+								cues: state.file.cues,
+							})}
 						</span>
 						<button
 							type="button"
 							data-testid="web-file-clear"
 							onClick={() => void ask({ call: "clear-file" })}
 						>
-							{t("Remove file", "Убрать файл")}
+							{t("Remove file")}
 						</button>
 					</>
 				)}
 			</div>
-			{!state.ready && (
-				<p class="empty">
-					{t("Start the video first", "Сначала запустите видео")}
-				</p>
-			)}
+			{!state.ready && <p class="empty">{t("Start the video first")}</p>}
 
 			{state.current !== null && (
 				<>
 					<div class="web-offset">
-						<span>{t("Timing", "Сдвиг")}</span>
+						<span>{t("Timing")}</span>
 						<button
 							type="button"
 							data-testid="web-offset-earlier"
@@ -195,7 +191,7 @@ export function WebTracks({
 								})
 							}
 						>
-							{t("−0.5 s", "−0,5 с")}
+							{t("−0.5 s")}
 						</button>
 						<span class="value" data-testid="web-offset">
 							{formatOffset(state.offsetMs)}
@@ -210,7 +206,7 @@ export function WebTracks({
 								})
 							}
 						>
-							{t("+0.5 s", "+0,5 с")}
+							{t("+0.5 s")}
 						</button>
 						{state.offsetMs !== 0 && (
 							<button
@@ -218,7 +214,7 @@ export function WebTracks({
 								data-testid="web-offset-reset"
 								onClick={() => void ask({ call: "offset", ms: 0 })}
 							>
-								{t("Reset", "Сбросить")}
+								{t("Reset")}
 							</button>
 						)}
 					</div>
@@ -227,7 +223,7 @@ export function WebTracks({
 						data-testid="web-align-open"
 						onClick={() => setNear(open ? null : [])}
 					>
-						{t("This line is playing now…", "Эта реплика звучит сейчас…")}
+						{t("This line is playing now…")}
 					</button>
 					{open && (
 						<div class="web-align">

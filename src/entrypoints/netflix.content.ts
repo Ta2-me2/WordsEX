@@ -30,6 +30,7 @@ import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
+import { loadUiStrings } from "../adapters/ui-strings";
 import { requestBridgeSync } from "../adapters/words/bridge-client";
 import { createCollection } from "../core/collection";
 import type { Cue } from "../core/cues";
@@ -48,13 +49,7 @@ import {
 	playerNotices,
 	watchEpisode,
 } from "../core/episode-status";
-import {
-	loadMeanings,
-	loadUiLang,
-	MEANINGS_KEY,
-	meaningsLang,
-	UI_LANG_KEY,
-} from "../core/i18n";
+import { loadMeanings, MEANINGS_KEY, meaningsLang } from "../core/i18n";
 import { createKnown } from "../core/known";
 import { mountOverlay } from "../core/overlay/mount";
 import { mountPowerButton } from "../core/overlay/power";
@@ -154,9 +149,7 @@ export default defineContentScript({
 			batchSize: batchSizeOverride(),
 		});
 		// Язык интерфейса (этап 27): панель поменяла — оверлей и кнопка перерисуются.
-		loadUiLang(extensionSettings(), (cb) =>
-			onSettingsChange([UI_LANG_KEY], cb),
-		);
+		void loadUiStrings("content");
 		// Язык значений (27h): попап, объяснения и чат; перевод реплик берёт его из настроек переводчика.
 		loadMeanings(extensionSettings(), (cb) =>
 			onSettingsChange([MEANINGS_KEY], cb),

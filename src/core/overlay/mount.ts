@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import { type RawView, rawView } from "../clean";
 import type { Cue } from "../cues";
 import { spokenCount } from "../highlight";
+import { followUiLang } from "../i18n";
 import type { Mode } from "../navigation";
 import type { SceneContext } from "../session";
 import type { SubtitleStyleControl } from "../subtitle-style";
@@ -83,7 +84,7 @@ const STYLE = `
 	background-image: linear-gradient(90deg, #8f8f8f 0%, #8f8f8f 35%, #fff 50%, #8f8f8f 65%, #8f8f8f 100%);
 	background-size: 250% 100%; animation: busy-shine 1.8s linear infinite;
 }
-.pct { margin-left: 0.4em; font-style: normal; font-variant-numeric: tabular-nums; color: #8f8f8f; }
+.pct { margin-inline-start: 0.4em; font-style: normal; font-variant-numeric: tabular-nums; color: #8f8f8f; }
 .bar {
 	position: relative; width: min(14em, 100%); height: 3px; margin: 0.35em auto 0.1em;
 	border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden;
@@ -105,12 +106,12 @@ const STYLE = `
 }
 /* Значок запасного перевода: маленький и серый, размывается вместе с переводом.
    Подсказка своя и появляется по наведению на значок. */
-.src { position: relative; display: inline-block; margin-left: 0.35em; color: #8a8a8a; }
+.src { position: relative; display: inline-block; margin-inline-start: 0.35em; color: #8a8a8a; }
 .src svg { width: 0.75em; height: 0.75em; vertical-align: -0.05em; }
 .src .tip {
-	display: none; position: absolute; bottom: 140%; right: -0.5em; width: max-content;
+	display: none; position: absolute; bottom: 140%; inset-inline-end: -0.5em; width: max-content;
 	max-width: 22em; padding: 0.4em 0.6em; border-radius: 4px; background: rgba(8, 8, 8, 0.92);
-	color: #ddd; font: 400 15px/1.35 system-ui, sans-serif; text-align: left; white-space: normal;
+	color: #ddd; font: 400 15px/1.35 system-ui, sans-serif; text-align: start; white-space: normal;
 }
 .src:hover .tip { display: block; }
 /* Слова реплики ловят мышь (F5). Попап — над самим словом, а не над плашкой: до кнопок в нём
@@ -204,6 +205,8 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const mountPoint = document.createElement("div");
 	root.append(style, mountPoint);
 	container.append(host);
+	// Подписи, попап и меню — по направлению языка интерфейса (30b); реплика — по своему языку.
+	followUiLang(mountPoint);
 	// Идиомы показанной реплики (F2): видны при любом способе показа перевода — это разметка оригинала.
 	const idioms = computed((): readonly Idiom[] => {
 		const cue = shown.value;

@@ -1,65 +1,197 @@
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import type { SettingsStore } from "./display";
 import {
 	isLangCode,
+	isRtlUi,
 	LANG_CODES,
 	type LangCode,
+	langOfCode,
 	MEANINGS_READY,
 } from "./languages";
+import { isPseudo, type PseudoLang, pseudo } from "./pseudo";
 
-// Язык интерфейса (этап 27, решение пользователя 08.11.2026): по умолчанию английский, в
-// «Настройках» — переключатель на русский. Переводы слов и реплик остаются русскими: это не интерфейс.
+// Язык интерфейса (этап 27, с этапа 30a — каталог строк, DECISIONS п. 296). Ключ — английская
+// строка с именованными подстановками: `t("Translation: {by}", { by })`; английский интерфейс —
+// сами ключи, другие языки — `public/locales/<язык>.json`. Одна английская строка с разным
+// смыслом — контекст после `|`: `t("Stop|exit")`. Переводы слов и реплик — не интерфейс.
 
-export type UiLang = "en" | "ru";
+/** Язык интерфейса: язык Words с каталогом или псевдоязык проверки (только dev и E2E). */
+export type UiLang = LangCode | PseudoLang;
 
 export const UI_LANG_KEY = "words-ex:ui-lang";
 
-export const DEFAULT_UI_LANG: UiLang = "en";
+export const DEFAULT_UI_LANG: LangCode = "en";
 
-export const isUiLang = (v: unknown): v is UiLang => v === "en" || v === "ru";
+/** Языки интерфейса с полным каталогом: их предлагает лист «Language». */
+export const UI_LANGS: readonly LangCode[] = ["en", "ru"];
+
+// Псевдоязык ловит строки мимо каталога (E2E «Э30a:»); в релизной сборке его нет.
+// `?.` — модуль читают и тесты Playwright в Node, где `import.meta.env` нет.
+const PSEUDO_ON = !!(import.meta.env?.DEV || import.meta.env?.WXT_E2E);
+
+export const isUiLang = (v: unknown): v is UiLang =>
+	(isLangCode(v) && UI_LANGS.includes(v)) ||
+	(PSEUDO_ON && typeof v === "string" && isPseudo(v));
 
 /** Текущий язык; один на документ. Компоненты Preact, читающие `t`, перерисуются при смене. */
 export const uiLang = signal<UiLang>(DEFAULT_UI_LANG);
 
-/** Надпись на текущем языке: английский и русский рядом, без словаря ключей. */
-export const t = (en: string, ru: string): string =>
-	uiLang.value === "ru" ? ru : en;
+/** Формы по категориям `Intl.PluralRules` языка: `one`, `few`, `many`, `other`… */
+export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>>;
 
-/** Склонение по числу: английский — one/many, русский — одна/несколько/много. */
-export function plural(
-	n: number,
-	en: [one: string, many: string],
-	ru: [one: string, few: string, many: string],
-): string {
-	if (uiLang.value !== "ru") return n === 1 ? en[0] : en[1];
-	const mod10 = n % 10;
-	const mod100 = n % 100;
-	if (mod10 === 1 && mod100 !== 11) return ru[0];
-	if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return ru[1];
-	return ru[2];
+/** Каталог языка: ключ (английская строка) → перевод; у `plural` — формы. */
+export type Catalog = Readonly<Record<string, string | PluralForms>>;
+
+/** Подстановки `{имя}`. */
+export type Vars = Readonly<Record<string, string | number>>;
+
+/** Загруженные каталоги; английскому каталог не нужен — его строки и есть ключи. */
+const catalogs = signal<ReadonlyMap<LangCode, Catalog>>(new Map());
+
+export function registerCatalog(lang: LangCode, catalog: Catalog): void {
+	const next = new Map(catalogs.peek());
+	next.set(lang, catalog);
+	catalogs.value = next;
 }
 
-/** Читает язык из настроек и подхватывает его смену на лету. */
+export const hasCatalog = (lang: UiLang): boolean =>
+	lang === "en" || isPseudo(lang) || catalogs.peek().has(lang as LangCode);
+
+/** Английский текст ключа: без контекста после `|`. */
+export const englishOf = (key: string): string => {
+	const bar = key.indexOf("|");
+	return bar < 0 ? key : key.slice(0, bar);
+};
+
+const fill = (text: string, vars: Vars | undefined): string =>
+	vars
+		? text.replace(/\{(\w+)\}/g, (all, name: string) =>
+				name in vars ? String(vars[name]) : all,
+			)
+		: text;
+
+const entryOf = (lang: UiLang, key: string) =>
+	lang === "en" || isPseudo(lang) ? undefined : catalogs.value.get(lang)?.[key];
+
+/** Надпись на текущем языке; нет в каталоге — английская. */
+export function t(key: string, vars?: Vars): string {
+	const lang = uiLang.value;
+	const entry = entryOf(lang, key);
+	const text = typeof entry === "string" ? entry : englishOf(key);
+	return fill(isPseudo(lang) ? pseudo(text) : text, vars);
+}
+
+const rules = new Map<string, Intl.PluralRules>();
+
+const pluralRule = (lang: string, n: number): Intl.LDMLPluralRule => {
+	let r = rules.get(lang);
+	if (!r) {
+		r = new Intl.PluralRules(lang);
+		rules.set(lang, r);
+	}
+	return r.select(n);
+};
+
+/**
+ * Фраза с числом: `plural(n, "{n} line", "{n} lines")`. Ключ — вторая форма; в каталоге —
+ * формы по категориям `Intl.PluralRules` языка. `{n}` подставляется сам.
+ */
+export function plural(
+	n: number,
+	one: string,
+	other: string,
+	vars?: Vars,
+): string {
+	const lang = uiLang.value;
+	const entry = entryOf(lang, other);
+	let text: string;
+	if (entry && typeof entry === "object")
+		text = entry[pluralRule(lang, n)] ?? entry.other ?? englishOf(other);
+	else text = englishOf(pluralRule("en", n) === "one" ? one : other);
+	return fill(isPseudo(lang) ? pseudo(text) : text, { n, ...vars });
+}
+
+/** Язык для `Intl` и `toLocaleString`: псевдоязык считает по-английски. */
+export const intlLang = (): LangCode =>
+	isPseudo(uiLang.value) ? "en" : uiLang.value;
+
+/** «0.0123» → «0,0123» там, где дробная часть отделяется запятой. */
+export function localDecimal(text: string): string {
+	const sep =
+		new Intl.NumberFormat(intlLang())
+			.formatToParts(1.5)
+			.find((p) => p.type === "decimal")?.value ?? ".";
+	return sep === "." ? text : text.replace(".", sep);
+}
+
+/**
+ * Язык интерфейса по настройке: сохранённый с каталогом; иначе язык браузера, если он есть среди
+ * `UI_LANGS`; иначе английский.
+ */
+export function uiLangOf(saved: unknown, browserLang?: string): UiLang {
+	if (isUiLang(saved)) return saved;
+	const lang = langOfCode(browserLang);
+	return lang && UI_LANGS.includes(lang) ? lang : DEFAULT_UI_LANG;
+}
+
+/** Достаёт каталог языка: страница расширения — файлом, контент-скрипт — у фона. */
+export type CatalogLoader = (lang: LangCode) => Promise<Catalog>;
+
+/**
+ * Читает язык из настроек и подхватывает его смену на лету. Язык меняется, когда каталог уже
+ * загружен: интерфейс не мигает английским. Каталог не пришёл — остаётся прежний язык.
+ */
 export function loadUiLang(
 	store: SettingsStore | null,
 	onChange?: (cb: () => void) => void,
-): void {
-	if (!store) return;
+	options: { load?: CatalogLoader; browserLang?: string } = {},
+): Promise<void> {
+	if (!store) return Promise.resolve();
+	const apply = (lang: UiLang): void | Promise<void> => {
+		if (hasCatalog(lang)) {
+			uiLang.value = lang;
+			return;
+		}
+		const code = lang as LangCode;
+		if (!options.load) return;
+		return options.load(code).then(
+			(catalog) => {
+				registerCatalog(code, catalog);
+				uiLang.value = lang;
+			},
+			(error: unknown) =>
+				console.warn(`[Words EX] каталог ${code} не загрузился`, error),
+		);
+	};
 	const read = () =>
 		store
 			.get(UI_LANG_KEY)
 			.catch(() => undefined)
-			.then((saved) => {
-				uiLang.value = isUiLang(saved) ? saved : DEFAULT_UI_LANG;
-			});
-	void read();
+			.then((saved) => apply(uiLangOf(saved, options.browserLang)));
 	onChange?.(() => void read());
+	return read();
+}
+
+/** Направление письма интерфейса (30b): ar, he и псевдоязык справа налево — `rtl`. */
+export const uiDir = (lang: UiLang = uiLang.value): "rtl" | "ltr" =>
+	isRtlUi(lang) ? "rtl" : "ltr";
+
+/**
+ * Корень интерфейса следует за языком: `dir` и `lang` (30b). Панель — `<html>`, оверлей, кнопка и
+ * Practice — корень своего shadow DOM. Возвращает отписку.
+ */
+export function followUiLang(el: HTMLElement): () => void {
+	return effect(() => {
+		const lang = uiLang.value;
+		el.dir = uiDir(lang);
+		el.lang = isPseudo(lang) ? "en" : lang;
+	});
 }
 
 /** «, ~160 MB» — сколько докачать языковых пакетов (Я3); не знаем или нечего — пусто. */
 export function mbText(mb: number | undefined): string {
 	if (!mb) return "";
-	return t(`, ~${mb} MB`, `, ~${mb} МБ`);
+	return t(", ~{mb} MB", { mb });
 }
 
 // Язык значений (этап 27h, «Meanings in» как в Words): на нём перевод реплик, значения в попапе,

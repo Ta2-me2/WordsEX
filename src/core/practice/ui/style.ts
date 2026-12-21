@@ -36,7 +36,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 	margin: calc(-1 * var(--pad)) -24px calc(var(--pad) - 4px); background: var(--chip);
 }
 .bar i {
-	display: block; height: 100%; border-radius: 0 2px 2px 0; background: #3ea6ff;
+	display: block; height: 100%; border-start-end-radius: 2px; border-end-end-radius: 2px; background: #3ea6ff;
 	transition: width 0.4s ease;
 }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -75,7 +75,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .word:is([data-mark="wrong"], [data-mark="missing"]) .text, .extra { color: #e5484d; }
 .sound { opacity: 0.45; }
 button.mute {
-	position: absolute; top: 0; right: 0; width: 18px; height: 18px; padding: 0;
+	position: absolute; top: 0; inset-inline-end: 0; width: 18px; height: 18px; padding: 0;
 	font-size: 10px; line-height: 18px; opacity: 0; background: none; transition: opacity 0.15s;
 }
 .word:hover button.mute { opacity: 0.4; }
@@ -95,14 +95,14 @@ button.chip {
 .summary { width: min(640px, 100%); display: flex; flex-direction: column; gap: 16px; }
 .score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .score b { font-size: 40px; font-weight: 500; line-height: 1; }
-.score em { margin-left: auto; font-style: normal; font-size: 14px; opacity: 0.7; }
+.score em { margin-inline-start: auto; font-style: normal; font-size: 14px; opacity: 0.7; }
 .strip { display: flex; gap: 2px; height: 20px; }
 .strip i { flex: 1 1 0; min-width: 2px; border-radius: 3px; }
 [data-kind="right"] { background: #2ba640; }
 [data-kind="help"] { background: #e5a100; }
 [data-kind="wrong"] { background: #e5484d; }
 .kinds, .figures { display: flex; flex-wrap: wrap; gap: 4px 28px; font-size: 14px; }
-.kinds i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; }
+.kinds i { display: inline-block; width: 10px; height: 10px; margin-inline-end: 8px; border-radius: 3px; }
 .kinds b { font-size: 16px; font-weight: 500; }
 .figures { justify-content: space-between; padding-top: 14px; border-top: 1px solid var(--line); }
 .figures b { display: block; font-size: 20px; font-weight: 500; }
@@ -127,7 +127,7 @@ button.chip {
 	background: var(--line);
 }
 .chevron {
-	display: inline-block; width: 6px; height: 6px; margin-left: 8px; translate: 0 1px;
+	display: inline-block; width: 6px; height: 6px; margin-inline-start: 8px; translate: 0 1px;
 	border: solid currentColor; border-width: 1.5px 0 0 1.5px; rotate: 45deg;
 }
 [aria-expanded="true"] .chevron { translate: 0 -2px; rotate: 225deg; }

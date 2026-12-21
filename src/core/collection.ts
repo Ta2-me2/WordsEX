@@ -226,11 +226,7 @@ export function firstMeaning(
 
 /** Статус слова (F6). */
 export const wordStatus = (row: Pick<WordRow, "exportedAt" | "sentDeck">) =>
-	row.sentDeck
-		? t("in Words", "в Words")
-		: row.exportedAt
-			? t("exported", "экспортировано")
-			: t("saved", "сохранено");
+	row.sentDeck ? t("in Words") : row.exportedAt ? t("exported") : t("saved");
 
 const pad = (n: number) => String(n).padStart(2, "0");
 

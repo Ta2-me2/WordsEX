@@ -7,16 +7,13 @@ import type { Kind, Summary as Totals } from "../stats";
 export function spentText(ms: number): string {
 	const seconds = Math.round(ms / 1000);
 	const minutes = Math.floor(seconds / 60);
-	const h = t("h", "ч");
-	const min = t("min", "мин");
-	const s = t("s", "с");
+	const h = t("h");
+	const min = t("min");
+	const s = t("s");
 	if (minutes >= 60)
 		return `${Math.floor(minutes / 60)} ${h} ${minutes % 60} ${min}`;
 	return minutes ? `${minutes} ${min} ${seconds % 60} ${s}` : `${seconds} ${s}`;
 }
-
-const linesText = (n: number) =>
-	plural(n, ["line", "lines"], ["строка", "строки", "строк"]);
 
 /** Итоги круга: точность, строки клипа по порядку и чем они кончились. */
 export function Summary({
@@ -53,16 +50,13 @@ export function Summary({
 					<div class="score" data-testid="practice-total-accuracy">
 						<b>{phrases ? percent(accuracy) : "—"}</b>
 						<span data-testid="practice-total-words">
-							{t(
-								`${correct} of ${asked} words right`,
-								`${correct} из ${asked} слов верно`,
-							)}
+							{t("{correct} of {asked} words right", { correct, asked })}
 						</span>
 						{record && (
 							<em data-testid="practice-total-best">
 								{record.fresh
-									? t("New best for this video: ", "Новый рекорд видео: ")
-									: t("Best for this video: ", "Рекорд видео: ")}
+									? t("New best for this video: ")
+									: t("Best for this video: ")}
 								{percent(record.value)}
 							</em>
 						)}
@@ -79,38 +73,22 @@ export function Summary({
 						</div>
 					)}
 					<div class="kinds">
-						{group(
-							"right",
-							t(
-								`${plural(totals.right, ["line", "lines"], ["", "", ""])} right`,
-								"верно",
-							),
-						)}
-						{group("help", t("with help", "с подсказкой"))}
-						{group("wrong", t("with mistakes", "с ошибками"))}
+						{group("right", plural(totals.right, "line right", "lines right"))}
+						{group("help", t("with help"))}
+						{group("wrong", t("with mistakes"))}
 					</div>
 					<div class="figures">
 						{total(
 							"phrases",
 							phrases,
-							t(
-								`${plural(phrases, ["line", "lines"], ["", "", ""])} written`,
-								`${linesText(phrases)} написано`,
-							),
+							plural(phrases, "line written", "lines written"),
 						)}
 						{total(
 							"run",
 							totals.bestRun,
-							t(
-								"in a row without mistakes or help",
-								"подряд без ошибок и подсказок",
-							),
+							t("in a row without mistakes or help"),
 						)}
-						{total(
-							"time",
-							spentText(totals.ms),
-							t("spent guessing words", "на угадывание слов"),
-						)}
+						{total("time", spentText(totals.ms), t("spent guessing words"))}
 					</div>
 				</div>
 			</div>
@@ -122,9 +100,10 @@ export function Summary({
 						data-testid="practice-missed"
 						onClick={() => runner.send("practiceMissed")}
 					>
-						{t(
-							`Practice ${missed.length} ${plural(missed.length, ["line", "lines"], ["", "", ""])} again`,
-							`Повторить ${missed.length} ${plural(missed.length, ["", ""], ["строку", "строки", "строк"])}`,
+						{plural(
+							missed.length,
+							"Practice {n} line again",
+							"Practice {n} lines again",
 						)}
 					</button>
 				)}
@@ -135,7 +114,7 @@ export function Summary({
 						data-testid="practice-next-round"
 						onClick={() => runner.send("nextRound")}
 					>
-						{t("Next", "Следующие")} {next}
+						{t("Next|round")} {next}
 					</button>
 				)}
 				<button
@@ -144,7 +123,7 @@ export function Summary({
 					data-testid="practice-done"
 					onClick={onDone}
 				>
-					{t("Done", "Готово")}
+					{t("Done")}
 				</button>
 			</footer>
 		</>

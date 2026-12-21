@@ -7,7 +7,7 @@ import {
 } from "../../adapters/settings";
 import { requestBridgeSync } from "../../adapters/words/bridge-client";
 import wordsLogo from "../../assets/logo-96.png";
-import { t, uiLang } from "../../core/i18n";
+import { intlLang, t } from "../../core/i18n";
 import { isKnownSummary, type KnownSummary } from "../../core/known";
 import type { BridgeLink } from "../../core/known-sync";
 
@@ -40,7 +40,7 @@ export function WordsStatus() {
 
 	const linked = link?.link === "linked";
 	const count = summary ? summary.words + summary.expressions : 0;
-	const words = count.toLocaleString(uiLang.value === "ru" ? "ru-RU" : "en-US");
+	const words = count.toLocaleString(intlLang());
 	return (
 		<section data-testid="known">
 			<div class="group">
@@ -54,11 +54,11 @@ export function WordsStatus() {
 					>
 						{linked
 							? summary
-								? t(`Connected · ${words} words`, `Связано · слов: ${words}`)
-								: t("Connected", "Связано")
+								? t("Connected · {words} words", { words })
+								: t("Connected")
 							: link?.link === "error"
-								? t("Error", "Ошибка")
-								: t("Not connected", "Не связано")}
+								? t("Error")
+								: t("Not connected")}
 					</span>
 					<span
 						class={linked ? "key-state ok" : "key-state no"}
@@ -70,20 +70,16 @@ export function WordsStatus() {
 			</div>
 			{link?.link === "error" ? (
 				<p class="footnote warning-text" data-testid="bridge-error">
-					{t("Words didn’t return words: ", "Words не отдал слова: ")}
+					{t("Words didn’t return words: ")}
 					{link.error}
 				</p>
 			) : (
 				!linked && (
 					<p class="footnote" data-testid="bridge-hint">
 						{link?.link === "no-library"
-							? t(
-									"Open Words on this Mac once.",
-									"Откройте Words на этом Mac один раз.",
-								)
+							? t("Open Words on this Mac once.")
 							: t(
 									"In Words: Settings → General → Connect Browser. Your words will glow green in subtitles.",
-									"В Words: Settings → General → Connect Browser. Ваши слова загорятся в субтитрах зелёным.",
 								)}
 					</p>
 				)

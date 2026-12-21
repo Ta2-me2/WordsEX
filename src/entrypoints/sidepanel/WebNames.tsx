@@ -14,9 +14,9 @@ const db = createDbClient();
 
 const errorText = (error: NamesError): string =>
 	({
-		"need-title": t("Enter the title", "Введите название"),
-		"need-episode": t("Enter the episode number", "Введите номер серии"),
-		"bad-number": t("Season and episode are numbers", "Сезон и серия — числа"),
+		"need-title": t("Enter the title"),
+		"need-episode": t("Enter the episode number"),
+		"bad-number": t("Season and episode are numbers"),
 	})[error];
 
 const num = (n: number | undefined) => (n === undefined ? "" : String(n));
@@ -45,7 +45,7 @@ export function WebNames({
 			parsed.names.season !== video.season ||
 			parsed.names.episode !== video.episode);
 	const deck = parsed.ok
-		? t("Deck: ", "Колода: ") +
+		? t("Deck: ") +
 			deckFullName({
 				...video,
 				title: parsed.names.title,
@@ -79,12 +79,12 @@ export function WebNames({
 		<section class="web-names" data-testid="web-names">
 			<Fold
 				id="web-names"
-				title={t("Name in Words", "Название в Words")}
+				title={t("Name in Words")}
 				count={0}
 				testId="web-names-head"
 			>
 				<label class="field">
-					{t("Show", "Сериал")}
+					{t("Show")}
 					<input
 						data-testid="web-names-show"
 						value={form.show}
@@ -93,7 +93,7 @@ export function WebNames({
 				</label>
 				<div class="web-names-row">
 					<label class="field">
-						{t("Season", "Сезон")}
+						{t("Season")}
 						<input
 							data-testid="web-names-season"
 							inputMode="numeric"
@@ -102,7 +102,7 @@ export function WebNames({
 						/>
 					</label>
 					<label class="field">
-						{t("Episode", "Серия")}
+						{t("Episode")}
 						<input
 							data-testid="web-names-episode"
 							inputMode="numeric"
@@ -112,13 +112,13 @@ export function WebNames({
 					</label>
 				</div>
 				<label class="field">
-					{t("Title", "Название")}
+					{t("Title")}
 					<input
 						data-testid="web-names-title"
 						value={form.title}
 						onInput={field("title")}
 					/>
-					<small>{t("For a movie", "Для фильма")}</small>
+					<small>{t("For a movie")}</small>
 				</label>
 				<p class="deck" data-testid="web-names-deck">
 					{deck}
@@ -129,14 +129,9 @@ export function WebNames({
 					disabled={!changed || busy}
 					onClick={() => void save()}
 				>
-					{t("Save", "Сохранить")}
+					{t("Save")}
 				</button>
-				<small>
-					{t(
-						"Words already sent keep their deck.",
-						"Слова, уже ушедшие в Words, останутся в своей колоде.",
-					)}
-				</small>
+				<small>{t("Words already sent keep their deck.")}</small>
 				{error && (
 					<p class="error" data-testid="web-names-error">
 						{error}

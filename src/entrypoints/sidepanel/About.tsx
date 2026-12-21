@@ -25,7 +25,7 @@ export function About() {
 	const version = browser.runtime.getManifest().version;
 	return (
 		<section data-testid="about">
-			<h2 class="section">{t("About", "О расширении")}</h2>
+			<h2 class="section">{t("About")}</h2>
 			<div class="group">
 				<div class="row">
 					<span>Words EX</span>
@@ -35,23 +35,25 @@ export function About() {
 				</div>
 			</div>
 			<p class="footnote" data-testid="about-credits">
-				{t("Dictionaries: ", "Словари: ")}
+				{t("Dictionaries: ")}
 				{link("https://en.wiktionary.org/", "Wiktionary")}
 				{t(
-					` (English edition) — English and ${DICT_LANGS.length} more languages (${dictLangs()})`,
-					` (английское издание) — английский и ещё ${DICT_LANGS.length} языков (${dictLangs()})`,
+					" (English edition) — English and {count} more languages ({langs})",
+					{ count: DICT_LANGS.length, langs: dictLangs() },
 				)}
-				{t(", via ", ", через ")}
+				{t(", via ")}
 				{link("https://kaikki.org/", "kaikki.org")}
-				{t(" (wiktextract). License: ", " (wiktextract). Лицензия: ")}
+				{t(" (wiktextract). License: ")}
 				{link(
 					"https://creativecommons.org/licenses/by-sa/4.0/",
 					"CC BY-SA 4.0",
 				)}
-				{t(" and ", " и ")}
+				{t(" and ")}
 				{link("https://www.gnu.org/licenses/fdl-1.3.html", "GFDL")}
-				{t(". Icon “cloud off”: ", ". Значок «облако перечёркнуто»: ")}
-				{link("https://lucide.dev/", "Lucide")} (ISC).
+				{t(". Icon “cloud off”: ")}
+				{link("https://lucide.dev/", "Lucide")} (ISC)
+				{t(". Flags: ")}
+				{link("https://github.com/lipis/flag-icons", "flag-icons")} (MIT).
 			</p>
 		</section>
 	);

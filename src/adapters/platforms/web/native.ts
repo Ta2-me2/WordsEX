@@ -162,10 +162,7 @@ export function createNativeHider(deps: {
 		) {
 			hinted = true;
 			deps.notice(
-				`Words EX: ${t(
-					"If you see the player’s subtitles, turn them off in the player",
-					"Если видны субтитры плеера, выключите их в плеере",
-				)}`,
+				`Words EX: ${t("If you see the player’s subtitles, turn them off in the player")}`,
 			);
 		}
 	}

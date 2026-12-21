@@ -1,4 +1,5 @@
 import type { UiLang } from "./i18n";
+import { isPseudo, PSEUDO, PSEUDO_RTL, pseudo } from "./pseudo";
 import { parseTrackId } from "./video";
 
 // Языки Words (блок Я, DECISIONS п. 262): 31 код из `LanguageCatalog.codes` в ../Words. Свои только
@@ -53,17 +54,36 @@ export const isLangCode = (v: unknown): v is LangCode =>
  */
 export const MEANINGS_READY: readonly LangCode[] = LANG_CODES;
 
-const displayNames = new Map<UiLang, Intl.DisplayNames>();
+const displayNames = new Map<string, Intl.DisplayNames>();
 
-/** «German», «Немецкий» — на языке интерфейса, с заглавной: по-русски `Intl` отдаёт «немецкий». */
-export function langName(code: LangCode, ui: UiLang): string {
+/** Название как его даёт `Intl` на языке `ui`: по-русски «немецкий», по-немецки «Deutsch». */
+function rawName(code: LangCode, ui: string): string {
 	let names = displayNames.get(ui);
 	if (!names) {
 		names = new Intl.DisplayNames([ui], { type: "language" });
 		displayNames.set(ui, names);
 	}
-	const name = names.of(code) ?? code.toUpperCase();
+	return names.of(code) ?? code.toUpperCase();
+}
+
+/** «German», «Немецкий» — на языке интерфейса, с заглавной: по-русски `Intl` отдаёт «немецкий». */
+export function langName(code: LangCode, ui: UiLang): string {
+	if (isPseudo(ui)) return pseudo(langName(code, "en"));
+	const name = rawName(code, ui);
 	return name.charAt(0).toLocaleUpperCase(ui) + name.slice(1);
+}
+
+/** Название посреди фразы — как его пишет сам язык: «English», «немецкий», «allemand». */
+export function langNameInline(code: LangCode, ui: UiLang): string {
+	if (isPseudo(ui)) return pseudo(langName(code, "en"));
+	return rawName(code, ui);
+}
+
+/** Язык своим именем — так его ищут в списке, когда интерфейс на незнакомом языке: «Deutsch». */
+export function selfName(code: UiLang): string {
+	if (code === PSEUDO) return pseudo("Pseudo");
+	if (code === PSEUDO_RTL) return pseudo("Pseudo RTL");
+	return langName(code, code);
 }
 
 /** Коды по названию, которое человек прочтёт, а не по коду — как `sortedCodes` в Words. */
@@ -78,6 +98,17 @@ const RTL: ReadonlySet<LangCode> = new Set(["ar", "he"]);
 
 /** Пишется справа налево. Из 31 — только арабский и иврит. */
 export const isRtl = (code: LangCode): boolean => RTL.has(code);
+
+/** Направление строки на языке `code` (30b): строки клипа Practice — по нему, а не по интерфейсу. */
+export const textDir = (code: LangCode = "en"): "rtl" | "ltr" =>
+	isRtl(code) ? "rtl" : "ltr";
+
+/** Интерфейс справа налево: ar, he и псевдоязык проверки RTL (30b). */
+export const isRtlUi = (ui: UiLang): boolean =>
+	ui === PSEUDO_RTL || (!isPseudo(ui) && isRtl(ui));
+
+/** Стрелка «откуда → куда» по направлению письма: справа налево — «←». */
+export const arrowOf = (ui: UiLang): string => (isRtlUi(ui) ? "←" : "→");
 
 // Старые и чужие коды тех же языков: YouTube отдаёт иврит как `iw`, Chrome норвежский — `no`.
 const ALIASES: Readonly<Record<string, LangCode>> = {
@@ -173,4 +204,4 @@ export const isLatinScript = (code: LangCode): boolean => LATIN.has(code);
 
 /** «German → Russian» — пара на языке интерфейса. */
 export const pairName = (pair: LangPair, ui: UiLang): string =>
-	`${langName(pair.from, ui)} → ${langName(pair.to, ui)}`;
+	`${langName(pair.from, ui)} ${arrowOf(ui)} ${langName(pair.to, ui)}`;

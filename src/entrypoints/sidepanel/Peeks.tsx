@@ -41,15 +41,12 @@ export function Peeks({
 		<Fold
 			id="peeks"
 			testId="peeks-title"
-			title={t("Missed by ear", "Не расслышал")}
+			title={t("Missed by ear")}
 			count={rows.length}
 		>
 			{!rows.length && (
 				<p class="empty" data-testid="peeks-empty">
-					{t(
-						"No phrases yet: in “By ear” mode go back to a phrase with ←.",
-						"Фраз пока нет: в режиме «на слух» вернитесь к фразе клавишей ←.",
-					)}
+					{t("No phrases yet: in “By ear” mode go back to a phrase with ←.")}
 				</p>
 			)}
 			<ul class="words peeks">
@@ -57,7 +54,7 @@ export function Peeks({
 					<li key={row.key} data-testid="peek-row">
 						<input
 							type="checkbox"
-							aria-label={t("Include in export", "В экспорт")}
+							aria-label={t("Include in export")}
 							data-testid="peek-selected"
 							checked={row.selected}
 							onChange={(e) =>
@@ -82,15 +79,12 @@ export function Peeks({
 							disabled={replayTab === null && !row.audioKey}
 							title={
 								replayTab === null && !row.audioKey
-									? t(
-											"Open this episode and turn on Words EX",
-											"Откройте эту серию и включите Words EX",
-										)
+									? t("Open this episode and turn on Words EX")
 									: undefined
 							}
 							onClick={() => void play(row)}
 						>
-							{t("Play", "Проиграть")}
+							{t("Play")}
 						</button>
 					</li>
 				))}

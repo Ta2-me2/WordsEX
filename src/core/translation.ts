@@ -1,6 +1,6 @@
 import { coveredByLlm, llmPhrases, wordCount } from "./asr";
 import type { Cue } from "./cues";
-import { t, uiLang } from "./i18n";
+import { localDecimal, t } from "./i18n";
 import { isLangCode, type LangCode, type LangPair } from "./languages";
 import { isTemplatePair, PAIR_PROMPT_VERSION } from "./llm/prompt-pair";
 
@@ -351,18 +351,10 @@ export function estimateCost(
 /** «≈ 37 тыс. токенов, ≈ $0,01» — для вопроса о платном переводе. */
 export function costText({ tokens, usd }: CostEstimate): string {
 	const thousands = Math.max(1, Math.round(tokens / 1000));
-	if (usd === undefined)
-		return t(`≈ ${thousands}K tokens`, `≈ ${thousands} тыс. токенов`);
-	const ru = uiLang.value === "ru";
-	const cents = usd.toFixed(2);
+	if (usd === undefined) return t("≈ {thousands}K tokens", { thousands });
 	const money =
-		usd < 0.005
-			? t("< $0.01", "< $0,01")
-			: `≈ $${ru ? cents.replace(".", ",") : cents}`;
-	return t(
-		`≈ ${thousands}K tokens, ${money}`,
-		`≈ ${thousands} тыс. токенов, ${money}`,
-	);
+		usd < 0.005 ? t("< $0.01") : `≈ $${localDecimal(usd.toFixed(2))}`;
+	return t("≈ {thousands}K tokens, {money}", { thousands, money });
 }
 
 /** Перевод в «всегда» (F2): открыт, размыт до наведения или ↑, скрыт до ↑. */
@@ -395,26 +387,30 @@ export interface TranslationView {
  */
 export function fallbackLabel(
 	reason: FallbackReason,
-	cloud = t("the cloud translator", "облачный переводчик"),
+	cloud = t("the cloud translator"),
 ): string {
-	if (uiLang.value !== "ru") {
-		const again = `${cloud} will translate it again next time you open the episode`;
-		const why = {
-			network: `there was no network. ${again}`,
-			limit: `${cloud} hit its request limit. ${again}`,
-			refusal: `${cloud} refused to translate this line`,
-			invalid: `${cloud} answered this line with an error`,
-		}[reason];
-		return `Free Chrome translation: ${why}.`;
+	switch (reason) {
+		case "network":
+			return t(
+				"Free Chrome translation: there was no network. {cloud} will translate it again next time you open the episode.",
+				{ cloud },
+			);
+		case "limit":
+			return t(
+				"Free Chrome translation: {cloud} hit its request limit. {cloud} will translate it again next time you open the episode.",
+				{ cloud },
+			);
+		case "refusal":
+			return t(
+				"Free Chrome translation: {cloud} refused to translate this line.",
+				{ cloud },
+			);
+		case "invalid":
+			return t(
+				"Free Chrome translation: {cloud} answered this line with an error.",
+				{ cloud },
+			);
 	}
-	const again = `${cloud} переведёт заново при следующем открытии серии`;
-	const why = {
-		network: `не было сети. ${again}`,
-		limit: `${cloud} упёрся в лимит запросов. ${again}`,
-		refusal: `${cloud} отказался переводить эту фразу`,
-		invalid: `${cloud} ответил с ошибкой на эту фразу`,
-	}[reason];
-	return `Бесплатный перевод Chrome: ${why}.`;
 }
 
 /**

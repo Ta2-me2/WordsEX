@@ -6,8 +6,13 @@ import { tokenize, withoutGaps } from "./cues";
 import { type DictEntry, dictKey } from "./dictionary";
 import { videoTitle } from "./episode-status";
 import { peekTranslation, type WordsFile } from "./export";
-import { t } from "./i18n";
-import { type LangCode, langName, langOfCode } from "./languages";
+import { t, type UiLang } from "./i18n";
+import {
+	type LangCode,
+	langName,
+	langNameInline,
+	langOfCode,
+} from "./languages";
 import type { TranslationRecord } from "./translation";
 import {
 	coversVideo,
@@ -376,14 +381,14 @@ export const DEFAULT_KINDS: readonly SubtitleKind[] = [
 
 /** Подпись вида для панели. */
 export const KIND_LABELS = (): Record<SubtitleKind, string> => ({
-	"srt-orig": t("SRT original", "SRT оригинал"),
-	"srt-both": t("SRT original + translation", "SRT оригинал + перевод"),
+	"srt-orig": t("SRT original"),
+	"srt-both": t("SRT original + translation"),
 	md: "Markdown",
-	"txt-orig": t("Original text", "Текст оригинала"),
-	"txt-tr": t("Translation text", "Текст перевода"),
-	"txt-both": t("Original + translation text", "Текст оригинала + перевода"),
-	"words-all": t("All green words of the episode", "Все зелёные слова серии"),
-	"words-new": t("New words of the episode", "Новые слова серии"),
+	"txt-orig": t("Original text"),
+	"txt-tr": t("Translation text"),
+	"txt-both": t("Original + translation text"),
+	"words-all": t("All green words of the episode"),
+	"words-new": t("New words of the episode"),
 });
 
 // `{o}` — язык дорожки, `{t}` — язык перевода.
@@ -416,13 +421,13 @@ export const fileSuffix = (
 export function translationLabel(
 	lang: LangCode,
 	trackLang: LangCode,
-	ui: "en" | "ru",
+	ui: UiLang,
 ): string {
 	if (lang !== trackLang) return langName(lang, ui);
-	return t(
-		`Simple ${langName(lang, "en")}`,
-		`Простой ${langName(lang, "ru").toLowerCase()}`,
-	);
+	return t("Simple {name}", {
+		name: langName(lang, ui),
+		lower: langNameInline(lang, ui),
+	});
 }
 
 /** Текст файла вида; пусто — файлу нечего содержать. */
@@ -444,19 +449,16 @@ function contentOf(
 }
 
 const EMPTY = (): Record<SubtitleKind, string> => {
-	const none = t("this episode has no subtitles", "субтитров этой серии нет");
+	const none = t("this episode has no subtitles");
 	return {
 		"srt-orig": none,
 		"srt-both": none,
 		md: none,
 		"txt-orig": none,
-		"txt-tr": t("this episode has no translation", "перевода этой серии нет"),
+		"txt-tr": t("this episode has no translation"),
 		"txt-both": none,
-		"words-all": t(
-			"no green words in this episode",
-			"зелёных слов в серии нет",
-		),
-		"words-new": t("no new words in this episode", "новых слов в серии нет"),
+		"words-all": t("no green words in this episode"),
+		"words-new": t("no new words in this episode"),
 	};
 };
 

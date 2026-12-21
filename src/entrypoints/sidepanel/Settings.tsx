@@ -77,30 +77,27 @@ const PROVIDERS = (): {
 		id: "chrome",
 		label: "Chrome",
 		icon: googleIcon,
-		hint: t("Free, on device", "Бесплатно, на устройстве"),
+		hint: t("Free, on device"),
 	},
 	// Рекомендуемый — первым облачным (этап 12).
 	{
 		id: "gemini",
 		label: "Gemini",
 		icon: geminiIcon,
-		hint: t(
-			"Free key, context and idioms",
-			"Бесплатный ключ, контекст и идиомы",
-		),
+		hint: t("Free key, context and idioms"),
 	},
 	{
 		id: "anthropic",
 		label: "Claude Haiku 5.5",
 		icon: claudeIcon,
-		hint: t("Paid, ≈ $0.03–0.06 per episode", "Платно, ≈ $0,03–0,06 за серию"),
+		hint: t("Paid, ≈ $0.03–0.06 per episode"),
 	},
 	// Свой сервер по протоколу OpenAI (27i): иконка — компаньон Words.
 	{
 		id: "custom",
 		label: "Custom API",
 		icon: null,
-		hint: t("Any OpenAI-compatible server", "Любой сервер с протоколом OpenAI"),
+		hint: t("Any OpenAI-compatible server"),
 	},
 ];
 
@@ -111,37 +108,26 @@ function checkText(check: Check, base: string | null, model: string): string {
 	if (!check) return "";
 	switch (check.kind) {
 		case "checking":
-			return t("Checking…", "Проверяем…");
+			return t("Checking…");
 		case "ok": {
 			const n = check.models.length;
 			const missing =
 				model && n && !check.models.includes(model)
-					? t(
-							" · the model isn't on the server",
-							" · такой модели на сервере нет",
-						)
+					? t(" · the model isn't on the server")
 					: "";
-			return (
-				t(`Connected · ${n} models`, `Связь есть · моделей: ${n}`) + missing
-			);
+			return t("Connected · {n} models", { n }) + missing;
 		}
 		case "bad-key":
-			return t("The key didn't work", "Ключ не подошёл");
+			return t("The key didn't work");
 		case "no-access":
-			return t(
-				"The server refused access (403)",
-				"Сервер отказал в доступе (403)",
-			);
+			return t("The server refused access (403)");
 		case "no-answer":
-			return t("No answer at this address", "По этому адресу никто не ответил");
+			return t("No answer at this address");
 		case "http":
-			return t(
-				`Server error ${check.status}`,
-				`Ошибка сервера ${check.status}`,
-			);
+			return t("Server error {status}", { status: check.status });
 		case "denied": {
 			const host = base ? hostOf(base) : "";
-			return t(`Access to ${host} not granted`, `Нет права на ${host}`);
+			return t("Access to {host} not granted", { host });
 		}
 	}
 }
@@ -218,36 +204,26 @@ function TextField(props: {
 const DISPLAYS = (): { id: Display; label: string; hint: string }[] => [
 	{
 		id: "open",
-		label: t("Shown", "Открыт"),
-		hint: t(
-			"The translation is visible right under the line.",
-			"Перевод виден сразу под строкой.",
-		),
+		label: t("Shown"),
+		hint: t("The translation is visible right under the line."),
 	},
 	{
 		id: "blur",
-		label: t("Blurred", "Размыт"),
-		hint: t(
-			"Shows through on mouse hover or with ↑.",
-			"Проступает при наведении мыши или по ↑.",
-		),
+		label: t("Blurred"),
+		hint: t("Shows through on mouse hover or with ↑."),
 	},
 	{
 		id: "hidden",
-		label: t("Hidden", "Скрыт"),
-		hint: t("Only with ↑.", "Только по ↑."),
+		label: t("Hidden"),
+		hint: t("Only with ↑."),
 	},
 ];
 
 // Цена серии ~45 мин — по оценке `estimateCost` на 400–700 реплик.
 const MODEL_HINTS = (): Record<GeminiModel, string> => ({
-	"gemini-3.5-flash-lite": t(
-		"≈ $0.05–0.10 per episode",
-		"≈ $0,05–0,10 за серию",
-	),
+	"gemini-3.5-flash-lite": t("≈ $0.05–0.10 per episode"),
 	"gemini-2.5-flash-lite": t(
 		"≈ $0.01 per episode; Google may not offer it to a new key",
-		"≈ $0,01 за серию; новому ключу Google может её не дать",
 	),
 });
 
@@ -275,7 +251,7 @@ function KeyField(props: {
 	};
 	return (
 		<label class="row">
-			<span>{t("API key", "Ключ API")}</span>
+			<span>{t("API key")}</span>
 			<span class="key-field">
 				<input
 					type="password"
@@ -283,17 +259,16 @@ function KeyField(props: {
 					autocomplete="off"
 					spellcheck={false}
 					data-testid={props.testId}
-					aria-label={t(`${props.vendor} key`, `Ключ ${props.vendor}`)}
+					aria-label={t("{vendor} key", { vendor: props.vendor })}
 					title={
 						props.toWords
 							? t(
-									`Stored in this browser and in Words; sent only to ${props.vendor}.`,
-									`Хранится в этом браузере и в Words; уходит только в ${props.vendor}.`,
+									"Stored in this browser and in Words; sent only to {vendor}.",
+									{ vendor: props.vendor },
 								)
-							: t(
-									`Stored only in this browser and sent only to ${props.vendor}.`,
-									`Хранится только в этом браузере и уходит только в ${props.vendor}.`,
-								)
+							: t("Stored only in this browser and sent only to {vendor}.", {
+									vendor: props.vendor,
+								})
 					}
 					placeholder={props.saved ? "••••••••" : props.placeholder}
 					value={value}
@@ -310,11 +285,7 @@ function KeyField(props: {
 					class={props.saved ? "key-state ok" : "key-state no"}
 					data-testid={`${props.testId}-state`}
 					data-saved={props.saved ? "" : undefined}
-					title={
-						props.saved
-							? t("Key saved", "Ключ сохранён")
-							: t("No key", "Ключа нет")
-					}
+					title={props.saved ? t("Key saved") : t("No key")}
 				>
 					{props.saved ? "✓" : "✕"}
 				</span>
@@ -325,7 +296,7 @@ function KeyField(props: {
 						data-testid={`${props.testId}-remove`}
 						onClick={props.onRemove}
 					>
-						{t("Remove", "Удалить")}
+						{t("Remove")}
 					</button>
 				)}
 			</span>
@@ -536,7 +507,7 @@ export function Settings() {
 		<div class="settings" data-testid="settings">
 			<LanguageRow />
 
-			<h2 class="section">{t("Translation", "Перевод")}</h2>
+			<h2 class="section">{t("Translation")}</h2>
 			<fieldset class="group" disabled={!loaded}>
 				{PROVIDERS().map((p) => (
 					<label class="row pick" key={p.id}>
@@ -559,7 +530,7 @@ export function Settings() {
 							{p.label}
 							{p.id === RECOMMENDED_PROVIDER && (
 								<span class="badge" data-testid="recommended">
-									{t("recommended", "рекомендуем")}
+									{t("recommended")}
 								</span>
 							)}
 							<small>{p.hint}</small>
@@ -572,7 +543,7 @@ export function Settings() {
 				<>
 					<fieldset class="group" disabled={!loaded}>
 						<label class="row">
-							<span>{t("Model", "Модель")}</span>
+							<span>{t("Model")}</span>
 							<select
 								data-testid="gemini-model"
 								value={model}
@@ -598,7 +569,7 @@ export function Settings() {
 							{...saveApi(GEMINI_KEY, "gemini")}
 						/>
 						<Toggle
-							label={t("Free tier", "Бесплатный тариф")}
+							label={t("Free tier")}
 							testId="gemini-free"
 							checked={free}
 							onChange={put(GEMINI_FREE_KEY, setFree)}
@@ -608,7 +579,6 @@ export function Settings() {
 						<p class="footnote" role="note" data-testid="gemini-warning">
 							{t(
 								"On the free tier Google uses the subtitle text you send to improve its products.",
-								"На бесплатном тарифе Google использует отправленные тексты субтитров для улучшения своих продуктов.",
 							)}
 						</p>
 					)}
@@ -630,7 +600,7 @@ export function Settings() {
 				<>
 					<fieldset class="group" disabled={!loaded}>
 						<label class="row">
-							<span>{t("Service", "Сервис")}</span>
+							<span>{t("Service")}</span>
 							<select
 								data-testid="custom-service"
 								value={preset}
@@ -647,20 +617,17 @@ export function Settings() {
 										{p.name}
 									</option>
 								))}
-								<option value="">{t("Other", "Другой")}</option>
+								<option value="">{t("Other")}</option>
 							</select>
 						</label>
 						<TextField
-							label={t("Address", "Адрес")}
+							label={t("Address")}
 							testId="custom-url"
 							type="url"
 							placeholder="https://…/v1"
 							value={customUrl}
 							valid={customBase !== null}
-							invalidHint={t(
-								"https only; http — only for this Mac",
-								"Только https; http — только для этого Mac",
-							)}
+							invalidHint={t("https only; http — only for this Mac")}
 							onSave={(value) => {
 								put(CUSTOM_URL_KEY, setCustomUrl)(value);
 								setCheck(null);
@@ -668,7 +635,7 @@ export function Settings() {
 							}}
 						/>
 						<TextField
-							label={t("Model", "Модель")}
+							label={t("Model")}
 							testId="custom-model"
 							list="custom-models"
 							placeholder="gpt-5-mini"
@@ -695,7 +662,7 @@ export function Settings() {
 							disabled={!customBase || check?.kind === "checking"}
 							onClick={() => void checkConnection()}
 						>
-							<span>{t("Check connection", "Проверить связь")}</span>
+							<span>{t("Check connection")}</span>
 							<span class="value">
 								<span class="disclosure" aria-hidden="true">
 									›
@@ -717,14 +684,12 @@ export function Settings() {
 						<p class="footnote" role="note" data-testid="custom-needs-check">
 							{t(
 								"The key came from Words. Press Check connection to let Words EX reach this server.",
-								"Ключ пришёл из Words. Нажмите «Проверить связь», чтобы Words EX мог обращаться к этому серверу.",
 							)}
 						</p>
 					)}
 					<p class="footnote" role="note">
 						{t(
 							"Words EX asks before translating an episode: the server's price is unknown.",
-							"Перед переводом серии Words EX спросит: цену сервера он не знает.",
 						)}
 					</p>
 				</>
@@ -734,30 +699,22 @@ export function Settings() {
 					{keysToWords === "both"
 						? t(
 								"Keys are shared with Words: added, changed or removed in one, the same in the other. Neither starts using a key on its own.",
-								"Ключи общие с Words: ввели, сменили или удалили в одной программе — так же во второй. Сама ни одна ключ не включит.",
 							)
 						: t(
 								"The key is also saved in Words; Words won't start using it on its own.",
-								"Ключ сохранится и в Words; сам Words его не включит.",
 							)}
 				</p>
 			)}
 			<div class="group">
 				<Toggle
-					label={t(
-						"Ask before paid translation",
-						"Спрашивать перед платным переводом",
-					)}
+					label={t("Ask before paid translation")}
 					testId="paid-confirm"
 					disabled={!loaded}
 					checked={confirm}
 					onChange={put(PAID_CONFIRM_KEY, setConfirm)}
 				/>
 				<Toggle
-					label={t(
-						"Offer to record audio at the end",
-						"Предлагать запись аудио в конце",
-					)}
+					label={t("Offer to record audio at the end")}
 					testId="audio-prompt-setting"
 					disabled={!loaded}
 					checked={audioPrompt}
@@ -767,19 +724,16 @@ export function Settings() {
 					type="button"
 					class="row link"
 					data-testid="shortcut-row"
-					title={t(
-						"Chrome lets you change it on its shortcuts page.",
-						"Сменить её можно на странице сочетаний клавиш Chrome.",
-					)}
+					title={t("Chrome lets you change it on its shortcuts page.")}
 					onClick={() =>
 						void browser.tabs.create({
 							url: "chrome://extensions/shortcuts",
 						})
 					}
 				>
-					<span>{t("Record shortcut", "Клавиша записи")}</span>
+					<span>{t("Record shortcut")}</span>
 					<span class="value" data-testid="shortcut-value">
-						{shortcut || t("Not set", "Не назначена")}
+						{shortcut || t("Not set")}
 						<span class="disclosure" aria-hidden="true">
 							›
 						</span>
@@ -789,10 +743,10 @@ export function Settings() {
 
 			<Sites />
 
-			<h2 class="section">{t("Subtitles", "Субтитры")}</h2>
+			<h2 class="section">{t("Subtitles")}</h2>
 			<fieldset class="group" disabled={!loaded}>
 				<div class="row">
-					<span>{t("Translation", "Перевод")}</span>
+					<span>{t("Translation")}</span>
 					<div class="seg" role="radiogroup">
 						{DISPLAYS().map((d) => (
 							<label key={d.id} title={d.hint}>
@@ -810,19 +764,19 @@ export function Settings() {
 					</div>
 				</div>
 				<Toggle
-					label={t("Pause on hover", "Пауза при наведении")}
+					label={t("Pause on hover")}
 					testId="hover-pause"
 					checked={hoverPause}
 					onChange={put(HOVER_PAUSE_KEY, setHoverPause)}
 				/>
 				<Toggle
-					label={t("Highlight words from Words", "Подсветка слов из Words")}
+					label={t("Highlight words from Words")}
 					testId="known-highlight"
 					checked={knownHighlight}
 					onChange={put(KNOWN_HIGHLIGHT_KEY, setKnownHighlight)}
 				/>
 				<Toggle
-					label={t("Remove SDH marks", "Убирать SDH-пометки")}
+					label={t("Remove SDH marks")}
 					testId="clean-sdh"
 					checked={cleanSdh}
 					onChange={put(CLEAN_SDH_KEY, setCleanSdh)}
@@ -831,12 +785,10 @@ export function Settings() {
 			<p class="footnote">
 				{t(
 					"Right-click the subtitles to change their size, font and color; drag to move.",
-					"ПКМ по субтитрам — размер, шрифт и цвет; перетащите, чтобы сдвинуть.",
 				)}
 				<br />
 				{t(
 					"SDH marks: [music], (laughs), JOEY:. Navigation and translation skip them either way.",
-					"SDH-пометки: [music], (laughs), JOEY:. Навигация и перевод их пропускают в любом случае.",
 				)}
 			</p>
 		</div>

@@ -14,7 +14,7 @@ import { Fold } from "./Fold";
 import { Toggle } from "./Settings";
 import { ALL_SITES, useSites } from "./sites-state";
 
-const NOT_GRANTED = () => t("Permission not granted", "Право не выдано");
+const NOT_GRANTED = () => t("Permission not granted");
 
 /** Правка списка исключений по свежему значению: его же меняет фон. */
 async function editExcluded(edit: (list: string[]) => string[]) {
@@ -61,10 +61,10 @@ export function Sites() {
 
 	return (
 		<>
-			<h2 class="section">{t("Sites", "Сайты")}</h2>
+			<h2 class="section">{t("Sites")}</h2>
 			<fieldset class="group" disabled={!state}>
 				<Toggle
-					label={t("Find players on all sites", "Искать плееры на всех сайтах")}
+					label={t("Find players on all sites")}
 					testId="auto-find"
 					checked={shown}
 					onChange={(checked) => void toggle(checked)}
@@ -78,13 +78,12 @@ export function Sites() {
 			<p class="footnote">
 				{t(
 					"Words EX looks only for a video player. It reads nothing else and sends nothing anywhere until you turn it on.",
-					"Words EX ищет только видеоплеер. Пока вы его не включите, он больше ничего не читает и никуда ничего не отправляет.",
 				)}
 			</p>
 			<Fold
 				id="excluded"
 				testId="excluded"
-				title={t("Excluded sites", "Исключения")}
+				title={t("Excluded sites")}
 				count={state?.excluded.length ?? 0}
 			>
 				<fieldset class="group" disabled={!state}>
@@ -102,7 +101,7 @@ export function Sites() {
 								autocomplete="off"
 								spellcheck={false}
 								data-testid="excluded-input"
-								aria-label={t("Site to exclude", "Сайт для исключения")}
+								aria-label={t("Site to exclude")}
 								aria-invalid={invalid}
 								placeholder="example.com"
 								value={input}
@@ -112,7 +111,7 @@ export function Sites() {
 								}}
 							/>
 							<button type="submit" data-testid="excluded-add">
-								{t("Add", "Добавить")}
+								{t("Add")}
 							</button>
 						</div>
 					</form>
@@ -122,7 +121,7 @@ export function Sites() {
 							<button
 								type="button"
 								class="remove"
-								aria-label={t(`Remove ${host}`, `Убрать ${host}`)}
+								aria-label={t("Remove {host}", { host })}
 								onClick={() =>
 									void editExcluded((list) => list.filter((h) => h !== host))
 								}
@@ -140,7 +139,6 @@ export function Sites() {
 					>
 						{t(
 							"Enter a site address. YouTube and Netflix are never searched anyway.",
-							"Введите адрес сайта. YouTube и Netflix и так не просматриваются.",
 						)}
 					</p>
 				)}
@@ -162,18 +160,13 @@ export function AutoFindAsk() {
 	};
 	return (
 		<div class="web-site">
-			<p class="empty">
-				{t(
-					"Let Words EX find players by itself",
-					"Пусть Words EX сам находит плееры",
-				)}
-			</p>
+			<p class="empty">{t("Let Words EX find players by itself")}</p>
 			<button
 				type="button"
 				data-testid="auto-find-ask"
 				onClick={() => void ask()}
 			>
-				{t("Allow", "Разрешить")}
+				{t("Allow")}
 			</button>
 			{error && (
 				<p class="error" data-testid="auto-find-ask-error">

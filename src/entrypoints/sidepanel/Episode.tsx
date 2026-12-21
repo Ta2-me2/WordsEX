@@ -48,7 +48,7 @@ function DictLoading({ lang }: { lang: LangCode | null }) {
 	if (!text) return null;
 	return (
 		<>
-			<dt>{t("Dictionary", "Словарь")}</dt>
+			<dt>{t("Dictionary")}</dt>
 			<dd data-testid="episode-dictionary">{text}</dd>
 		</>
 	);
@@ -127,15 +127,13 @@ export function Episode() {
 			<WebSite />
 			{recent.length > 0 && (
 				<label class="field">
-					{t("Episode", "Серия")}
+					{t("Episode")}
 					<select
 						data-testid="episode-picker"
 						value={picked ?? ""}
 						onChange={(e) => setPicked(e.currentTarget.value || null)}
 					>
-						<option value="">
-							{t("This tab’s video", "Видео этой вкладки")}
-						</option>
+						<option value="">{t("This tab’s video")}</option>
 						{recent.map((video) => (
 							<option key={video.key} value={video.key}>
 								{videoTitle(video)}
@@ -155,7 +153,7 @@ export function Episode() {
 			<dl>
 				{live && (
 					<>
-						<dt>{t("Subtitles", "Субтитры")}</dt>
+						<dt>{t("Subtitles")}</dt>
 						<dd data-testid="episode-subtitles">{subtitlesText(status)}</dd>
 					</>
 				)}
@@ -170,13 +168,13 @@ export function Episode() {
 				)}
 				{translation && (
 					<>
-						<dt>{t("Translation", "Перевод")}</dt>
+						<dt>{t("Translation")}</dt>
 						<dd data-testid="episode-translation">{translation}</dd>
 					</>
 				)}
 				{usage && (
 					<>
-						<dt>{t("Cost", "Стоимость")}</dt>
+						<dt>{t("Cost")}</dt>
 						<dd data-testid="episode-cost">{costLine(usage)}</dd>
 					</>
 				)}
@@ -232,25 +230,24 @@ function VideoLang({
 }) {
 	const ui = uiLang.value;
 	const name = (code: LangCode) => langName(code, ui);
-	const current = lang.current ? name(lang.current) : t("none", "нет");
-	const text = lang.chosen
-		? current
-		: t(`Auto (${current})`, `Авто (${current})`);
+	const current = lang.current ? name(lang.current) : t("none");
+	const text = lang.chosen ? current : t("Auto ({current})", { current });
 	const pick = (id: LangCode | typeof AUTO) =>
 		void videoLangs.set(lang.videoKey, id === AUTO ? null : id).then(onPicked);
 	const hint = originalText(lang);
 	return (
 		<>
-			<dt>{t("Video language", "Язык видео")}</dt>
+			<dt>{t("Video language")}</dt>
 			<dd>
 				{lang.options.length ? (
 					<PopupButton<LangCode | typeof AUTO>
-						label={t("Video language", "Язык видео")}
+						label={t("Video language")}
 						testId="video-lang"
 						text={text}
+						flags={lang.current ? [lang.current] : []}
 						options={[
-							{ id: AUTO, label: t("Auto", "Авто") },
-							...lang.options.map((id) => ({ id, label: name(id) })),
+							{ id: AUTO, label: t("Auto") },
+							...lang.options.map((id) => ({ id, label: name(id), flag: id })),
 						]}
 						selected={(id) => (id === AUTO ? !lang.chosen : id === lang.chosen)}
 						onPick={pick}
@@ -274,7 +271,6 @@ function Hint() {
 			<p class="empty" data-testid="episode-empty">
 				{t(
 					"Open a video on YouTube or Netflix and turn on Words EX with the button in the player, or turn it on for this site.",
-					"Откройте видео на YouTube или Netflix и включите Words EX кнопкой в плеере или включите его на этом сайте.",
 				)}
 			</p>
 			<AutoFindAsk />

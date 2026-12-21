@@ -58,10 +58,7 @@ export async function openPageRing(): Promise<{ ok: boolean; error?: string }> {
 		stop();
 		return {
 			ok: false,
-			error: t(
-				"the tab was shared without its audio",
-				"вкладкой поделились без звука",
-			),
+			error: t("the tab was shared without its audio"),
 		};
 	}
 	const ctx = new AudioContext();

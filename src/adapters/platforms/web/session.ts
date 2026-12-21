@@ -18,11 +18,9 @@ import {
 	LEARNING_KEY,
 	learningOf,
 	loadMeanings,
-	loadUiLang,
 	MEANINGS_KEY,
 	meaningsLang,
 	t,
-	UI_LANG_KEY,
 } from "../../../core/i18n";
 import type { Key } from "../../../core/keys";
 import { createKnown } from "../../../core/known";
@@ -59,6 +57,7 @@ import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../../translators/pack";
+import { loadUiStrings } from "../../ui-strings";
 import { requestBridgeSync } from "../../words/bridge-client";
 import { createHtml5Player } from "../html5-player";
 import type { Catcher } from "./catcher";
@@ -167,7 +166,7 @@ export function startWebSession(deps: {
 		retry: { online: () => navigator.onLine },
 		batchSize: batchSizeOverride(),
 	});
-	loadUiLang(extensionSettings(), (cb) => onSettingsChange([UI_LANG_KEY], cb));
+	void loadUiStrings("content");
 	loadMeanings(extensionSettings(), (cb) =>
 		onSettingsChange([MEANINGS_KEY], cb),
 	);
@@ -350,12 +349,7 @@ export function startWebSession(deps: {
 		const text = tab.enabled.value ? missingText(subtitles) : null;
 		if (!text) return;
 		const hint =
-			subtitles.kind === "none"
-				? t(
-						" — drop a .srt file on the video",
-						" — перетащите файл .srt на видео",
-					)
-				: "";
+			subtitles.kind === "none" ? t(" — drop a .srt file on the video") : "";
 		controls.notice(`Words EX: ${text}${hint}`);
 	});
 
@@ -386,23 +380,17 @@ export function startWebSession(deps: {
 	const say = (text: string) => controls.notice(`Words EX: ${text}`);
 	async function takeFile(file: File) {
 		if (file.size > MAX_SUBTITLE_BYTES) {
-			say(t("file is too big", "файл слишком большой"));
+			say(t("file is too big"));
 			return;
 		}
 		const text = decodeSubtitleBytes(await file.arrayBuffer());
 		const got = await source.useFile(file.name, text);
-		if (got.ok)
-			say(
-				t(
-					`subtitles from file: ${got.cues} lines`,
-					`субтитры из файла: ${got.cues} фраз`,
-				),
-			);
+		if (got.ok) say(t("subtitles from file: {cues} lines", { cues: got.cues }));
 		else
 			say(
 				got.error === "no-video"
-					? t("start the video first", "сначала запустите видео")
-					: t("this is not a subtitles file", "это не файл субтитров"),
+					? t("start the video first")
+					: t("this is not a subtitles file"),
 			);
 	}
 	// Свой файл перетаскиванием на видео (Л5).

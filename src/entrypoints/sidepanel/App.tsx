@@ -10,8 +10,8 @@ import { WordsStatus } from "./WordsStatus";
 type Tab = "episode" | "settings";
 
 const TABS = (): { id: Tab; label: string }[] => [
-	{ id: "episode", label: t("Episode", "Серия") },
-	{ id: "settings", label: t("Settings", "Настройки") },
+	{ id: "episode", label: t("Episode") },
+	{ id: "settings", label: t("Settings") },
 ];
 
 export function App() {

@@ -21,7 +21,8 @@
 		"postinstall": "wxt prepare",
 		"wordspack:sample": "WORDSPACK_SAMPLE=1 vitest run tests/unit/wordspack-sample.test.ts",
 		"wordspack:probe": "tools/words-probe/run.sh",
-		"bridge:fake": "node tools/fake-bridge/cli.ts"
+		"bridge:fake": "node tools/fake-bridge/cli.ts",
+		"i18n": "node tools/i18n.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.3",

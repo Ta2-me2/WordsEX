@@ -50,10 +50,7 @@ export function WebSite() {
 				host,
 			})) as { ok: boolean } | undefined;
 			if (answer?.ok) setTurnedOff(host);
-			else
-				setError(
-					t("Couldn't turn off Words EX here", "Не удалось выключить Words EX"),
-				);
+			else setError(t("Couldn't turn off Words EX here"));
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
 		} finally {
@@ -65,19 +62,16 @@ export function WebSite() {
 		return (
 			<div class="web-site">
 				<p class="empty" data-testid="web-site-on">
-					{t(`Words EX is on for ${host}`, `Words EX включён на ${host}`)}
+					{t("Words EX is on for {host}", { host })}
 				</p>
 				<button
 					type="button"
 					data-testid="web-site-off"
 					disabled={busy}
-					title={t(
-						"Takes effect after the page is reloaded",
-						"Подействует после перезагрузки страницы",
-					)}
+					title={t("Takes effect after the page is reloaded")}
 					onClick={() => void disable()}
 				>
-					{t("Turn off here", "Выключить здесь")}
+					{t("Turn off here")}
 				</button>
 				{error && (
 					<p class="error" data-testid="web-site-error">
@@ -94,11 +88,11 @@ export function WebSite() {
 		setError("");
 		try {
 			if (!(await asked)) {
-				setError(t("Permission not granted", "Право не выдано"));
+				setError(t("Permission not granted"));
 				return;
 			}
 			if (tabId === null) {
-				setError(t("No active tab", "Нет активной вкладки"));
+				setError(t("No active tab"));
 				return;
 			}
 			const answer = (await browser.runtime.sendMessage({
@@ -112,19 +106,10 @@ export function WebSite() {
 			}
 			setError(
 				answer?.error === "youtube-netflix"
-					? t(
-							"Words EX works on YouTube and Netflix by itself",
-							"На YouTube и Netflix Words EX работает сам",
-						)
+					? t("Words EX works on YouTube and Netflix by itself")
 					: answer?.error === "not-web"
-						? t(
-								"Words EX can't work on this page",
-								"На этой странице Words EX работать не может",
-							)
-						: t(
-								"Couldn't turn on Words EX here",
-								"Не удалось включить Words EX",
-							),
+						? t("Words EX can't work on this page")
+						: t("Couldn't turn on Words EX here"),
 			);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
@@ -141,16 +126,13 @@ export function WebSite() {
 				disabled={busy}
 				onClick={() => void enable()}
 			>
-				{t("Words EX on this site", "Words EX на этом сайте")}
+				{t("Words EX on this site")}
 			</button>
 			{host && lists && isExcluded(host, lists.excluded) && (
 				<p class="empty" data-testid="web-site-excluded">
-					{t("Excluded", "Исключён")}
+					{t("Excluded")}
 					{turnedOff === host &&
-						t(
-							" · takes effect after the page is reloaded",
-							" · подействует после перезагрузки страницы",
-						)}
+						t(" · takes effect after the page is reloaded")}
 				</p>
 			)}
 			{error && (

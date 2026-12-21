@@ -2,7 +2,7 @@
 // первом видео на нём и пишет состояние в `storage.local` — попап и панель «Серия» видят прогресс.
 import { DICT_LANGS } from "./dictionary";
 import { t, uiLang } from "./i18n";
-import { type LangCode, langName } from "./languages";
+import { type LangCode, langName, langNameInline } from "./languages";
 
 /** Состояние словаря языка. `none` — язык не изучается или своего словаря у него нет. */
 export type DictState =
@@ -43,10 +43,9 @@ export function dictProgressText(
 	state: DictState | undefined,
 ): string | null {
 	if (state?.state !== "loading") return null;
-	const name = langName(lang, uiLang.value);
-	const pct = `${Math.floor(state.done * 100)} %`;
-	return t(
-		`${name} dictionary: ${pct}`,
-		`Словарь (${name.toLowerCase()}): ${pct}`,
-	);
+	return t("{name} dictionary: {pct} %", {
+		name: langName(lang, uiLang.value),
+		lower: langNameInline(lang, uiLang.value),
+		pct: Math.floor(state.done * 100),
+	});
 }

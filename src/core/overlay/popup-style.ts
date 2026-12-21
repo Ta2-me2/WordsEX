@@ -23,7 +23,7 @@ export const POPUP_STYLE = `/* Попап — над словами (z-index): �
 :is(.pop, .talk) .explanation {
 	display: flex; align-items: flex-start; gap: 0.5em;
 	margin-top: 0.35em; padding-top: 0.4em; border-top: 1px solid rgba(255, 255, 255, 0.35);
-	text-align: left; font: 400 16px/1.4 system-ui, sans-serif;
+	text-align: start; font: 400 16px/1.4 system-ui, sans-serif;
 }
 /* Ответ компаньона (27c): реплика рядом с ним, появляется вместе с первыми словами. */
 :is(.pop, .talk) .thread {

@@ -1,5 +1,5 @@
 import type { Cue } from "./cues";
-import { t } from "./i18n";
+import { localDecimal, t } from "./i18n";
 import type { PlayerControl } from "./ports";
 
 // Сдвиг субтитров относительно видео (этап Л5, F15): свой файл часто не совпадает по времени с
@@ -67,8 +67,8 @@ export function nearCues(
 
 /** Сдвиг для панели: `+1.5 s`, `−0.5 s` (по-русски — `+1,5 с`), ноль — `0 s`. */
 export function formatOffset(ms: number): string {
-	if (!ms) return t("0 s", "0 с");
+	if (!ms) return t("0 s");
 	const sign = ms > 0 ? "+" : "−";
 	const seconds = (Math.abs(ms) / 1000).toFixed(1);
-	return `${sign}${t(`${seconds} s`, `${seconds.replace(".", ",")} с`)}`;
+	return `${sign}${t("{seconds} s", { seconds: localDecimal(seconds) })}`;
 }

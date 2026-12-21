@@ -1,9 +1,10 @@
 import { type ReadonlySignal, signal } from "@preact/signals";
-import { loadUiLang, t, UI_LANG_KEY } from "../../../core/i18n";
+import { t, UI_LANG_KEY } from "../../../core/i18n";
 import type { Mode } from "../../../core/navigation";
 import { mountPowerButton } from "../../../core/overlay/power";
 import type { PowerState } from "../../../core/power-state";
 import { extensionSettings, onSettingsChange } from "../../settings";
+import { loadUiStrings } from "../../ui-strings";
 import { createWebChrome } from "./chrome";
 import { findPlayer } from "./players";
 
@@ -49,9 +50,7 @@ export function startOffer(
 ): Offer {
 	if (!langLoaded) {
 		langLoaded = true;
-		loadUiLang(extensionSettings(), (cb) =>
-			onSettingsChange([UI_LANG_KEY], cb),
-		);
+		void loadUiStrings("content");
 	}
 	let found = findPlayer(video);
 	let unanchor = anchor(found.root);
@@ -72,19 +71,14 @@ export function startOffer(
 				.then((ok) => {
 					if (ok || gone) return;
 					setBusy(false);
-					controls.notice(
-						t(
-							"Words EX: couldn’t turn on this site",
-							"Words EX: не удалось включить сайт",
-						),
-					);
+					controls.notice(t("Words EX: couldn’t turn on this site"));
 				});
 		}),
 		undefined,
 		undefined,
 		false,
 		undefined,
-		() => t("Turn on Words EX on this site", "Включить Words EX на этом сайте"),
+		() => t("Turn on Words EX on this site"),
 	);
 	const chrome = createWebChrome(found);
 	chrome.placeButton(controls.button);

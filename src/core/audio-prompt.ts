@@ -70,13 +70,13 @@ export interface AudioPromptDeps {
  * «Осталось ~20 с» (27j): до минуты — по 5 с, дальше — минуты; меньше 5 с — «почти всё».
  */
 export function leftText(ms: number): string {
-	if (ms < 5000) return t("almost done", "почти всё");
+	if (ms < 5000) return t("almost done");
 	if (ms < 60_000) {
 		const s = Math.round(ms / 5000) * 5;
-		return t(`about ${s} s left`, `осталось ~${s} с`);
+		return t("about {seconds} s left", { seconds: s });
 	}
 	const min = Math.round(ms / 60_000);
-	return t(`about ${min} min left`, `осталось ~${min} мин`);
+	return t("about {min} min left", { min });
 }
 
 /** Плашка «готово» висит столько, потом прячется сама. */

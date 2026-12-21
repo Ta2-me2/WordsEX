@@ -3,7 +3,7 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import LOGO from "../../assets/logo-96.png?inline";
 import { type AudioPrompt, leftText } from "../audio-prompt";
-import { mbText, plural, t, uiLang } from "../i18n";
+import { followUiLang, mbText, plural, t, uiLang } from "../i18n";
 import { type LangPair, PACK_MB, pairName } from "../languages";
 import type { PowerState } from "../power-state";
 import type { PackState, TranslationControl } from "../translate-runner";
@@ -51,11 +51,11 @@ button {
 @keyframes chip-in { from { opacity: 0; transform: translate(12px, -50%); } }
 .chip .more {
 	display: flex; align-items: center; gap: 8px; overflow: hidden; max-width: 0; opacity: 0;
-	visibility: hidden; padding-left: 0;
+	visibility: hidden; padding-inline-start: 0;
 	transition: max-width 0.3s ease, opacity 0.2s ease, visibility 0s linear 0.3s, padding 0.3s ease;
 }
 .chip.open .more {
-	max-width: 520px; opacity: 1; visibility: visible; padding-left: 6px;
+	max-width: 520px; opacity: 1; visibility: visible; padding-inline-start: 6px;
 	transition: max-width 0.3s ease, opacity 0.25s ease 0.05s, visibility 0s, padding 0.3s ease;
 }
 .chip.wrap { border-radius: 12px; }
@@ -100,62 +100,52 @@ type TranslationUi = Pick<TranslationControl, "status" | "gesture" | "answer">;
 /** «Перевод German → Russian» в плашке скачивания; пары нет — как до Я3. */
 function downloadTitle(state: { pair?: LangPair }): string {
 	const pair = state.pair ? pairName(state.pair, uiLang.value) : "en→ru";
-	return t(`Translation ${pair}`, `Перевод ${pair}`);
+	return t("Translation {pair}", { pair });
 }
 
 // Что с переводчиком (F14): языковой пакет Chrome или ключ облачного провайдера.
 export function packText(state: PackState): string {
 	switch (state.kind) {
 		case "checking":
-			return t("Translation: checking…", "Перевод: проверяем…");
+			return t("Translation: checking…");
 		case "unavailable":
-			return t(
-				"Translation is unavailable in this browser",
-				"Перевод недоступен в этом браузере",
-			);
+			return t("Translation is unavailable in this browser");
 		case "needs-download":
 			if (state.pair) {
 				const pair = pairName(state.pair, uiLang.value);
-				return t(
-					`Translation ${pair}: language pack needed${mbText(state.mb)}`,
-					`Перевод ${pair}: нужен языковой пакет${mbText(state.mb)}`,
-				);
+				return t("Translation {pair}: language pack needed{mb}", {
+					pair,
+					mb: mbText(state.mb),
+				});
 			}
-			return t(
-				"Translation: language pack needed",
-				"Перевод: нужен языковой пакет",
-			);
+			return t("Translation: language pack needed");
 		case "downloading":
-			return t(
-				`Translation: downloading ${Math.round(state.progress * 100)}%`,
-				`Перевод: скачивается ${Math.round(state.progress * 100)} %`,
-			);
+			return t("Translation: downloading {pct}%", {
+				pct: Math.round(state.progress * 100),
+			});
 		case "ready":
 			return state.by
-				? t(`Translation: ${state.by}`, `Перевод: ${state.by}`)
-				: t("Translation ready", "Перевод готов");
+				? t("Translation: {by}", { by: state.by })
+				: t("Translation ready");
 		case "needs-key":
 			if (state.pair) {
 				const pair = pairName(state.pair, uiLang.value);
 				return t(
-					`Translation: Chrome doesn’t translate ${pair} — ${state.vendor ?? "provider"} key needed in Settings`,
-					`Перевод: Chrome не переводит ${pair} — нужен ключ ${state.vendor ?? "провайдера"} в настройках`,
+					"Translation: Chrome doesn’t translate {pair} — {vendor} key needed in Settings",
+					{ pair, vendor: state.vendor ?? t("provider|key") },
 				);
 			}
 			if (state.setup)
-				return t(
-					`Translation: set up ${state.vendor ?? "the provider"} in Settings`,
-					`Перевод: настройте ${state.vendor ?? "провайдера"} в настройках`,
-				);
-			return t(
-				`Translation: ${state.vendor ?? "provider"} key needed in Settings`,
-				`Перевод: нужен ключ ${state.vendor ?? "провайдера"} в настройках`,
-			);
+				return t("Translation: set up {vendor} in Settings", {
+					vendor: state.vendor ?? t("the provider|setup"),
+				});
+			return t("Translation: {vendor} key needed in Settings", {
+				vendor: state.vendor ?? t("provider|key"),
+			});
 		case "bad-key":
-			return t(
-				`Translation: the ${state.vendor ?? "provider"} key didn’t work`,
-				`Перевод: ключ ${state.vendor ?? "провайдера"} не подошёл`,
-			);
+			return t("Translation: the {vendor} key didn’t work", {
+				vendor: state.vendor ?? t("provider|key"),
+			});
 		case "confirm":
 			return confirmText(state);
 	}
@@ -167,13 +157,10 @@ function powerText(power: PowerState): string {
 	const temporary = power.temporary.value;
 	if (!on)
 		return temporary
-			? t("Words EX is off for this video", "Words EX выключен для этого видео")
-			: t("Words EX is off", "Words EX выключен");
-	const mode =
-		power.mode.value === "always"
-			? t("always", "всегда")
-			: t("by ear", "на слух");
-	const only = temporary ? t(" · this video only", " · только это видео") : "";
+			? t("Words EX is off for this video")
+			: t("Words EX is off");
+	const mode = power.mode.value === "always" ? t("always") : t("by ear");
+	const only = temporary ? t(" · this video only") : "";
 	return `Words EX: ${mode}${only}`;
 }
 
@@ -204,8 +191,8 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 		<button
 			type="button"
 			class="close"
-			title={t("Not now", "Не сейчас")}
-			aria-label={t("Not now", "Не сейчас")}
+			title={t("Not now")}
+			aria-label={t("Not now")}
 			data-testid="audio-prompt-close"
 			onClick={() => prompt.dismiss()}
 		>
@@ -221,7 +208,7 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 			<button
 				type="button"
 				class="mini"
-				aria-label={t("Recording progress", "Ход записи")}
+				aria-label={t("Recording progress")}
 				onClick={pin}
 			>
 				<span class="dot live" />
@@ -230,9 +217,7 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 		);
 		body = (
 			<>
-				<span>
-					{t("Recording audio for Words", "Записываю аудио для Words")}
-				</span>
+				<span>{t("Recording audio for Words")}</span>
 				<RecordBar {...view} />
 			</>
 		);
@@ -241,11 +226,11 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 			<>
 				<span data-testid="audio-prompt-done">
 					{view.failed
-						? t(
-								`Sent to Words: ${view.total - view.failed} of ${view.total}`,
-								`Ушло в Words: ${view.total - view.failed} из ${view.total}`,
-							)
-						: t("Audio sent to Words ✓", "Аудио ушло в Words ✓")}
+						? t("Sent to Words: {sent} of {total}", {
+								sent: view.total - view.failed,
+								total: view.total,
+							})
+						: t("Audio sent to Words ✓")}
 				</span>
 				{close}
 			</>
@@ -254,7 +239,7 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 		body = (
 			<>
 				<span data-testid="audio-prompt-nothing">
-					{t("Every phrase already has audio", "У всех фраз уже есть звук")}
+					{t("Every phrase already has audio")}
 				</span>
 				{close}
 			</>
@@ -274,7 +259,7 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 			<button
 				type="button"
 				class="mini"
-				aria-label={t("Save audio to Words?", "Сохранить аудио в Words?")}
+				aria-label={t("Save audio to Words?")}
 				onClick={pin}
 			>
 				<span class="dot" />
@@ -285,9 +270,10 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 		);
 		const question = (
 			<span>
-				{t(
-					`Save audio for ${n} ${n === 1 ? "phrase" : "phrases"} to Words?`,
-					`Сохранить аудио ${n} ${plural(n, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])} в Words?`,
+				{plural(
+					n,
+					"Save audio for {n} phrase to Words?",
+					"Save audio for {n} phrases to Words?",
 				)}
 			</span>
 		);
@@ -299,12 +285,11 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 						<span class="progress" data-testid="audio-prompt-shortcut">
 							{view.shortcut
 								? t(
-										`Press ${view.shortcut} — Chrome allows recording only after the extension’s shortcut.`,
-										`Нажмите ${view.shortcut} — Chrome разрешает запись только после клавиши расширения.`,
+										"Press {shortcut} — Chrome allows recording only after the extension’s shortcut.",
+										{ shortcut: view.shortcut },
 									)
 								: t(
 										"Set a shortcut in Settings → Record shortcut, then press it.",
-										"Назначьте клавишу в «Настройках» → «Клавиша записи» и нажмите её.",
 									)}
 						</span>
 					</span>
@@ -319,13 +304,13 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 						data-testid="audio-prompt-record"
 						onClick={() => void prompt.record()}
 					>
-						{t("Record", "Записать")}
+						{t("Record")}
 					</button>
 					<button
 						type="button"
 						class="close"
-						title={t("Not now", "Не сейчас")}
-						aria-label={t("Not now", "Не сейчас")}
+						title={t("Not now")}
+						aria-label={t("Not now")}
 						data-testid="audio-prompt-later"
 						onClick={() => prompt.dismiss()}
 					>
@@ -382,10 +367,7 @@ function Bars({
 			<div class="ask" data-testid="download">
 				<span>{downloadTitle(state)}</span>
 				<span class="progress">
-					{t(
-						`Downloading ${Math.round(state.progress * 100)}%`,
-						`Скачивается ${Math.round(state.progress * 100)} %`,
-					)}
+					{t("Downloading {pct}%", { pct: Math.round(state.progress * 100) })}
 				</span>
 			</div>
 		);
@@ -394,10 +376,9 @@ function Bars({
 		<div class="ask" data-testid="download">
 			<span data-testid="download-text">
 				{downloadTitle(state)}
-				{t(
-					`: Chrome language ${(state.mb ?? 0) > PACK_MB ? "packs" : "pack"} needed${mbText(state.mb)}`,
-					`: ${(state.mb ?? 0) > PACK_MB ? "нужны языковые пакеты" : "нужен языковой пакет"} Chrome${mbText(state.mb)}`,
-				)}
+				{(state.mb ?? 0) > PACK_MB
+					? t(": Chrome language packs needed{mb}", { mb: mbText(state.mb) })
+					: t(": Chrome language pack needed{mb}", { mb: mbText(state.mb) })}
 			</span>
 			<div class="buttons">
 				<button
@@ -407,7 +388,7 @@ function Bars({
 					// Клик — жест: пакет качается только по нему (F14).
 					onClick={() => translation.gesture()}
 				>
-					{t("Download", "Скачать")}
+					{t("Download")}
 				</button>
 			</div>
 		</div>
@@ -481,7 +462,9 @@ function RecordBar({
 				<div class="fill" style={{ width: `${pct}%` }} />
 			</div>
 			<span class="progress" data-testid="audio-prompt-progress">
-				{`${processed} ${t("of", "из")} ${total} ${plural(total, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])}`}
+				{plural(total, "{done} of {n} phrase", "{done} of {n} phrases", {
+					done: processed,
+				})}
 				{leftMs !== undefined && ` · ${leftText(leftMs)}`}
 			</span>
 		</>
@@ -563,6 +546,7 @@ export function mountPowerButton(
 	root.append(style, mountPoint);
 	container.append(host);
 	disposers.push(followFullscreen(host, () => container));
+	disposers.push(followUiLang(mountPoint));
 	isolate(host);
 	isolate(button);
 

@@ -39,10 +39,7 @@ export function mountPracticeButton(deps: {
 	button.id = "words-ex-practice";
 	button.innerHTML = `${ICON}<span>Practice</span>`;
 	effect(() => {
-		const label = t(
-			"Practice: write what you hear",
-			"Practice: пиши, что слышишь",
-		);
+		const label = t("Practice: write what you hear");
 		button.setAttribute("aria-label", label);
 		button.title = label;
 	});

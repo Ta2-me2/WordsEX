@@ -55,41 +55,31 @@ const FORMATS = (): { id: Format; label: string; about: string }[] => [
 	{
 		id: "srt",
 		label: "SRT",
-		about: t(
-			"Subtitles for a video player — VLC, IINA, QuickTime.",
-			"Субтитры для плеера — VLC, IINA, QuickTime.",
-		),
+		about: t("Subtitles for a video player — VLC, IINA, QuickTime."),
 	},
 	{
 		id: "md",
 		label: "Markdown",
 		about: t(
 			"The episode as a script: every line with its translation and time.",
-			"Серия сценарием: каждая реплика с переводом и временем.",
 		),
 	},
 	{
 		id: "txt",
-		label: t("Text", "Текст"),
-		about: t(
-			"Plain text of the episode, without timing.",
-			"Простой текст серии, без таймингов.",
-		),
+		label: t("Text"),
+		about: t("Plain text of the episode, without timing."),
 	},
 	{
 		id: "words",
-		label: t("Words", "Слова"),
-		about: t(
-			"Green words of the episode with meanings, one per line.",
-			"Зелёные слова серии со значениями, по одному в строке.",
-		),
+		label: t("Words"),
+		about: t("Green words of the episode with meanings, one per line."),
 	},
 ];
 
 // «Перевод» — на языке значений (27h, Я4a-2): язык по имени, совпал с языком дорожки — простой.
 const LANG_LABELS = (trackLang: LangCode): Record<Lang, string> => ({
-	orig: t("Original", "Оригинал"),
-	both: t("Both", "Оба"),
+	orig: t("Original"),
+	both: t("Both"),
 	tr: translationLabel(meaningsLang.value, trackLang, uiLang.value),
 });
 
@@ -205,20 +195,15 @@ export function ExportSubtitles({
 			const names = files.map((file) => file.name).join(", ");
 			setNote(
 				choice.format === "words"
-					? t(`Downloaded ${names}.`, `Скачан ${names}.`)
+					? t("Downloaded {names}.", { names })
 					: t(
-							`Downloaded ${names}. ${translated} of ${lines} lines are translated.`,
-							`Скачан ${names}. Перевод есть у ${translated} из ${lines} реплик.`,
+							"Downloaded {names}. {translated} of {lines} lines are translated.",
+							{ names, translated, lines },
 						),
 			);
 		} catch (e) {
 			const reason = e instanceof Error ? e.message : String(e);
-			setError(
-				t(
-					`Subtitles weren’t saved: ${reason}.`,
-					`Субтитры не сохранились: ${reason}.`,
-				),
-			);
+			setError(t("Subtitles weren’t saved: {reason}.", { reason }));
 		} finally {
 			setBusy(false);
 		}
@@ -226,10 +211,10 @@ export function ExportSubtitles({
 
 	return (
 		<section class="subtitles-export" data-testid="subtitles">
-			<h3>{t("Export Subtitles", "Экспорт субтитров")}</h3>
+			<h3>{t("Export Subtitles")}</h3>
 			<div class="group">
 				<div class="row">
-					<span>{t("Format", "Формат")}</span>
+					<span>{t("Format")}</span>
 					<Seg
 						name="subtitles-format"
 						value={choice.format}
@@ -242,7 +227,7 @@ export function ExportSubtitles({
 				</p>
 				{langs.length > 0 && (
 					<div class="row">
-						<span>{t("Language", "Язык")}</span>
+						<span>{t("Language")}</span>
 						<Seg
 							name="subtitles-lang"
 							value={langs.includes(choice.lang) ? choice.lang : "both"}
@@ -256,20 +241,20 @@ export function ExportSubtitles({
 				)}
 				{choice.format === "words" && (
 					<div class="row">
-						<span>{t("Words", "Слова")}</span>
+						<span>{t("Words")}</span>
 						<Seg
 							name="subtitles-list"
 							value={choice.list}
 							options={[
-								{ id: "all", label: t("All green", "Все зелёные") },
-								{ id: "new", label: t("New", "Новые") },
+								{ id: "all", label: t("All green") },
+								{ id: "new", label: t("New") },
 							]}
 							onChange={(list) => choose({ list })}
 						/>
 					</div>
 				)}
 				<div class="row">
-					<span>{t("File", "Файл")}</span>
+					<span>{t("File")}</span>
 					<span class="file" data-testid="subtitles-file" title={base}>
 						{`${base || "…"}.${fileSuffix(kind, meaningsLang.value, trackLang)}`}
 					</span>
@@ -288,7 +273,7 @@ export function ExportSubtitles({
 					disabled={busy}
 					onClick={() => void run()}
 				>
-					{busy ? t("Building…", "Собираю…") : t("Download", "Скачать")}
+					{busy ? t("Building…") : t("Download")}
 				</button>
 			</div>
 			{error && (

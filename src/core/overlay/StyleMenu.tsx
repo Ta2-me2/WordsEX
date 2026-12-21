@@ -50,7 +50,7 @@ export const STYLE_MENU_CSS = `
 	background: rgba(30, 30, 30, 0.97); border: 0.5px solid rgba(255, 255, 255, 0.12);
 	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); color: var(--text);
 	font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-	text-align: left; user-select: none; -webkit-user-select: none; cursor: default;
+	text-align: start; user-select: none; -webkit-user-select: none; cursor: default;
 	scrollbar-width: none;
 }
 .menu::-webkit-scrollbar { display: none; }
@@ -74,7 +74,7 @@ export const STYLE_MENU_CSS = `
 .menu .row:last-child { border-bottom: none; }
 .menu .row > span:first-child { flex: none; }
 .menu .row .seg { flex: none; }
-.menu .num { width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.menu .num { width: 2.6em; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
 .menu .ctl { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; }
 /* Ползунок macOS: тонкая дорожка, слева — синяя, белая ручка с тенью. */
 .menu .slider { position: relative; width: 120px; height: 20px; touch-action: none; }
@@ -93,11 +93,11 @@ export const STYLE_MENU_CSS = `
 .menu .popup > button:hover { background: rgba(255, 255, 255, 0.08); }
 .menu .chev { width: 9px; height: 13px; opacity: 0.7; }
 .menu .list {
-	position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; min-width: 150px; padding: 5px;
+	position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 2; min-width: 150px; padding: 5px;
 	border-radius: 9px; background: rgba(44, 44, 44, 0.98); border: 0.5px solid rgba(255, 255, 255, 0.14);
 	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
-.menu .list button { display: flex; align-items: center; width: 100%; padding: 4px 8px; border-radius: 5px; text-align: left; font-size: 13px; }
+.menu .list button { display: flex; align-items: center; width: 100%; padding: 4px 8px; border-radius: 5px; text-align: start; font-size: 13px; }
 .menu .list button:hover { background: var(--accent); color: #fff; }
 .menu .list .tick { width: 14px; flex: none; font-size: 11px; }
 .menu .swatch-dot {
@@ -260,7 +260,7 @@ function ColorWheel({
 				<div
 					class="sv"
 					role="slider"
-					aria-label={t("Saturation and brightness", "Насыщенность и яркость")}
+					aria-label={t("Saturation and brightness")}
 					aria-valuemin={0}
 					aria-valuemax={100}
 					aria-valuenow={Math.round(shown.s * 100)}
@@ -321,10 +321,10 @@ function DiskCanvas({ hue }: { hue: number }) {
 }
 
 const PLATE_LABELS = (): Record<PlateId, string> => ({
-	none: t("None", "Нет"),
-	outline: t("Outline", "Обводка"),
-	dim: t("Dim", "Тень"),
-	black: t("Black", "Чёрный"),
+	none: t("None"),
+	outline: t("Outline"),
+	dim: t("Dim"),
+	black: t("Black"),
 });
 
 const FONT_IDS = Object.keys(FONTS) as FontId[];
@@ -398,7 +398,7 @@ export function StyleMenu({
 			ref={ref}
 			class="menu"
 			role="dialog"
-			aria-label={t("Subtitle style", "Оформление субтитров")}
+			aria-label={t("Subtitle style")}
 			data-testid="style-menu"
 			data-side={at.side}
 			style={
@@ -414,7 +414,7 @@ export function StyleMenu({
 				if (!(e.target as HTMLElement).closest(".popup")) setFontsOpen(false);
 			}}
 		>
-			<div class="title">{t("Subtitles", "Субтитры")}</div>
+			<div class="title">{t("Subtitles")}</div>
 			<div class="seg" role="tablist">
 				{(["cue", "ru"] as const).map((id) => (
 					<button
@@ -425,18 +425,16 @@ export function StyleMenu({
 						data-testid={`style-tab-${id}`}
 						onClick={() => setBlock(id)}
 					>
-						{id === "cue"
-							? t("Original", "Оригинал")
-							: t("Translation", "Перевод")}
+						{id === "cue" ? t("Original") : t("Translation")}
 					</button>
 				))}
 			</div>
 			<div class="group">
 				<div class="row">
-					<span>{t("Size", "Размер")}</span>
+					<span>{t("Size")}</span>
 					<div class="ctl">
 						<Slider
-							label={t("Size", "Размер")}
+							label={t("Size")}
 							testId="style-size"
 							value={size}
 							onChange={(v) =>
@@ -451,7 +449,7 @@ export function StyleMenu({
 					</div>
 				</div>
 				<div class="row">
-					<span>{t("Font", "Шрифт")}</span>
+					<span>{t("Font")}</span>
 					<div class="popup">
 						<button
 							type="button"
@@ -488,7 +486,7 @@ export function StyleMenu({
 					</div>
 				</div>
 				<div class="row">
-					<span>{t("Color", "Цвет")}</span>
+					<span>{t("Color")}</span>
 					<span class="swatch-dot" style={{ background: text.color }} />
 				</div>
 				<ColorWheel
@@ -497,7 +495,7 @@ export function StyleMenu({
 					onChange={(color) => patch({ color })}
 				/>
 				<div class="row">
-					<span>{t("Background", "Фон")}</span>
+					<span>{t("Background")}</span>
 					<div class="seg">
 						{PLATES.map((id) => (
 							<button
@@ -516,10 +514,10 @@ export function StyleMenu({
 			{/* Размер плашки (27j) — общий для реплики и перевода: тянуть можно и за края. */}
 			<div class="group">
 				<div class="row">
-					<span>{t("Width", "Ширина")}</span>
+					<span>{t("Width")}</span>
 					<div class="ctl">
 						<Slider
-							label={t("Width", "Ширина")}
+							label={t("Width")}
 							testId="style-width"
 							value={
 								((style.box?.w ?? DEFAULT_WIDTH) - BOX_W_MIN) /
@@ -531,23 +529,23 @@ export function StyleMenu({
 						/>
 						<span class="num" data-testid="style-width-value">
 							{style.box?.w === undefined
-								? t("Auto", "Авто")
+								? t("Auto")
 								: `${Math.round(style.box.w * 100)}%`}
 						</span>
 					</div>
 				</div>
 				<div class="row">
-					<span>{t("Height", "Высота")}</span>
+					<span>{t("Height")}</span>
 					<div class="ctl">
 						<Slider
-							label={t("Height", "Высота")}
+							label={t("Height")}
 							testId="style-height"
 							value={(style.box?.h ?? 0) / BOX_H_MAX}
 							onChange={(v) => setBox({ h: v * BOX_H_MAX })}
 						/>
 						<span class="num" data-testid="style-height-value">
 							{style.box?.h === undefined
-								? t("Auto", "Авто")
+								? t("Auto")
 								: `${Math.round(style.box.h * 100)}%`}
 						</span>
 					</div>
@@ -566,7 +564,7 @@ export function StyleMenu({
 						})
 					}
 				>
-					{t("Reset", "Сбросить")}
+					{t("Reset")}
 				</button>
 				{placed && (
 					<button
@@ -577,7 +575,7 @@ export function StyleMenu({
 							look.set(withoutLayout(style));
 						}}
 					>
-						{t("Reset Position", "Вернуть на место")}
+						{t("Reset Position")}
 					</button>
 				)}
 				<span class="spacer" />
@@ -587,7 +585,7 @@ export function StyleMenu({
 					data-testid="style-close"
 					onClick={onClose}
 				>
-					{t("Done", "Готово")}
+					{t("Done")}
 				</button>
 			</div>
 		</div>

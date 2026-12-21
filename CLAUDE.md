@@ -35,11 +35,13 @@ npm run dictionary # словари с нуля, ~7 мин: дамп kaikki в ~
 npm run wordspack:sample # три образца .wordspack в .output/wordspack/ (для ручной проверки в Words)
 npm run wordspack:probe  # читает эталон и образцы настоящим кодом Words из ../Words (нужен Xcode, ~40 с)
 npm run bridge:fake      # поддельный посредник моста для npm run dev (--remove, --words N); для E2E ставится сам
+npm run i18n             # каталог строк: en.json из кода, сверка public/locales/*.json, public/_locales для манифеста (--prune — убрать лишние ключи)
 ```
 
 - Один модульный тест: `npx vitest run tests/unit/<файл>.test.ts` или `npx vitest run -t "часть названия"`.
 - Один e2e: `WXT_E2E=1 npx wxt build && npx playwright test -g "часть названия"`. Без `WXT_E2E=1` в сборке настоящий Chrome Translator, а не подделка.
 - Пропали типы `#imports` — `npx wxt prepare`.
+- Строки интерфейса — только `t("English text {name}", { name })` и `plural(n, "{n} line", "{n} lines")` с литералами; после правки строк — `npm run i18n` и перевод в `public/locales/<язык>.json` (DECISIONS п. 296).
 
 ## Стек
 

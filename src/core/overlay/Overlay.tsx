@@ -555,7 +555,8 @@ export function Overlay({
 				</>
 			)}
 			{popup && <WordPopup view={popup.view} on={popup.on} />}
-			<div class="lines">
+			{/* Реплика и перевод — по своему языку, а не по языку интерфейса (30b). */}
+			<div class="lines" dir="auto">
 				<CueLines
 					text={cue.text}
 					raw={raw?.value}
@@ -568,7 +569,12 @@ export function Overlay({
 				/>
 			</div>
 			{view && (
-				<div class="ru" data-testid="translation" data-look={view.look}>
+				<div
+					class="ru"
+					data-testid="translation"
+					data-look={view.look}
+					dir="auto"
+				>
 					{view.progress === undefined ? (
 						view.text
 					) : (

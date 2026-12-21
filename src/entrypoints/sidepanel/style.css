@@ -172,7 +172,7 @@ button.remove {
 		center / contain no-repeat;
 }
 .badge {
-	margin-left: 6px;
+	margin-inline-start: 6px;
 	padding: 1px 6px;
 	border-radius: 4px;
 	background: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -183,6 +183,11 @@ button.remove {
 }
 
 /* Сегменты на радиокнопках: настоящий input прозрачен поверх подписи. */
+/* Подписи длиннее английских (30b): выбор не влез рядом с названием — уходит строкой ниже. */
+.row:has(> .seg) {
+	flex-wrap: wrap;
+	row-gap: 4px;
+}
 .seg {
 	display: inline-flex;
 	padding: 2px;
@@ -242,6 +247,14 @@ button.remove {
 .switch:checked::after {
 	transform: translateX(14px);
 }
+/* Справа налево (30b): переключатель зеркальный, «вкл.» — слева. */
+[dir="rtl"] .switch::after {
+	left: auto;
+	right: 1px;
+}
+[dir="rtl"] .switch:checked::after {
+	transform: translateX(-14px);
+}
 
 /* Поля и списки: без рамок, текст справа, как в настройках Words. */
 input.key,
@@ -255,7 +268,7 @@ input.key,
 	background: transparent;
 	color: inherit;
 	font: inherit;
-	text-align: right;
+	text-align: end;
 }
 input.key:focus,
 .row select:focus {
@@ -456,6 +469,10 @@ button.primary,
 .fold[open] > summary h3::before {
 	transform: rotate(45deg);
 }
+/* Справа налево (30b): закрытая стрелка смотрит влево. */
+[dir="rtl"] .fold:not([open]) > summary h3::before {
+	transform: rotate(135deg);
+}
 .fold .count {
 	font-weight: 400;
 }
@@ -531,7 +548,7 @@ button.primary,
 	padding: 4px 0;
 	border-radius: 0;
 	background: none;
-	text-align: left;
+	text-align: start;
 }
 .row .value {
 	display: flex;
@@ -551,7 +568,7 @@ button.primary,
 	white-space: nowrap;
 }
 .disclosure {
-	margin-left: 6px;
+	margin-inline-start: 6px;
 	font-size: 15px;
 }
 
@@ -603,7 +620,7 @@ button.primary,
 }
 .popup-list {
 	position: absolute;
-	right: 0;
+	inset-inline-end: 0;
 	top: calc(100% + 4px);
 	z-index: 2;
 	min-width: 140px;
@@ -628,7 +645,7 @@ button.primary,
 	width: 100%;
 	padding: 4px 8px;
 	background: none;
-	text-align: left;
+	text-align: start;
 }
 .popup-list button:hover {
 	background: var(--accent);
@@ -643,7 +660,29 @@ button.primary,
 }
 .popup-list .tick {
 	width: 16px;
+	flex: none;
 	font-size: 11px;
+}
+
+/* Флаг языка (30b): 4:3, как эмодзи-флаг; тонкая рамка — белые флаги на белом фоне. */
+.flag {
+	width: 16px;
+	height: 12px;
+	flex: none;
+	border-radius: 2px;
+	object-fit: cover;
+	box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+}
+.popup-list .flag {
+	margin-inline-end: 7px;
+}
+.flags {
+	display: flex;
+	flex: none;
+	gap: 3px;
+}
+.option-text {
+	min-width: 0;
 }
 
 /* Иконка провайдера слева от названия (27g). */
@@ -740,7 +779,7 @@ button.primary,
 	margin-top: 6px;
 }
 .web-align button {
-	text-align: left;
+	text-align: start;
 	white-space: normal;
 }
 .web-align button.now {

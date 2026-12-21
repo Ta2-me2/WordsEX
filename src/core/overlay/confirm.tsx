@@ -6,10 +6,10 @@ type Asking = Extract<PackState, { kind: "confirm" }>;
 
 /** «Перевести серию через Claude? ≈ 37 тыс. токенов, ≈ $0,02» (F4 «Подтверждение»). */
 export const confirmText = (state: Asking) =>
-	t(
-		`Translate the episode with ${state.by}? ${costText(state.cost)}`,
-		`Перевести серию через ${state.by}? ${costText(state.cost)}`,
-	);
+	t("Translate the episode with {by}? {cost}", {
+		by: state.by,
+		cost: costText(state.cost),
+	});
 
 // Правый нижний угол над панелью плеера — там, где сайт показывает «Пропустить заставку»:
 // уведомление, а не окно посреди кадра. Высоту над низом плеера задаёт платформа
@@ -60,14 +60,8 @@ export function ConfirmBar({
 				<button
 					type="button"
 					class="close"
-					title={t(
-						"Turn off Words EX for this video",
-						"Выключить Words EX для этого видео",
-					)}
-					aria-label={t(
-						"Turn off Words EX for this video",
-						"Выключить Words EX для этого видео",
-					)}
+					title={t("Turn off Words EX for this video")}
+					aria-label={t("Turn off Words EX for this video")}
 					data-testid="confirm-close"
 					onClick={onClose}
 				>
@@ -81,7 +75,7 @@ export function ConfirmBar({
 					data-testid="confirm-yes"
 					onClick={() => onAnswer(true)}
 				>
-					{t("Yes", "Да")}
+					{t("Yes")}
 				</button>
 				{!state.noFree && (
 					<button
@@ -89,7 +83,7 @@ export function ConfirmBar({
 						data-testid="confirm-no"
 						onClick={() => onAnswer(false)}
 					>
-						{t("No, free", "Нет, бесплатно")}
+						{t("No, free")}
 					</button>
 				)}
 			</div>

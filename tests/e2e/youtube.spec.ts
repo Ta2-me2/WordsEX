@@ -22,10 +22,12 @@ import {
 	importKnownPack,
 	inboxFiles,
 	isOn,
+	layoutProblems,
 	openEpisodePanel,
 	packEntries,
 	peekCounts,
 	powerMode,
+	pseudoLeaks,
 	readAll,
 	readAudio,
 	readDb,
@@ -8950,5 +8952,316 @@ test("Я9c: китайский клип — фраза одним набором
 		}
 		await expect(gameTotal(page, "phrases")).toHaveText("5");
 		await expect(gameTotal(page, "right")).toHaveText("5");
+	});
+});
+
+// Этап 30a: псевдоязык `qps` (только сборка E2E и dev) — каждая строка каталога в ⟦⟧ и без
+// латиницы. Латиница на экране — строка мимо каталога. Содержимое (субтитры, слова, словарь) — в `skip`.
+// Не интерфейс: субтитры и их слова, перевод, название видео, сайты из списка исключений;
+// языки в списке «Interface» — своими именами («English»).
+const CONTENT = [
+	"#words-ex-overlay .lines",
+	"[data-testid=translation]",
+	"[data-testid=episode-title]",
+	".w",
+	"h1",
+	"[data-testid=practice-translation]",
+	"[data-testid=practice-strip] i",
+	"[data-testid^=language-ui-]",
+	"[data-testid=excluded-item] span",
+	"[data-testid=episode-picker] option",
+	"[data-testid=peek-text]",
+	"[data-testid=subtitles-file]",
+];
+
+test("Э30a: псевдоязык — в панели, оверлее, попапе, меню и Practice ни одной строки мимо каталога", async () => {
+	test.setTimeout(150_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { "words-ex:ui-lang": "qps" });
+		const leaks: string[] = [];
+		const scan = async (
+			page: Page,
+			roots: string[],
+			skip: string[] = [],
+			allowed: string[] = [],
+		) => leaks.push(...(await pseudoLeaks(page, roots, skip, allowed)));
+
+		// Панель: «Серия» без видео, «Настройки», лист «Language» со списками.
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await expect(panel.getByRole("tab").first()).toHaveText(/^⟦/);
+		await scan(panel, ["main"], CONTENT);
+		await panel.getByRole("tab").nth(1).click();
+		await expect(panel.getByTestId("language-row")).toBeVisible();
+		await scan(
+			panel,
+			["main"],
+			[".web-probe", ".bridge-probe", ...CONTENT],
+			["Lucide", "flag-icons"],
+		);
+		await panel.getByTestId("language-row").click();
+		await scan(panel, ["[data-testid=language-sheet]"], CONTENT);
+		for (const list of [
+			"language-learning",
+			"language-ui",
+			"language-meanings",
+		]) {
+			await panel.getByTestId(list).click();
+			await scan(panel, ["[data-testid=language-sheet]"], CONTENT);
+			await panel.getByTestId(list).click();
+		}
+		await panel.getByTestId("language-done").click();
+
+		// YouTube: кнопка в плеере, оверлей «на слух», попап слова, меню редактора субтитров.
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await peekFirst(page);
+		await scan(page, ["#words-ex-button", "#words-ex-overlay"], CONTENT);
+		await word(page, "ran").hover();
+		await expect(popup(page)).toBeVisible(DICT_LOAD);
+		await scan(
+			page,
+			["[data-testid=word-popup]"],
+			[".ru-word", ".head", ".lemma", ".forms", ".def"],
+		);
+		await word(page, "ran").click({ button: "right" });
+		await expect(page.getByTestId("style-menu")).toBeVisible();
+		await scan(page, ["[data-testid=style-menu]"], CONTENT);
+		await page.keyboard.press("Escape");
+
+		// Панель с открытой серией.
+		const episode = await openEpisodePanel(context, id, "youtube:e2w");
+		await expect(episode.getByTestId("episode-subtitles")).toHaveText(/⟧/);
+		await scan(episode, ["main"], CONTENT);
+
+		// Practice: старт, игра, проверка, итоги.
+		const game = (await openPractice(context)).page;
+		await practiceButton(game).click();
+		// Фразы готовы: «⟦4 lines⟧», а не «загрузка».
+		await expect(practiceStatus(game)).toHaveText(/^⟦4 /);
+		await expect.poll(async () => (await state(game)).paused).toBe(true);
+		await scan(game, ["#words-ex-practice-panel"], CONTENT);
+		await game.keyboard.press("Enter");
+		await waitBox(game);
+		await scan(game, ["#words-ex-practice-panel"], CONTENT);
+		await typed(game, "red dogs sleep here");
+		await game.keyboard.press("Enter");
+		await expect(gameMarked(game)).toBeVisible();
+		await scan(game, ["#words-ex-practice-panel"], CONTENT);
+		await game.keyboard.press("Enter");
+		await answer(game, "blue dogs run");
+		await answer(game, "red cats sleep here");
+		await answer(game, "green birds dont sing");
+		await expect(game.getByTestId("practice-skip")).toBeVisible();
+		await game.keyboard.press("Enter");
+		await answer(game, "slow fish swim");
+		await expect(gameTotal(game, "phrases")).toHaveText("5");
+		await scan(game, ["#words-ex-practice-panel"], CONTENT);
+
+		expect(leaks).toEqual([]);
+	});
+});
+
+// Этап 30b: флаги у языков во всех четырёх списках; закрытая кнопка — с флагом выбранного.
+const flagsOf = (scope: ReturnType<Page["getByTestId"]>) =>
+	scope.locator("img.flag").evaluateAll(async (imgs) => {
+		await Promise.all(
+			imgs.map((img) => (img as HTMLImageElement).decode().catch(() => {})),
+		);
+		return imgs.map((img) => ({
+			flag: img.getAttribute("data-flag"),
+			loaded: (img as HTMLImageElement).naturalWidth > 0,
+		}));
+	});
+
+test("Э30b: флаги — в «Язык видео», «Learning», «Interface» и «Meanings in»", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		await openFakeYoutube(context, true, {
+			id: "e2ya-mix",
+			ready: deReady("e2ya-mix"),
+		});
+		const panel = await openEpisodePanel(context, id, "youtube:e2ya-mix");
+		await expect(videoLang(panel)).toHaveText("Auto (German)");
+		await expect
+			.poll(() => flagsOf(videoLang(panel)))
+			.toEqual([{ flag: "de", loaded: true }]);
+		await videoLang(panel).click();
+		await expect(
+			panel.getByTestId("video-lang-auto").locator("img"),
+		).toHaveCount(0);
+		expect(await flagsOf(panel.getByTestId("video-lang-de"))).toEqual([
+			{ flag: "de", loaded: true },
+		]);
+		expect(await flagsOf(panel.getByTestId("video-lang-en"))).toEqual([
+			{ flag: "gb", loaded: true },
+		]);
+		await videoLang(panel).click();
+
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await panel.getByTestId("language-row").click();
+		const sheet = panel.getByTestId("language-sheet");
+		// Закрытые кнопки: изучаемые по названию (English, German), интерфейс, значения.
+		expect(await flagsOf(panel.getByTestId("language-learning"))).toEqual([
+			{ flag: "gb", loaded: true },
+			{ flag: "de", loaded: true },
+		]);
+		expect(await flagsOf(panel.getByTestId("language-ui"))).toEqual([
+			{ flag: "gb", loaded: true },
+		]);
+		expect(await flagsOf(panel.getByTestId("language-meanings"))).toEqual([
+			{ flag: "ru", loaded: true },
+		]);
+		for (const [list, count] of [
+			["language-learning", 31],
+			["language-ui", 2],
+			["language-meanings", 31],
+		] as const) {
+			await panel.getByTestId(list).click();
+			const options = sheet.getByRole("option");
+			await expect(options).toHaveCount(count);
+			const flags = await options.evaluateAll(async (items) => {
+				await Promise.all(
+					items.map((item) =>
+						(item.querySelector("img.flag") as HTMLImageElement | null)
+							?.decode()
+							.catch(() => {}),
+					),
+				);
+				return items.map((item) => {
+					const img = item.querySelector("img.flag") as HTMLImageElement | null;
+					return !!img && img.naturalWidth > 0;
+				});
+			});
+			expect(flags, list).toEqual(Array(count).fill(true));
+			await panel.getByTestId(list).click();
+		}
+	});
+});
+
+// Этап 30b: псевдоязык — длинные строки (qps) и справа налево (qps-plocm). Скриншоты — в
+// `.output/e2e-shots/30/` для ручного взгляда.
+const SHOTS = resolve(".output/e2e-shots/30");
+
+test("Э30b: псевдоязык — длинные строки и справа налево ничего не ломают", async () => {
+	test.setTimeout(150_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { [LEARNING]: ["de", "en"] });
+		const problems: string[] = [];
+		const check = async (page: Page, roots: string[], where: string) => {
+			for (const p of await layoutProblems(page, roots))
+				problems.push(`${where}: ${p}`);
+		};
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		for (const lang of ["qps", "qps-plocm"] as const) {
+			const dir = lang === "qps" ? "ltr" : "rtl";
+			await storeSettings(context, { "words-ex:ui-lang": lang });
+			const panel = await openEpisodePanel(context, id, "youtube:e2w");
+			await panel.setViewportSize({ width: 360, height: 900 });
+			await expect(panel.locator("html")).toHaveAttribute("dir", dir);
+			await expect(panel.getByTestId("episode-subtitles")).toHaveText(/⟧/);
+			await check(panel, ["main"], `${lang} «Серия»`);
+			await panel.screenshot({
+				path: `${SHOTS}/${lang}-episode.png`,
+				fullPage: true,
+			});
+			await panel.getByRole("tab").nth(1).click();
+			await expect(panel.getByTestId("language-row")).toBeVisible();
+			await check(panel, ["main"], `${lang} «Настройки»`);
+			await panel.screenshot({
+				path: `${SHOTS}/${lang}-settings.png`,
+				fullPage: true,
+			});
+			await panel.getByTestId("language-row").click();
+			await check(panel, ["[data-testid=language-sheet]"], `${lang} лист`);
+			await panel.getByTestId("language-learning").click();
+			await check(panel, ["[data-testid=language-sheet]"], `${lang} список`);
+			await panel.screenshot({ path: `${SHOTS}/${lang}-language.png` });
+			await panel.close();
+		}
+
+		// Оверлей при интерфейсе справа налево: подписи — rtl, английская реплика — ltr.
+		await page.close();
+		const rtl = (await openFakeYoutube(context, true, WORDS_VIDEO)).page;
+		await peekFirst(rtl);
+		const dirs = await rtl.evaluate(() => {
+			const shadow = document.querySelector("#words-ex-overlay")?.shadowRoot;
+			const root = shadow
+				?.querySelector(".lines")
+				?.parentElement?.closest("[dir]");
+			const lines = shadow?.querySelector(".lines");
+			return {
+				ui: root?.getAttribute("dir"),
+				cue: lines ? getComputedStyle(lines).direction : null,
+			};
+		});
+		expect(dirs).toEqual({ ui: "rtl", cue: "ltr" });
+		await word(rtl, "ran").hover();
+		await expect(popup(rtl)).toBeVisible(DICT_LOAD);
+		await check(
+			rtl,
+			["#words-ex-overlay", "#words-ex-controls"],
+			"оверлей rtl",
+		);
+		await rtl.screenshot({ path: `${SHOTS}/qps-plocm-overlay.png` });
+
+		// Practice: панель справа налево, клетки английской фразы — слева направо.
+		const game = (await openPractice(context)).page;
+		await practiceButton(game).click();
+		// Фразы готовы: «⟦4 lines⟧», а не «загрузка».
+		await expect(practiceStatus(game)).toHaveText(/^⟦4 /);
+		await expect.poll(async () => (await state(game)).paused).toBe(true);
+		await game.keyboard.press("Enter");
+		await waitBox(game);
+		const practice = await game.evaluate(() => {
+			const shadow = document.querySelector(
+				"#words-ex-practice-panel",
+			)?.shadowRoot;
+			return {
+				ui: shadow?.querySelector(".root")?.getAttribute("dir"),
+				words: shadow?.querySelector(".words")?.getAttribute("dir"),
+			};
+		});
+		expect(practice).toEqual({ ui: "rtl", words: "ltr" });
+		await check(game, ["#words-ex-practice-panel"], "Practice rtl");
+		await game.screenshot({ path: `${SHOTS}/qps-plocm-practice.png` });
+
+		expect(problems).toEqual([]);
+	});
+});
+
+// Этап 30b: имя, описание и команда манифеста — из `_locales`.
+test("Э30b: манифест берёт название и описание из _locales", async () => {
+	const manifest = JSON.parse(
+		readFileSync(resolve(BUILD_DIR, "manifest.json"), "utf8"),
+	) as {
+		name: string;
+		description: string;
+		default_locale: string;
+		action: { default_title: string };
+		commands: Record<string, { description: string }>;
+	};
+	expect(manifest.name).toBe("__MSG_extName__");
+	expect(manifest.description).toBe("__MSG_extDescription__");
+	expect(manifest.default_locale).toBe("en");
+	expect(manifest.action.default_title).toBe("__MSG_extName__");
+	expect(manifest.commands["collect-audio"]?.description).toBe(
+		"__MSG_collectAudio__",
+	);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		const messages = await panel.evaluate(() => {
+			const { chrome } = globalThis as unknown as {
+				chrome: { i18n: { getMessage(name: string): string } };
+			};
+			return ["extName", "extDescription", "collectAudio"].map((n) =>
+				chrome.i18n.getMessage(n),
+			);
+		});
+		expect(messages).toEqual([
+			"Words EX",
+			"Watch English shows by ear and take the words to Words",
+			"Collect phrase audio for Words",
+		]);
 	});
 });

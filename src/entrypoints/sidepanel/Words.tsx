@@ -35,15 +35,12 @@ export function Words({ videoKey }: { videoKey: string }) {
 		<Fold
 			id="words"
 			testId="words-title"
-			title={t("Words", "Слова")}
+			title={t("Words")}
 			count={rows.length}
 		>
 			{!rows.length && (
 				<p class="empty" data-testid="words-empty">
-					{t(
-						"No words yet: hover a word in the subtitles and press “+”.",
-						"Слов пока нет: наведите на слово в субтитрах и нажмите «+».",
-					)}
+					{t("No words yet: hover a word in the subtitles and press “+”.")}
 				</p>
 			)}
 			<ul class="words">
@@ -78,7 +75,7 @@ export function Words({ videoKey }: { videoKey: string }) {
 								data-testid="word-meaning-save"
 								onClick={save}
 							>
-								{t("Save", "Сохранить")}
+								{t("Save")}
 							</button>
 						) : (
 							<button
@@ -86,7 +83,7 @@ export function Words({ videoKey }: { videoKey: string }) {
 								data-testid="word-edit"
 								onClick={() => setEditing({ id: row.id, text: row.meaning })}
 							>
-								{t("Edit", "Править")}
+								{t("Edit")}
 							</button>
 						)}
 						<button
@@ -94,7 +91,7 @@ export function Words({ videoKey }: { videoKey: string }) {
 							data-testid="word-delete"
 							onClick={() => void db.deleteWord(row.id)}
 						>
-							{t("Delete", "Удалить")}
+							{t("Delete")}
 						</button>
 					</li>
 				))}

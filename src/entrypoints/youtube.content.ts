@@ -28,6 +28,7 @@ import {
 	batchSizeOverride,
 	createTranslatorPack,
 } from "../adapters/translators/pack";
+import { loadUiStrings } from "../adapters/ui-strings";
 import { requestBridgeSync } from "../adapters/words/bridge-client";
 import { addPracticeTime } from "../adapters/words/time-client";
 import { createCollection } from "../core/collection";
@@ -47,14 +48,7 @@ import {
 	playerNotices,
 	watchEpisode,
 } from "../core/episode-status";
-import {
-	loadMeanings,
-	loadUiLang,
-	MEANINGS_KEY,
-	meaningsLang,
-	t,
-	UI_LANG_KEY,
-} from "../core/i18n";
+import { loadMeanings, MEANINGS_KEY, meaningsLang, t } from "../core/i18n";
 import { createKnown } from "../core/known";
 import { langOfTrackKey } from "../core/languages";
 import { mountOverlay } from "../core/overlay/mount";
@@ -142,9 +136,7 @@ export default defineContentScript({
 			batchSize: batchSizeOverride(),
 		});
 		// Язык интерфейса (этап 27): панель поменяла — оверлей и кнопка перерисуются.
-		loadUiLang(extensionSettings(), (cb) =>
-			onSettingsChange([UI_LANG_KEY], cb),
-		);
+		void loadUiStrings("content");
 		// Язык значений (27h): попап, объяснения и чат; перевод реплик берёт его из настроек переводчика.
 		loadMeanings(extensionSettings(), (cb) =>
 			onSettingsChange([MEANINGS_KEY], cb),
@@ -228,8 +220,7 @@ export default defineContentScript({
 			release: () => release(),
 			context: () => context(),
 			onProgress: (p) => audioPrompt.progress(p),
-			blocked: () =>
-				practice.peek() ? t("Practice is open", "открыта Practice") : null,
+			blocked: () => (practice.peek() ? t("Practice is open") : null),
 		});
 		const session = startSession({
 			player,
@@ -324,9 +315,7 @@ export default defineContentScript({
 			videoId,
 			active: practice,
 			blocked: () =>
-				collect.running()
-					? t("Stop collecting audio first", "Сначала остановите сбор аудио")
-					: null,
+				collect.running() ? t("Stop collecting audio first") : null,
 			notice,
 			title: () => captions.peek()?.title ?? "",
 			blurHeight: computed(() => practiceSettings.value.value.blurHeight),

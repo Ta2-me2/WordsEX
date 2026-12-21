@@ -34,18 +34,16 @@ const send = (req: CollectRequest) =>
 
 /** Текст про право на запись: без вызова расширения на странице `tabCapture` отказывает. */
 const rightHint = (shortcut: string) =>
-	t(
-		`No permission to record audio. ${
-			shortcut
-				? `Press ${shortcut} on the video page`
-				: "Assign a key to “Collect phrase audio for Words” in chrome://extensions/shortcuts and press it on the video page"
-		} — collecting starts on its own. After a page reload — again.`,
-		`Нет права на запись звука. ${
-			shortcut
-				? `Нажмите ${shortcut} на странице с видео`
-				: "Назначьте клавишу «Collect phrase audio for Words» в chrome://extensions/shortcuts и нажмите её на странице с видео"
-		} — сбор начнётся сам. После перезагрузки страницы — снова.`,
-	);
+	shortcut
+		? t(
+				"No permission to record audio. Press {shortcut} on the video page — collecting starts on its own. After a page reload — again.",
+				{ shortcut },
+			)
+		: t(
+				"No permission to record audio. Assign a key to “{command}” in chrome://extensions/shortcuts and press it on the video page — collecting starts on its own. After a page reload — again.",
+				// Имя команды — ровно как его показывает Chrome: из `_locales` на языке браузера (30b).
+				{ command: browser.i18n.getMessage("collectAudio") },
+			);
 
 /**
  * «Собрать аудио» (F8, F12): видео само прыгает по фразам серии, пока звук пишется. `tabId` —
@@ -118,9 +116,7 @@ export function CollectAudio({
 				...(streamId && { streamId }),
 			});
 			if (!answer?.ok)
-				setError(
-					answer?.error ?? t("the background didn’t answer", "фон не ответил"),
-				);
+				setError(answer?.error ?? t("the background didn’t answer"));
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
 		}
@@ -132,24 +128,19 @@ export function CollectAudio({
 				type="button"
 				data-testid="collect-button"
 				disabled={tabId === null || !missing || running}
-				title={
-					tabId === null
-						? t("Open this episode in a tab", "Откройте эту серию на вкладке")
-						: undefined
-				}
+				title={tabId === null ? t("Open this episode in a tab") : undefined}
 				onClick={() => void run()}
 			>
-				{t("Collect audio", "Собрать аудио")}
+				{t("Collect audio")}
 			</button>
 			<small data-testid="collect-missing">
 				{missing
-					? t(`No audio: ${missing}`, `Без звука: ${missing}`)
-					: t("Every phrase has audio", "У всех фраз есть звук")}
+					? t("No audio: {missing}", { missing })
+					: t("Every phrase has audio")}
 			</small>
 			<small data-testid="collect-hint">
 				{t(
 					"Plays each phrase with the tab muted, then sends the audio to Words.",
-					"Проиграет фразы без звука вкладки и отправит аудио в Words.",
 				)}
 			</small>
 			{mine && mine.finishedAt === undefined && (
@@ -165,22 +156,29 @@ export function CollectAudio({
 						<div class="fill" style={{ width: `${runPct(mine)}%` }} />
 					</div>
 					<small data-testid="collect-left">
-						{`${mine.done + mine.failed} ${t("of", "из")} ${mine.total} ${plural(mine.total, ["phrase", "phrases"], ["фразы", "фраз", "фраз"])}`}
+						{plural(
+							mine.total,
+							"{done} of {n} phrase",
+							"{done} of {n} phrases",
+							{
+								done: mine.done + mine.failed,
+							},
+						)}
 						{mine.leftMs !== undefined && ` · ${leftText(mine.leftMs)}`}
 					</small>
 				</div>
 			)}
 			{mine && (
 				<p role="status" data-testid="collect-progress">
-					{t(
-						`Collected ${mine.done} of ${mine.total}, failed ${mine.failed}`,
-						`Собрано ${mine.done} из ${mine.total}, сбоев ${mine.failed}`,
-					)}
+					{t("Collected {done} of {total}, failed {failed}", {
+						done: mine.done,
+						total: mine.total,
+						failed: mine.failed,
+					})}
 					{mine.finishedAt !== undefined &&
-						t(
-							`, in ${Math.round((mine.finishedAt - mine.startedAt) / 1000)} s`,
-							`, за ${Math.round((mine.finishedAt - mine.startedAt) / 1000)} с`,
-						)}
+						t(", in {seconds} s", {
+							seconds: Math.round((mine.finishedAt - mine.startedAt) / 1000),
+						})}
 				</p>
 			)}
 			{running && state?.videoKey === videoKey && (
@@ -191,7 +189,7 @@ export function CollectAudio({
 						void send({ channel: AUDIO_CHANNEL, op: "collect-stop" })
 					}
 				>
-					{t("Stop", "Остановить")}
+					{t("Stop")}
 				</button>
 			)}
 			{shownError && (

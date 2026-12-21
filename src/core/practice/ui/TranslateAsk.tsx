@@ -29,20 +29,16 @@ export function TranslateAsk({
 			return (
 				<div class="ask" data-testid="practice-ask">
 					<span>{confirmText(state)}</span>
-					{button("yes", t("Yes", "Да"), () => translation.answer(true))}
+					{button("yes", t("Yes"), () => translation.answer(true))}
 					{!state.noFree &&
-						button("no", t("No, free", "Нет, бесплатно"), () =>
-							translation.answer(false),
-						)}
+						button("no", t("No, free"), () => translation.answer(false))}
 				</div>
 			);
 		case "needs-download":
 			return (
 				<div class="ask" data-testid="practice-ask">
 					<span>{packText(state)}</span>
-					{button("download", t("Download", "Скачать"), () =>
-						translation.gesture(),
-					)}
+					{button("download", t("Download"), () => translation.gesture())}
 				</div>
 			);
 		case "checking":

@@ -1,5 +1,6 @@
 import { computed, effect } from "@preact/signals";
 import { render } from "preact";
+import { followUiLang } from "../../i18n";
 import type { SceneContext } from "../../session";
 import { createTalk } from "../talk";
 import { createPanelControl, Panel, type PracticePanelDeps } from "./Panel";
@@ -25,6 +26,8 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 	root.className = "root";
 	root.tabIndex = -1;
 	shadow.append(style, root);
+	// Направление письма — по языку интерфейса (30b); строки клипа — по его языку.
+	const unDir = followUiLang(root);
 
 	const page = document.documentElement;
 	const paint = () => {
@@ -93,6 +96,7 @@ export function mountPracticePanel(deps: PracticePanelDeps): PracticePanel {
 			talk.destroy();
 			popup?.hide();
 			render(null, root);
+			unDir();
 			host.remove();
 		},
 	};

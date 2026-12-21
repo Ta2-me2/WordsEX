@@ -12,12 +12,12 @@ import { TranslateAsk } from "./TranslateAsk";
 function statusText(subtitles: Subtitles, ready: boolean, n: number): string {
 	// Число строк — сигнал, что можно жать Return: до чтения памяти его не показываем.
 	if (subtitles.kind === "waiting" || (subtitles.kind === "track" && !ready))
-		return t("Looking for subtitles…", "Ищем субтитры…");
+		return t("Looking for subtitles…");
 	if (subtitles.kind !== "track") return missingText(subtitles) ?? "";
-	if (!n) return t("Nothing to write here", "Писать тут нечего");
-	const lines = `${n} ${plural(n, ["line", "lines"], ["фраза", "фразы", "фраз"])}`;
+	if (!n) return t("Nothing to write here");
+	const lines = plural(n, "{n} line", "{n} lines");
 	if (n <= LONG_GAME) return lines;
-	return `${lines}, ${t(`${ROUND_SIZE} at a time`, `по ${ROUND_SIZE}`)}`;
+	return `${lines}, ${t("{size} at a time", { size: ROUND_SIZE })}`;
 }
 
 /** `1:23`, от часа — `1:02:03`. */
@@ -33,10 +33,9 @@ export function clockText(ms: number): string {
 
 function continueText({ to, target, left }: Resume): string {
 	if (to === "clip" && target !== null)
-		return t(`Continue from ${target + 1}`, `Продолжить с ${target + 1}`);
-	if (to === "missed")
-		return t(`Continue missed · ${left}`, `Продолжить ошибки · ${left}`);
-	return t("Back to results", "К итогам");
+		return t("Continue from {target}", { target: target + 1 });
+	if (to === "missed") return t("Continue missed · {left}", { left });
+	return t("Back to results");
 }
 
 export function StartScreen({
@@ -110,7 +109,7 @@ export function StartScreen({
 				key={`${list}:${item}`}
 				class="chip"
 				data-testid="practice-unmute"
-				title={t("Ask it again", "Снова спрашивать")}
+				title={t("Ask it again")}
 				onClick={() =>
 					onMuted({
 						...muted,
@@ -132,8 +131,7 @@ export function StartScreen({
 			data-testid="practice-here"
 			onClick={onHere}
 		>
-			{moved ? t("Start from", "Начать с") : t("From", "С")}{" "}
-			{clockText(here.value)}
+			{moved ? t("Start from") : t("From")} {clockText(here.value)}
 		</button>
 	);
 	return (
@@ -152,48 +150,42 @@ export function StartScreen({
 					</p>
 					{best !== undefined && (
 						<p class="lead best" data-testid="practice-best">
-							{t("Best ", "Лучший результат ")}
+							{t("Best ")}
 							<b>{percent}%</b>
 						</p>
 					)}
 				</div>
 				{asr && (
 					<p class="warn" data-testid="practice-warn-asr">
-						{t(
-							"Auto-generated subtitles: they can be wrong",
-							"Автосубтитры: в них бывают ошибки",
-						)}
+						{t("Auto-generated subtitles: they can be wrong")}
 					</p>
 				)}
 				{speechLang && (
 					<p class="warn" data-testid="practice-warn-lang">
-						{t(
-							"They may not be singing in the subtitles’ language",
-							"Похоже, поют не на языке субтитров",
-						)}
+						{t("They may not be singing in the subtitles’ language")}
 					</p>
 				)}
 				{subtitles.value.kind === "track" && (
 					<TranslateAsk translation={translation} onDone={onAnswered} />
 				)}
 				<div class="settings">
-					{group("level", t("Words", "Слова"), [
-						["all", t("All words", "Все слова")],
-						["half", t("Half", "Половина")],
-						["few", t("Few", "Несколько")],
+					{group("level", t("Words"), [
+						["all", t("All words")],
+						["half", t("Half")],
+						["few", t("Few")],
 					])}
-					{group("hint", t("Hint", "Подсказка"), [
-						["firstLetter", t("First letters", "Первые буквы")],
-						["length", t("Word lengths", "Длина слов")],
-						["none", t("Nothing", "Ничего")],
+					{group("hint", t("Hint"), [
+						["firstLetter", t("First letters")],
+						["length", t("Word lengths")],
+						["none", t("Nothing")],
 					])}
-					{group("repeats", t("Repeated lines", "Повторы"), [
-						["play", t("Play", "Звучат")],
-						["type", t("Type", "Писать")],
+					{group("repeats", t("Repeated lines"), [
+						["play", t("Play|repeats")],
+						["type", t("Type")],
 					])}
 					{muted.words.length + muted.lines.length > 0 && (
 						<div class="setting" data-testid="practice-muted">
-							<span class="label">{t("Skipped here", "Убрано здесь")}</span>
+							<span class="label">{t("Skipped here")}</span>
 							<div class="chips">
 								{back("words")}
 								{back("lines")}
@@ -203,9 +195,7 @@ export function StartScreen({
 				</div>
 			</div>
 			<footer>
-				{runner.ad.value && (
-					<span>{t("Waiting for the ad to end…", "Ждём конца рекламы…")}</span>
-				)}
+				{runner.ad.value && <span>{t("Waiting for the ad to end…")}</span>}
 				{moved && from}
 				{saved && (
 					<button
@@ -225,10 +215,10 @@ export function StartScreen({
 					onClick={onBegin}
 				>
 					{saved
-						? t("Start over", "Начать заново")
+						? t("Start over")
 						: moved
-							? t("From the beginning", "С начала")
-							: t("Start", "Начать")}
+							? t("From the beginning")
+							: t("Start")}
 				</button>
 				{!moved && from}
 			</footer>

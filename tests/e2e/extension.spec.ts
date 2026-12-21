@@ -309,6 +309,11 @@ test("Настройки: «О расширении» — версия и авт
 			"https://creativecommons.org/licenses/by-sa/4.0/",
 		);
 		await expect(credits.getByRole("link", { name: "GFDL" })).toBeVisible();
+		// 30b: флаги языков — из flag-icons (MIT).
+		await expect(
+			credits.getByRole("link", { name: "flag-icons" }),
+		).toHaveAttribute("href", "https://github.com/lipis/flag-icons");
+		await expect(credits).toContainText("flag-icons (MIT)");
 	});
 });
 

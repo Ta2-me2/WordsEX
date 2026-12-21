@@ -66,8 +66,8 @@ export interface PopupHandlers {
 	closeChat?(): void;
 }
 
-const NEEDS_KEY = () => t("key needed", "нужен ключ");
-const FAILED = () => t("didn’t work out", "не получилось");
+const NEEDS_KEY = () => t("key needed");
+const FAILED = () => t("didn’t work out");
 
 // Только перевод, по слову в строке (живая проверка 14a): само слово и так видно под попапом.
 function lines(view: PopupView): string[] {
@@ -78,7 +78,7 @@ function lines(view: PopupView): string[] {
 	if (view.fallback === undefined) return ["…"];
 	if (view.fallback) return [view.fallback];
 	// Переводчик строки не дал (Н7): английское значение статьи лучше, чем «нет в словаре».
-	return card.gloss ?? [t("not in the dictionary", "нет в словаре")];
+	return card.gloss ?? [t("not in the dictionary")];
 }
 
 /** Начальная форма с родом над переводами (Я6b): «die Zeile», «sein». */
@@ -133,6 +133,7 @@ function Answer({
 	return (
 		<div
 			class="say"
+			dir="auto"
 			data-testid={testid}
 			data-askable={askable ? "" : undefined}
 			{...(askable && {
@@ -168,7 +169,7 @@ function Question({
 	}, [active]);
 	if (!active) return null;
 	return (
-		<div class="q" data-testid="chat-question">
+		<div class="q" data-testid="chat-question" dir="auto">
 			{text}
 		</div>
 	);
@@ -193,7 +194,7 @@ function ChatInput({
 			ref={ref}
 			class="ask"
 			data-testid="chat-input"
-			placeholder={t("Ask about this line…", "Спросите об этой реплике…")}
+			placeholder={t("Ask about this line…")}
 			value={value}
 			onInput={(event) => setValue(event.currentTarget.value)}
 			onKeyDown={(event) => {
@@ -335,7 +336,7 @@ function Foot({
 				data-testid="word-added"
 				data-saved=""
 				data-fresh={pressed ? "" : undefined}
-				aria-label={t("Remove from words", "Убрать из слов")}
+				aria-label={t("Remove from words")}
 				onClick={() => {
 					setPressed(false);
 					onRemove?.(ids);
@@ -352,8 +353,8 @@ function Foot({
 				data-testid="word-known"
 				data-saved=""
 				disabled
-				title={t("Already in Words", "Уже в Words")}
-				aria-label={t("Already in Words", "Уже в Words")}
+				title={t("Already in Words")}
+				aria-label={t("Already in Words")}
 			>
 				✓
 			</button>
@@ -363,7 +364,7 @@ function Foot({
 			type="button"
 			class="foot"
 			data-testid="word-add"
-			aria-label={t("Add to words", "В слова")}
+			aria-label={t("Add to words")}
 			onClick={() => {
 				setPressed(true);
 				onAdd?.();
@@ -409,12 +410,16 @@ export function WordPopup({
 		>
 			{current.idiom && (
 				<div class="idiom-card" data-testid="idiom">
-					<div class="idiom-expr">{current.idiom.text}</div>
-					<div class="idiom-meaning">{current.idiom.meaning}</div>
+					<div class="idiom-expr" dir="auto">
+						{current.idiom.text}
+					</div>
+					<div class="idiom-meaning" dir="auto">
+						{current.idiom.meaning}
+					</div>
 				</div>
 			)}
 			{lemmaOf(current) && (
-				<div class="word-lemma" data-testid="word-lemma">
+				<div class="word-lemma" data-testid="word-lemma" dir="auto">
 					{lemmaOf(current)}
 				</div>
 			)}
@@ -422,6 +427,8 @@ export function WordPopup({
 				<div
 					class={current.card.kind === "note" ? "ru-word note" : "ru-word"}
 					key={line}
+					// Слово и значения — на своих языках, не по направлению интерфейса (30b).
+					dir="auto"
 				>
 					{line}
 				</div>
