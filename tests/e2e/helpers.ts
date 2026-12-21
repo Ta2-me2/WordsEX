@@ -1391,3 +1391,51 @@ export async function layoutProblems(
 		return [...problems];
 	}, roots);
 }
+
+/**
+ * Английские строки каталога на экране при другом языке интерфейса (этап 30c): текст узла или
+ * подсказка (`title`, `aria-label`, `placeholder`) целиком совпадает с английским значением,
+ * у которого перевод другой. Строки с подстановками сравниваются шаблоном. Сканирует и shadow root.
+ */
+export async function englishLeaks(
+	page: Page,
+	roots: string[],
+	english: string[],
+	skip: string[] = [],
+): Promise<string[]> {
+	return page.evaluate(
+		({ roots, english, skip }) => {
+			const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			const patterns = english.map(
+				(text) =>
+					new RegExp(`^${quote(text.trim()).replace(/\\\{\w+\\\}/g, ".+?")}$`),
+			);
+			const isEnglish = (text: string) => {
+				const s = text.replace(/\s+/g, " ").trim();
+				return s.length > 1 && patterns.some((re) => re.test(s));
+			};
+			const found = new Set<string>();
+			const visit = (node: Node) => {
+				if (node instanceof Element) {
+					if (skip.some((sel) => node.matches(sel))) return;
+					const style = getComputedStyle(node);
+					if (style.display === "none" || style.visibility === "hidden") return;
+					for (const attr of ["title", "aria-label", "placeholder"]) {
+						const value = node.getAttribute(attr);
+						if (value && isEnglish(value)) found.add(`${attr}: ${value}`);
+					}
+					if (node.shadowRoot)
+						for (const child of node.shadowRoot.childNodes) visit(child);
+				} else if (node.nodeType === Node.TEXT_NODE) {
+					const text = node.textContent ?? "";
+					if (isEnglish(text)) found.add(text.trim());
+				}
+				for (const child of node.childNodes) visit(child);
+			};
+			for (const selector of roots)
+				for (const root of document.querySelectorAll(selector)) visit(root);
+			return [...found];
+		},
+		{ roots, english, skip },
+	);
+}

@@ -91,9 +91,13 @@ describe("язык интерфейса", () => {
 		expect(uiLangOf(undefined, "ru")).toBe("ru");
 		expect(uiLangOf(undefined, "fa-IR")).toBe("en");
 		expect(uiLangOf(undefined, undefined)).toBe("en");
-		// Каталога ещё нет (до 30c) — английский; коды площадок сводятся к языкам Words.
-		expect(uiLangOf(undefined, "de-DE")).toBe(
-			UI_LANGS.includes("de") ? "de" : "en",
+		// С 30c-1 у немецкого, португальского и норвежского каталоги есть; коды Chrome сводятся к языкам Words.
+		expect(uiLangOf(undefined, "de-DE")).toBe("de");
+		expect(uiLangOf(undefined, "pt-BR")).toBe("pt");
+		expect(uiLangOf(undefined, "no")).toBe("nb");
+		// Каталога пока нет (30c-2) — английский.
+		expect(uiLangOf(undefined, "ja-JP")).toBe(
+			UI_LANGS.includes("ja") ? "ja" : "en",
 		);
 		expect(langOfCode("pt-BR")).toBe("pt");
 		expect(langOfCode("nb-NO")).toBe("nb");
@@ -203,6 +207,12 @@ describe("язык интерфейса", () => {
 		await Promise.resolve();
 		expect(uiLang.value).toBe("ru");
 		saved = "de";
+		changed();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(uiLang.value).toBe("de");
+		// Не язык интерфейса — английский.
+		saved = "fa";
 		changed();
 		await Promise.resolve();
 		await Promise.resolve();

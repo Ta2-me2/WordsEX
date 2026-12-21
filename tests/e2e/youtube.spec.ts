@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { unzipSync } from "fflate";
+import { UI_LANGS } from "../../src/core/i18n";
 import { deckFullName } from "../../src/core/outbox";
 import type { PracticeRow } from "../../src/core/practice/memory";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
@@ -13,6 +14,7 @@ import {
 	bridgeSnapshotDe,
 	chooseDisplay,
 	chooseProvider,
+	englishLeaks,
 	type FakeCloudOptions,
 	fakeClaudeApi,
 	fakeCustomApi,
@@ -9113,7 +9115,7 @@ test("Э30b: флаги — в «Язык видео», «Learning», «Interfac
 		]);
 		for (const [list, count] of [
 			["language-learning", 31],
-			["language-ui", 2],
+			["language-ui", UI_LANGS.length],
 			["language-meanings", 31],
 		] as const) {
 			await panel.getByTestId(list).click();
@@ -9265,3 +9267,118 @@ test("Э30b: манифест берёт название и описание и
 		]);
 	});
 });
+
+// Этап 30c: интерфейс на настоящем языке — ни одной английской строки каталога (у которой есть
+// перевод), вёрстка не ломается. de — самый частый, fi — самые длинные слова. Скриншоты — в
+// `.output/e2e-shots/30/`.
+type Entry = string | Record<string, string>;
+const readCatalog = (lang: string) =>
+	JSON.parse(
+		readFileSync(resolve("public/locales", `${lang}.json`), "utf8"),
+	) as Record<string, Entry>;
+const forms = (entry: Entry | undefined) =>
+	entry === undefined
+		? []
+		: typeof entry === "string"
+			? [entry]
+			: Object.values(entry);
+// Имена не переводятся: «Words» на экране — приложение, а не «слова».
+const NAMES = new Set(["Words", "Words EX", "Auto"]);
+function untranslatedEnglish(lang: string): string[] {
+	const en = readCatalog("en");
+	const catalog = readCatalog(lang);
+	const out = new Set<string>();
+	for (const [key, value] of Object.entries(en)) {
+		const local = new Set(forms(catalog[key]));
+		for (const text of forms(value))
+			if (!local.has(text) && !NAMES.has(text.trim()) && /[a-z]{2}/i.test(text))
+				out.add(text);
+	}
+	return [...out];
+}
+
+for (const lang of ["de", "fi"] as const)
+	test(`Э30c: интерфейс на ${lang} — ни одной английской строки, вёрстка цела`, async () => {
+		test.setTimeout(150_000);
+		const english = untranslatedEnglish(lang);
+		await withExtension(BUILD_DIR, async (context, id) => {
+			await storeSettings(context, { "words-ex:ui-lang": lang });
+			const leaks: string[] = [];
+			const problems: string[] = [];
+			const check = async (page: Page, roots: string[], where: string) => {
+				for (const p of await englishLeaks(page, roots, english, CONTENT))
+					leaks.push(`${where}: ${p}`);
+				for (const p of await layoutProblems(page, roots))
+					problems.push(`${where}: ${p}`);
+			};
+			const shot = (page: Page, name: string, fullPage = false) =>
+				page.screenshot({ path: `${SHOTS}/${lang}-${name}.png`, fullPage });
+
+			// YouTube: кнопка, оверлей «на слух», попап слова, меню редактора субтитров.
+			const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+			await peekFirst(page);
+			await word(page, "ran").hover();
+			await expect(popup(page)).toBeVisible(DICT_LOAD);
+			await check(
+				page,
+				["#words-ex-button", "#words-ex-overlay", "#words-ex-controls"],
+				"оверлей",
+			);
+			await shot(page, "overlay");
+			await word(page, "ran").click({ button: "right" });
+			await expect(page.getByTestId("style-menu")).toBeVisible();
+			await check(page, ["[data-testid=style-menu]"], "меню");
+			await shot(page, "menu");
+			await page.keyboard.press("Escape");
+
+			// Панель: «Серия», «Настройки», лист «Language» и его списки.
+			const panel = await openEpisodePanel(context, id, "youtube:e2w");
+			await panel.setViewportSize({ width: 360, height: 900 });
+			await expect(panel.locator("html")).toHaveAttribute("lang", lang);
+			await check(panel, ["main"], "«Серия»");
+			await shot(panel, "episode", true);
+			await panel.getByRole("tab").nth(1).click();
+			await expect(panel.getByTestId("language-row")).toBeVisible();
+			await check(panel, ["main"], "«Настройки»");
+			await shot(panel, "settings", true);
+			await panel.getByTestId("language-row").click();
+			for (const list of [
+				"language-learning",
+				"language-ui",
+				"language-meanings",
+			]) {
+				await panel.getByTestId(list).click();
+				await check(panel, ["[data-testid=language-sheet]"], list);
+				await panel.getByTestId(list).click();
+			}
+			await shot(panel, "language");
+
+			// Practice: старт, игра, проверка, итоги.
+			const game = (await openPractice(context)).page;
+			await practiceButton(game).click();
+			await expect(practiceStatus(game)).toHaveText(/^4 /);
+			await expect.poll(async () => (await state(game)).paused).toBe(true);
+			await check(game, ["#words-ex-practice-panel"], "Practice: старт");
+			await game.keyboard.press("Enter");
+			await waitBox(game);
+			await check(game, ["#words-ex-practice-panel"], "Practice: игра");
+			await typed(game, "red dogs sleep here");
+			await game.keyboard.press("Enter");
+			await expect(gameMarked(game)).toBeVisible();
+			await check(game, ["#words-ex-practice-panel"], "Practice: проверка");
+			await shot(game, "practice");
+			await game.keyboard.press("Enter");
+			await answer(game, "blue dogs run");
+			await answer(game, "red cats sleep here");
+			await answer(game, "green birds dont sing");
+			await expect(game.getByTestId("practice-skip")).toBeVisible();
+			await game.keyboard.press("Enter");
+			await answer(game, "slow fish swim");
+			await expect(gameTotal(game, "phrases")).toHaveText("5");
+			await check(game, ["#words-ex-practice-panel"], "Practice: итоги");
+			await shot(game, "summary");
+
+			expect(leaks).toEqual([]);
+			expect(problems).toEqual([]);
+		});
+	});

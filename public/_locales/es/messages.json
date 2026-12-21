@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "Mira series en inglés de oído y llévate las palabras a Words"
+	},
+	"collectAudio": {
+		"message": "Reunir el audio de las frases para Words"
+	}
+}

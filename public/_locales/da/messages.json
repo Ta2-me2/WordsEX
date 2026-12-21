@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "Se engelske serier efter gehør, og tag ordene med til Words"
+	},
+	"collectAudio": {
+		"message": "Saml lyd fra sætninger til Words"
+	}
+}

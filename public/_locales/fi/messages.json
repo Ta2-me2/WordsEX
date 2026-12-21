@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "Katso englanninkielisiä sarjoja korvakuulolta ja vie sanat Wordsiin"
+	},
+	"collectAudio": {
+		"message": "Kerää fraasien ääni Wordsiin"
+	}
+}

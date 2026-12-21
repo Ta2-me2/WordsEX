@@ -22,8 +22,29 @@ export const UI_LANG_KEY = "words-ex:ui-lang";
 
 export const DEFAULT_UI_LANG: LangCode = "en";
 
-/** Языки интерфейса с полным каталогом: их предлагает лист «Language». */
-export const UI_LANGS: readonly LangCode[] = ["en", "ru"];
+/**
+ * Языки интерфейса с полным каталогом: их предлагает лист «Language». Порядок — по самоназванию
+ * («Čeština», «Dansk», «Deutsch»…), как их ищут в списке; английский — первым.
+ */
+export const UI_LANGS: readonly LangCode[] = [
+	"en",
+	"cs",
+	"da",
+	"de",
+	"es",
+	"fr",
+	"hr",
+	"it",
+	"hu",
+	"nl",
+	"nb",
+	"pl",
+	"pt",
+	"ro",
+	"ru",
+	"fi",
+	"sv",
+];
 
 // Псевдоязык ловит строки мимо каталога (E2E «Э30a:»); в релизной сборке его нет.
 // `?.` — модуль читают и тесты Playwright в Node, где `import.meta.env` нет.

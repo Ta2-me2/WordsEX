@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "Nézzen angol sorozatokat fülre, és vigye a szavakat a Wordsbe"
+	},
+	"collectAudio": {
+		"message": "Kifejezések hangjának gyűjtése a Words számára"
+	}
+}
