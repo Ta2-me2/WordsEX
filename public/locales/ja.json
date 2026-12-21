@@ -126,6 +126,7 @@
 	"If you see the player’s subtitles, turn them off in the player": "プレーヤーの字幕が見える場合は、プレーヤー側でオフにしてください",
 	"In Words: Settings → General → Connect Browser. Your words will glow green in subtitles.": "Words で: Settings → General → Connect Browser。字幕のあなたの単語が緑色に光ります。",
 	"Include in export": "書き出しに含める",
+	"Install|Words": "インストール",
 	"Interface": "インターフェース",
 	"Key saved": "キーを保存しました",
 	"Keys are shared with Words: added, changed or removed in one, the same in the other. Neither starts using a key on its own.": "キーは Words と共有されます: 一方で追加・変更・削除すると、もう一方も同じになります。どちらも勝手にキーを使い始めることはありません。",

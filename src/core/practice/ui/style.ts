@@ -2,8 +2,8 @@ import { COMPANION_STYLE } from "../../overlay/Companion";
 import { POPUP_STYLE } from "../../overlay/popup-style";
 
 export const STYLE = `${POPUP_STYLE}${COMPANION_STYLE}
-:host { --bg: #fff; --fg: #0f0f0f; --chip: rgba(0, 0, 0, 0.05); --line: rgba(0, 0, 0, 0.2); }
-:host([data-theme="dark"]) { --bg: #0f0f0f; --fg: #f1f1f1; --chip: rgba(255, 255, 255, 0.1); --line: rgba(255, 255, 255, 0.25); }
+:host { --bg: #fff; --fg: #0f0f0f; --chip: rgba(0, 0, 0, 0.05); --line: rgba(0, 0, 0, 0.2); --right: #1a7f37; --almost: #9a6700; --wrong: #cf222e; }
+:host([data-theme="dark"]) { --bg: #0f0f0f; --fg: #f1f1f1; --chip: rgba(255, 255, 255, 0.1); --line: rgba(255, 255, 255, 0.25); --right: #2ba640; --almost: #c77700; --wrong: #e5484d; }
 .root {
 	display: flex; flex-direction: column; height: 100%; box-sizing: border-box; overflow: auto;
 	--pad: 16px; padding: var(--pad) 24px; outline: none; color: var(--fg); background: var(--bg);
@@ -30,7 +30,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .body p { margin: 0; text-align: center; }
 .passing { opacity: 0.6; font-size: 19px; white-space: pre-line; }
-.warn { color: #c77700; }
+.warn { color: var(--almost); }
 .bar {
 	flex: none; position: sticky; top: calc(-1 * var(--pad)); z-index: 1; height: 4px;
 	margin: calc(-1 * var(--pad)) -24px calc(var(--pad) - 4px); background: var(--chip);
@@ -70,9 +70,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .word[data-mark] .text {
 	width: 100%; text-align: center; border-bottom: 2px solid currentColor; background: var(--chip);
 }
-.word[data-mark="right"] .text, .expected { color: #2ba640; }
-.word[data-mark="almost"] .text { color: #c77700; }
-.word:is([data-mark="wrong"], [data-mark="missing"]) .text, .extra { color: #e5484d; }
+.word[data-mark="right"] .text, .expected { color: var(--right); }
+.word[data-mark="almost"] .text { color: var(--almost); }
+.word:is([data-mark="wrong"], [data-mark="missing"]) .text, .extra { color: var(--wrong); }
 .sound { opacity: 0.45; }
 button.mute {
 	position: absolute; top: 0; inset-inline-end: 0; width: 18px; height: 18px; padding: 0;

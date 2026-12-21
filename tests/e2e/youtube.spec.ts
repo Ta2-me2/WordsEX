@@ -9383,3 +9383,63 @@ for (const lang of ["de", "fi", "ja", "ar"] as const)
 			expect(problems).toEqual([]);
 		});
 	});
+
+// Дизайн по ревью Words (DECISIONS п. 300): фокус с клавиатуры виден на сегментах и в списке
+// провайдеров; цвет состояния — у значка, текст ошибки — обычным цветом; цели нажатия ≥ 24 px.
+test("Д300: фокус виден, ошибки читаются, «Удалить» ключа — не меньше 24 px", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, { "words-ex:ui-lang": "en" });
+		const panel = await context.newPage();
+		await panel.emulateMedia({ colorScheme: "light" });
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab").nth(1).click();
+		await expect(panel.getByTestId("language-row")).toBeVisible();
+
+		// Tab по панели: где фокус на скрытом input — рамку рисует подпись сегмента или строка.
+		const outlines = new Set<string>();
+		for (let i = 0; i < 60; i++) {
+			await panel.keyboard.press("Tab");
+			const kind = await panel.evaluate(() => {
+				const el = document.activeElement as HTMLElement | null;
+				if (!el?.matches("input[type=radio]")) return null;
+				const seg = el.closest(".seg");
+				const box = seg
+					? (el.nextElementSibling as HTMLElement)
+					: el.closest(".pick");
+				if (!box) return null;
+				const s = getComputedStyle(box);
+				return `${seg ? "seg" : "pick"}:${s.outlineStyle}:${s.outlineWidth}`;
+			});
+			if (kind) outlines.add(kind);
+		}
+		expect([...outlines].sort()).toEqual(["pick:solid:2px", "seg:solid:2px"]);
+		await panel.locator(".pick input").nth(1).focus();
+		await panel.screenshot({ path: `${SHOTS}/d300-focus.png` });
+
+		// Текст ошибки — цветом текста, значок ⚠ — тёмно-оранжевым (≥ 3:1 на белом).
+		const warning = await panel.evaluate(() => {
+			const p = document.createElement("p");
+			p.className = "footnote warning-text";
+			p.textContent = "x";
+			document.querySelector("main")?.append(p);
+			const text = getComputedStyle(p).color;
+			const mark = getComputedStyle(p, "::before").color;
+			const body = getComputedStyle(document.body).color;
+			p.remove();
+			return { sameAsBody: text === body, mark };
+		});
+		expect(warning).toEqual({ sameAsBody: true, mark: "rgb(178, 80, 0)" });
+
+		// Кнопка удаления сайта-исключения — цель не меньше 24×24.
+		const remove = await panel.evaluate(() => {
+			const b = document.createElement("button");
+			b.className = "remove";
+			b.textContent = "×";
+			document.querySelector("main")?.append(b);
+			const r = b.getBoundingClientRect();
+			b.remove();
+			return Math.min(r.width, r.height);
+		});
+		expect(remove).toBeGreaterThanOrEqual(24);
+	});
+});

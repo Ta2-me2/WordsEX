@@ -10,6 +10,9 @@
 	--control-on: #fff;
 	--accent: #007aff;
 	--warn: #ff9f0a;
+	/* Цвет состояния — у значка, не у текста (п. 300): на белом #ff9f0a и #34c759 — 2,1–2,2:1. */
+	--warn-mark: #b25000;
+	--ok-mark: #248a3d;
 	font:
 		13px / 1.35 -apple-system,
 		BlinkMacSystemFont,
@@ -26,6 +29,8 @@
 		--control: rgba(255, 255, 255, 0.08);
 		--control-on: rgba(255, 255, 255, 0.22);
 		--accent: #0a84ff;
+		--warn-mark: #ff9f0a;
+		--ok-mark: #34c759;
 	}
 }
 body {
@@ -137,6 +142,8 @@ form.row {
 	text-overflow: ellipsis;
 }
 button.remove {
+	min-width: 24px;
+	min-height: 24px;
 	padding: 2px 8px;
 	background: none;
 	color: var(--muted);
@@ -210,6 +217,17 @@ button.remove {
 	border-radius: 5px;
 	font-size: 12px;
 	white-space: nowrap;
+}
+/* Фокус с клавиатуры (п. 300): настоящий input прозрачен — рамку рисует подпись или строка. */
+.seg input:focus-visible + span,
+.words button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+.pick:has(input:focus-visible) {
+	border-radius: 6px;
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
 }
 .seg input:checked + span {
 	background: var(--control-on);
@@ -714,7 +732,8 @@ button.primary,
 }
 .key-remove {
 	flex: none;
-	padding: 0;
+	min-height: 24px;
+	padding: 0 4px;
 	border: none;
 	background: none;
 	color: var(--muted);
@@ -726,13 +745,19 @@ button.primary,
 	color: inherit;
 }
 .key-state.ok {
-	color: #34c759;
+	color: var(--ok-mark);
 }
 .key-state.no {
 	color: var(--muted);
 }
+/* Ошибка — обычным цветом, оранжевый — у значка (п. 300). */
 .warning-text {
-	color: var(--warn);
+	color: var(--fg);
+}
+.warning-text::before {
+	content: "⚠\FE0E";
+	margin-inline-end: 4px;
+	color: var(--warn-mark);
 }
 /* Строка с иконкой слева (Words, 27g): название тянется, значение и ✓ — справа. */
 .row .row-title {
@@ -784,4 +809,19 @@ button.primary,
 }
 .web-align button.now {
 	font-weight: 600;
+}
+
+/* Кнопка-ссылка (Words «Install»): вид как у серой кнопки. */
+a.button {
+	flex: none;
+	padding: 4px 12px;
+	border-radius: 6px;
+	background: var(--control);
+	color: var(--fg);
+	text-decoration: none;
+	cursor: default;
+}
+a.button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
 }

@@ -513,3 +513,34 @@ test("М9: Custom API — смена адреса прежний ключ не �
 		{ snapshot: syntheticSnapshot(10) },
 	);
 });
+
+// Words нет (посредника нет) — у строки Words кнопка «Install» на репозиторий Words; Words связан —
+// вместо неё ✓ (решение пользователя 21.12.2026, DECISIONS п. 301).
+test("Words нет — «Install» ведёт на GitHub Words; Words есть — ✓ без кнопки", async () => {
+	await withBridge(
+		BUILD_DIR,
+		async (context, id) => {
+			const panel = await openProbe(context, id);
+			const install = panel.getByTestId("words-install");
+			await expect(install).toBeVisible({ timeout: 20_000 });
+			await expect(install).toHaveText("Install");
+			await expect(install).toHaveAttribute(
+				"href",
+				"https://github.com/Ta2-me2/Words",
+			);
+			await expect(install).toHaveAttribute("target", "_blank");
+			await expect(panel.getByTestId("known-state")).toHaveCount(0);
+		},
+		{ install: false },
+	);
+	await withBridge(
+		BUILD_DIR,
+		async (context, id) => {
+			const panel = await openProbe(context, id);
+			await linked(panel);
+			await expect(panel.getByTestId("known-state")).toHaveText("✓");
+			await expect(panel.getByTestId("words-install")).toHaveCount(0);
+		},
+		{ snapshot: syntheticSnapshot(10) },
+	);
+});

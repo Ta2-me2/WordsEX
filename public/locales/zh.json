@@ -126,6 +126,7 @@
 	"If you see the player’s subtitles, turn them off in the player": "如果看到播放器自带的字幕，请在播放器中关闭",
 	"In Words: Settings → General → Connect Browser. Your words will glow green in subtitles.": "在 Words 中：Settings → General → Connect Browser。你的单词会在字幕中显示为绿色。",
 	"Include in export": "包含在导出中",
+	"Install|Words": "安装",
 	"Interface": "界面",
 	"Key saved": "密钥已保存",
 	"Keys are shared with Words: added, changed or removed in one, the same in the other. Neither starts using a key on its own.": "密钥与 Words 共用：在一边添加、修改或删除，另一边也会同样变化。两边都不会自行开始使用密钥。",

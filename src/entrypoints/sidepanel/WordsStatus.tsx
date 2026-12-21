@@ -13,6 +13,9 @@ import type { BridgeLink } from "../../core/known-sync";
 
 const settings = extensionSettings();
 
+/** Где взять Words, если его нет (решение пользователя 21.12.2026): репозиторий приложения. */
+export const WORDS_URL = "https://github.com/Ta2-me2/Words";
+
 const isLink = (v: unknown): v is BridgeLink =>
 	typeof v === "object" && v !== null && "link" in v;
 
@@ -60,12 +63,25 @@ export function WordsStatus() {
 								? t("Error")
 								: t("Not connected")}
 					</span>
-					<span
-						class={linked ? "key-state ok" : "key-state no"}
-						data-testid="known-state"
-					>
-						{linked ? "✓" : "✕"}
-					</span>
+					{/* Не связано и Words, похоже, нет — «Install» ведёт туда, где его взять. */}
+					{!link || link.link === "absent" ? (
+						<a
+							class="button"
+							href={WORDS_URL}
+							target="_blank"
+							rel="noreferrer"
+							data-testid="words-install"
+						>
+							{t("Install|Words")}
+						</a>
+					) : (
+						<span
+							class={linked ? "key-state ok" : "key-state no"}
+							data-testid="known-state"
+						>
+							{linked ? "✓" : "✕"}
+						</span>
+					)}
 				</div>
 			</div>
 			{link?.link === "error" ? (

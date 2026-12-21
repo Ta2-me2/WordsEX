@@ -6,6 +6,8 @@
 
 ## Слова из Words
 
+[Words](https://github.com/Ta2-me2/Words) — приложение для macOS, в котором учатся слова. Если его нет, в «Настройках» расширения у строки Words есть кнопка «Install».
+
 Слова, которые ты уже учишь в Words, подсвечиваются в субтитрах зелёным.
 
 **Через Words (без файлов).** В Words открой Settings → General → «Browser» и нажми «Connect Browser» (Chrome и Dia). В панели расширения «Настройки» → «Слова из Words» появится «Связано с Words». Список обновляется сам: при открытии видео, возврате на вкладку и открытии панели. Words может быть закрыт.
@@ -37,7 +39,7 @@ npx playwright install chromium   # один раз, для e2e
 | `npm run lint` | Линтер и формат (Biome); `npm run format` — исправить |
 | `npm run check` | Типы + линтер + модульные тесты. Должен быть зелёным в конце каждого этапа |
 | `npm run build` | Сборка в `.output/chrome-mv3` |
-| `npm run zip` | Zip для друзей в `.output/` |
+| `npm run zip` | Zip для Chrome Web Store в `.output/` |
 | `npm run e2e` | Сборка и E2E-тесты в Chromium из Playwright |
 
 **Dev-профиль.** `npm run dev` запускает Chrome с профилем в `.chrome-profile/`. Вход в Netflix и настройки YouTube сохраняются между запусками. В этом профиле один раз включите «Режим разработчика» в `chrome://extensions`: без него Chrome stable выключает распакованное расширение, и на сайтах нет ни кнопки, ни скриптов.
