@@ -12,18 +12,23 @@ mkdirSync(devProfile, { recursive: true });
 // сайтов» (Л1). Только в `npm run dev` и сборке E2E.
 const DEV_ENTRIES = ["compare", "dictionary-coverage", "web-probe"];
 const DEV = (mode: string) => mode === "development" || !!process.env.WXT_E2E;
+// Сборка для Chrome Web Store (`npm run zip:store`, этап 31): без `key`, своя папка.
+const STORE = !!process.env.WXT_STORE;
 
 export default defineConfig({
 	srcDir: "src",
 	// Всё импортируем явно из `#imports`: так видно, откуда что берётся.
 	imports: false,
+	...(STORE && { outDirTemplate: "{{browser}}-mv{{manifestVersion}}-store" }),
 	manifest: () => ({
 		// Название, описание и команда — из `public/_locales` (30b, `npm run i18n`): на языке браузера.
 		name: "__MSG_extName__",
 		description: "__MSG_extDescription__",
 		default_locale: "en",
 		minimum_chrome_version: "138",
-		key: MANIFEST_KEY,
+		// ID закрепляет ключ (dev, E2E, zip). Магазин поле не принимает — у него ID от `key.pem`
+		// первой загрузки (DECISIONS п. 302).
+		...(!STORE && { key: MANIFEST_KEY }),
 		action: { default_title: "__MSG_extName__" },
 		permissions: [
 			"sidePanel",

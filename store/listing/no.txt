@@ -1,0 +1,10 @@
+Words EX gjør YouTube, Netflix og andre videosider til lyttetrening.
+
+• Se på gehør. Tekstingen er skjult til du trenger den. Gikk en replikk tapt? Trykk på ←, så går utvidelsen tilbake til forrige setning og viser den.
+• Forstå ordene. Klikk på et ord for å se oversettelsen fra den innebygde ordboken og betydningen i akkurat den replikken.
+• Oversett replikker med oversetteren i Chrome rett på enheten, eller med Gemini, Claude eller din egen server med din egen nøkkel.
+• Practice: en YouTube-video blir en diktat — lytt til en setning, skriv det du hørte, og se hva du gikk glipp av.
+• Ta vare på ordene. Merkede ord går til appen Words for macOS med replikken fra videoen og skuespillerens stemme. Ord du allerede lærer, lyser grønt i tekstingen.
+• Eksporter teksting som .srt eller transkripsjon.
+
+Ingen kontoer, ingen analyse. Alt blir værende i nettleseren din.

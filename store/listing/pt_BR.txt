@@ -1,0 +1,10 @@
+Words EX transforma o YouTube, a Netflix e outros sites de vídeo em treino de compreensão auditiva.
+
+• Assista de ouvido. As legendas ficam ocultas até você precisar delas. Não entendeu uma fala? Aperte ← e a extensão volta à frase anterior e a mostra.
+• Entenda as palavras. Clique em uma palavra para ver a tradução do dicionário integrado e o sentido dela nessa fala.
+• Traduza falas com o tradutor do Chrome no próprio dispositivo, ou com Gemini, Claude ou seu próprio servidor com sua própria chave.
+• Practice: um vídeo do YouTube vira um ditado — você ouve uma frase, digita o que ouviu e vê o que deixou passar.
+• Guarde as palavras. As palavras marcadas vão para o app Words para macOS com a fala do vídeo e a voz do ator. As palavras que você já estuda brilham em verde nas legendas.
+• Exporte legendas em .srt ou como transcrição.
+
+Sem contas, sem análise. Tudo fica no seu navegador.

@@ -1,0 +1,10 @@
+Words EX, YouTube, Netflix ve diğer video sitelerini dinleme pratiğine dönüştürür.
+
+• Kulaktan izleyin. Altyazılar ihtiyacınız olana kadar gizli kalır. Bir repliği mi kaçırdınız? ← tuşuna basın; eklenti önceki ifadeye döner ve onu gösterir.
+• Kelimeleri anlayın. Bir kelimeye tıklayın; yerleşik sözlükteki çevirisini ve bu replikteki anlamını görün.
+• Replikleri Chrome'un çevirmeniyle doğrudan cihazda ya da Gemini, Claude veya kendi anahtarınızla kendi sunucunuz üzerinden çevirin.
+• Practice: Bir YouTube videosu dikteye dönüşür — bir ifadeyi dinlersiniz, duyduğunuzu yazarsınız ve neyi kaçırdığınızı görürsünüz.
+• Kelimeleri saklayın. İşaretlenen kelimeler, videodaki replik ve oyuncunun sesiyle birlikte macOS için Words uygulamasına gider. Zaten öğrendiğiniz kelimeler altyazılarda yeşil parlar.
+• Altyazıları .srt veya döküm olarak dışa aktarın.
+
+Hesap yok, analiz yok. Her şey tarayıcınızda kalır.

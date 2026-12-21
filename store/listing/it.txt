@@ -1,0 +1,10 @@
+Words EX trasforma YouTube, Netflix e altri siti video in un allenamento all'ascolto.
+
+• Guarda a orecchio. I sottotitoli restano nascosti finché non ti servono. Ti è sfuggita una battuta? Premi ← e l'estensione torna alla frase precedente e la mostra.
+• Capisci le parole. Fai clic su una parola per vedere la traduzione del dizionario integrato e il suo significato in quella battuta.
+• Traduci le battute con il traduttore di Chrome direttamente sul dispositivo, oppure con Gemini, Claude o un tuo server con la tua chiave.
+• Practice: un video di YouTube diventa un dettato — ascolti una frase, scrivi quello che hai sentito, vedi cosa ti è sfuggito.
+• Tieni le parole. Le parole segnate vanno nell'app Words per macOS con la battuta del video e la voce dell'attore. Le parole che stai già studiando si illuminano di verde nei sottotitoli.
+• Esporta i sottotitoli in .srt o come trascrizione.
+
+Nessun account, nessuna analisi. Tutto resta nel tuo browser.

@@ -1,0 +1,10 @@
+Words EX biến YouTube, Netflix và các trang video khác thành bài luyện nghe.
+
+• Xem bằng tai. Phụ đề được ẩn cho đến khi bạn cần. Lỡ mất một câu? Nhấn ← và tiện ích sẽ quay lại cụm câu trước rồi hiển thị nó.
+• Hiểu từ ngữ. Nhấp vào một từ để xem bản dịch từ từ điển tích hợp và nghĩa của nó trong câu thoại này.
+• Dịch câu thoại bằng trình dịch của Chrome ngay trên thiết bị, hoặc bằng Gemini, Claude hay máy chủ riêng với khóa của chính bạn.
+• Practice: video YouTube trở thành bài chính tả — nghe một cụm câu, gõ những gì bạn nghe được và xem mình đã bỏ lỡ gì.
+• Giữ lại từ vựng. Các từ đã đánh dấu được gửi sang ứng dụng Words cho macOS kèm câu thoại trong video và giọng của diễn viên. Những từ bạn đang học sẽ sáng màu xanh lá trong phụ đề.
+• Xuất phụ đề ra .srt hoặc bản chép lời.
+
+Không tài khoản, không phân tích. Mọi thứ ở lại trong trình duyệt của bạn.

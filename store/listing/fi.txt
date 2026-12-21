@@ -1,0 +1,10 @@
+Words EX tekee YouTubesta, Netflixistä ja muista videosivustoista kuullun ymmärtämisen harjoitusta.
+
+• Katso korvakuulolta. Tekstitykset pysyvät piilossa, kunnes tarvitset niitä. Menikö repliikki ohi? Paina ←, niin laajennus palaa edelliseen fraasiin ja näyttää sen.
+• Ymmärrä sanat. Napsauta sanaa, niin näet käännöksen sisäänrakennetusta sanakirjasta ja sanan merkityksen tässä repliikissä.
+• Käännä repliikit Chromen kääntäjällä suoraan laitteella tai Geminillä, Claudella tai omalla palvelimellasi omalla avaimellasi.
+• Practice: YouTube-videosta tulee sanelu — kuuntele fraasi, kirjoita mitä kuulit ja näe, mikä jäi kuulematta.
+• Ota sanat talteen. Merkityt sanat menevät macOS:n Words-sovellukseen videon repliikin ja näyttelijän äänen kanssa. Sanat, joita jo opettelet, hehkuvat tekstityksissä vihreinä.
+• Vie tekstitykset .srt-tiedostona tai litterointina.
+
+Ei tilejä, ei analytiikkaa. Kaikki pysyy selaimessasi.

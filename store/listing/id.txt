@@ -1,0 +1,10 @@
+Words EX mengubah YouTube, Netflix, dan situs video lain menjadi latihan mendengarkan.
+
+• Tonton dengan telinga. Subtitle tetap tersembunyi sampai Anda membutuhkannya. Ada kalimat yang terlewat? Tekan ← dan ekstensi kembali ke frasa sebelumnya lalu menampilkannya.
+• Pahami kata-kata. Klik sebuah kata untuk melihat terjemahannya dari kamus bawaan dan maknanya dalam kalimat itu.
+• Terjemahkan kalimat dengan penerjemah Chrome langsung di perangkat, atau dengan Gemini, Claude, atau server Anda sendiri memakai kunci Anda sendiri.
+• Practice: video YouTube menjadi dikte — dengarkan frasa, ketik yang Anda dengar, dan lihat apa yang terlewat.
+• Simpan kata-katanya. Kata yang ditandai masuk ke aplikasi Words untuk macOS beserta kalimat dari video dan suara aktornya. Kata yang sudah Anda pelajari menyala hijau di subtitle.
+• Ekspor subtitle sebagai .srt atau transkrip.
+
+Tanpa akun, tanpa analitik. Semuanya tetap di browser Anda.

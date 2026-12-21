@@ -1,0 +1,10 @@
+Words EX convierte YouTube, Netflix y otros sitios de vídeo en práctica de comprensión auditiva.
+
+• Mira de oído. Los subtítulos permanecen ocultos hasta que los necesitas. ¿Se te escapó una frase? Pulsa ← y la extensión vuelve a la frase anterior y la muestra.
+• Entiende las palabras. Haz clic en una palabra para ver su traducción del diccionario integrado y su significado en esa frase.
+• Traduce frases con el traductor de Chrome en el propio dispositivo, o con Gemini, Claude o tu propio servidor con tu propia clave.
+• Practice: un vídeo de YouTube se convierte en un dictado — escuchas una frase, escribes lo que oíste y ves lo que se te escapó.
+• Guarda las palabras. Las palabras marcadas van a la app Words para macOS con la frase del vídeo y la voz del actor. Las palabras que ya estudias brillan en verde en los subtítulos.
+• Exporta subtítulos en .srt o como transcripción.
+
+Sin cuentas ni analíticas. Todo se queda en tu navegador.

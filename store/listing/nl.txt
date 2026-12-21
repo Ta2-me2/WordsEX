@@ -1,0 +1,10 @@
+Words EX maakt van YouTube, Netflix en andere videosites luistertraining.
+
+• Kijk op gehoor. Ondertitels blijven verborgen tot je ze nodig hebt. Een zin gemist? Druk op ← en de extensie gaat terug naar de vorige zin en toont hem.
+• Begrijp woorden. Klik op een woord voor de vertaling uit het ingebouwde woordenboek en de betekenis in deze zin.
+• Vertaal zinnen met de vertaler van Chrome op je eigen apparaat, of met Gemini, Claude of je eigen server met je eigen sleutel.
+• Practice: een YouTube-video wordt een dictee — luister naar een zin, typ wat je hoorde en zie wat je miste.
+• Bewaar de woorden. Gemarkeerde woorden gaan naar de app Words voor macOS, met de zin uit de video en de stem van de acteur. Woorden die je al leert, lichten groen op in de ondertitels.
+• Exporteer ondertitels als .srt of transcript.
+
+Geen accounts, geen analyse. Alles blijft in je browser.

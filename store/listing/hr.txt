@@ -1,0 +1,10 @@
+Words EX pretvara YouTube, Netflix i druge stranice s videom u vježbu slušanja.
+
+• Gledajte na sluh. Titlovi ostaju skriveni dok vam ne zatrebaju. Promaknula vam je replika? Pritisnite ← i proširenje se vraća na prethodnu frazu i prikazuje je.
+• Razumijte riječi. Kliknite riječ da vidite prijevod iz ugrađenog rječnika i njezino značenje u toj replici.
+• Prevodite replike Chromeovim prevoditeljem izravno na uređaju ili putem Geminija, Claudea ili vlastitog poslužitelja s vlastitim ključem.
+• Practice: videozapis s YouTubea postaje diktat — slušate frazu, upisujete što ste čuli i vidite što vam je promaknulo.
+• Zadržite riječi. Označene riječi odlaze u aplikaciju Words za macOS zajedno s replikom iz videa i glasom glumca. Riječi koje već učite svijetle zeleno u titlovima.
+• Izvoz titlova u .srt ili transkript.
+
+Bez računa i analitike. Sve ostaje u vašem pregledniku.

@@ -4,6 +4,7 @@ import { UI_LANGS } from "../../src/core/i18n";
 import { isLangCode } from "../../src/core/languages";
 import {
 	type Catalog,
+	CHROME_LOCALES,
 	CHROME_LOCALES_DIR,
 	catalogLangs,
 	checkCatalog,
@@ -70,6 +71,17 @@ describe("_locales (30b)", () => {
 		for (const lang of catalogLangs())
 			for (const dir of chromeLocaleDirs(lang))
 				expect(Object.keys(all)).toContain(dir);
+	});
+
+	it("папки _locales — только коды Chrome; pt → pt_BR и pt_PT, zh → zh_CN, nb → no, ka и kk — без папки", () => {
+		for (const dir of readdirSync(CHROME_LOCALES_DIR))
+			expect(CHROME_LOCALES as readonly string[], dir).toContain(dir);
+		expect(chromeLocaleDirs("pt")).toEqual(["pt_BR", "pt_PT"]);
+		expect(chromeLocaleDirs("zh")).toEqual(["zh_CN"]);
+		expect(chromeLocaleDirs("nb")).toEqual(["no"]);
+		expect(chromeLocaleDirs("ka")).toEqual([]);
+		expect(chromeLocaleDirs("kk")).toEqual([]);
+		expect(chromeLocaleDirs("de")).toEqual(["de"]);
 	});
 
 	it("каждое __MSG_ манифеста есть; описание — не длиннее 132 знаков (Chrome Web Store)", () => {

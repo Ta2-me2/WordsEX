@@ -1,0 +1,10 @@
+Words EX promění YouTube, Netflix a další videoweby v trénink poslechu.
+
+• Sledujte po sluchu. Titulky zůstávají skryté, dokud je nepotřebujete. Unikla vám replika? Stiskněte ← a rozšíření se vrátí k předchozí frázi a zobrazí ji.
+• Rozumějte slovům. Klikněte na slovo a uvidíte překlad z vestavěného slovníku a jeho význam v této replice.
+• Překládejte repliky překladačem Chrome přímo v zařízení, nebo pomocí Gemini, Claude či vlastního serveru s vlastním klíčem.
+• Practice: z videa na YouTube se stane diktát — poslechnete si frázi, napíšete, co jste slyšeli, a uvidíte, co vám uniklo.
+• Odneste si slova. Označená slova odcházejí do aplikace Words pro macOS spolu s replikou z videa a hlasem herce. Slova, která se už učíte, svítí v titulcích zeleně.
+• Export titulků do .srt nebo přepisu.
+
+Žádné účty, žádná analytika. Vše zůstává ve vašem prohlížeči.

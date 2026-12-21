@@ -1,0 +1,10 @@
+Words EX macht YouTube, Netflix und andere Videoseiten zum Hörtraining.
+
+• Nach Gehör schauen. Untertitel bleiben verborgen, bis Sie sie brauchen. Einen Satz nicht verstanden? Drücken Sie ←, und die Erweiterung springt zur vorherigen Phrase zurück und zeigt sie an.
+• Wörter verstehen. Klicken Sie auf ein Wort, um die Übersetzung aus dem integrierten Wörterbuch und seine Bedeutung in diesem Satz zu sehen.
+• Übersetzen Sie Sätze mit dem Übersetzer von Chrome direkt auf dem Gerät oder mit Gemini, Claude oder Ihrem eigenen Server und eigenem Schlüssel.
+• Practice: Ein YouTube-Video wird zum Diktat — Phrase anhören, Gehörtes eintippen, sehen, was gefehlt hat.
+• Wörter mitnehmen. Markierte Wörter gehen in die Words-App für macOS, mit dem Satz aus dem Video und der Stimme des Schauspielers. Wörter, die Sie schon lernen, leuchten in den Untertiteln grün.
+• Untertitel als .srt oder Transkript exportieren.
+
+Keine Konten, keine Analyse. Alles bleibt in Ihrem Browser.

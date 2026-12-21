@@ -1,0 +1,10 @@
+Words EX turns YouTube, Netflix and other video sites into listening practice.
+
+• Watch by ear. Subtitles stay hidden until you need them. Missed a line? Press ← and the extension goes back to the previous phrase and shows it.
+• Understand words. Click a word to see its translation from the built-in dictionary and its meaning in this line.
+• Translate lines with Chrome's on-device translator, or with Gemini, Claude or your own server using your own key.
+• Practice: turn a YouTube video into a dictation — listen to a phrase, type what you heard, see what you missed.
+• Keep the words. Marked words go to the Words app for macOS with the line from the video and the actor's voice. Words you already learn glow green in the subtitles.
+• Export subtitles as .srt or a transcript.
+
+No accounts, no analytics. Everything stays in your browser.

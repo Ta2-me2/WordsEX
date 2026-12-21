@@ -1,0 +1,10 @@
+Words EX transformă YouTube, Netflix și alte site-uri video în exercițiu de ascultare.
+
+• Urmăriți după ureche. Subtitrările rămân ascunse până când aveți nevoie de ele. V-a scăpat o replică? Apăsați ← și extensia revine la fraza anterioară și o afișează.
+• Înțelegeți cuvintele. Faceți clic pe un cuvânt ca să vedeți traducerea din dicționarul integrat și sensul lui în acea replică.
+• Traduceți replicile cu traducătorul Chrome direct pe dispozitiv sau cu Gemini, Claude ori propriul server, cu propria cheie.
+• Practice: un videoclip YouTube devine dictare — ascultați o frază, tastați ce ați auzit și vedeți ce v-a scăpat.
+• Păstrați cuvintele. Cuvintele marcate ajung în aplicația Words pentru macOS, cu replica din videoclip și vocea actorului. Cuvintele pe care le învățați deja strălucesc verde în subtitrări.
+• Export subtitrări în .srt sau ca transcriere.
+
+Fără conturi, fără analize. Totul rămâne în browserul dvs.

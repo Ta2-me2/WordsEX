@@ -1,0 +1,10 @@
+Words EX transforme YouTube, Netflix et d'autres sites vidéo en entraînement à la compréhension orale.
+
+• Regardez à l'oreille. Les sous-titres restent cachés jusqu'à ce que vous en ayez besoin. Une réplique vous a échappé ? Appuyez sur ← : l'extension revient à la phrase précédente et l'affiche.
+• Comprenez les mots. Cliquez sur un mot pour voir sa traduction dans le dictionnaire intégré et son sens dans cette réplique.
+• Traduisez les répliques avec le traducteur de Chrome directement sur l'appareil, ou avec Gemini, Claude ou votre propre serveur et votre propre clé.
+• Practice : une vidéo YouTube devient une dictée — écoutez une phrase, tapez ce que vous avez entendu, voyez ce qui vous a échappé.
+• Gardez les mots. Les mots marqués partent dans l'app Words pour macOS, avec la réplique de la vidéo et la voix de l'acteur. Les mots que vous apprenez déjà s'allument en vert dans les sous-titres.
+• Export des sous-titres en .srt ou en transcription.
+
+Pas de compte, pas d'analyse. Tout reste dans votre navigateur.

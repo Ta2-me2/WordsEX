@@ -33,11 +33,84 @@ export const MANIFEST_STRINGS = {
 } as const;
 
 /**
- * Папки `_locales` языка. Chrome ищет папку по языку браузера и откатывается к основе: `pt`
- * покрывает pt-BR и pt-PT, `zh` — zh-CN и zh-TW. Норвежский Chrome зовёт и `nb`, и `no` (п. 265).
+ * Коды `_locales`, которые знают Chrome и Chrome Web Store
+ * (developer.chrome.com/docs/extensions/reference/api/i18n, «Locales»). Папку с другим кодом Chrome
+ * пропускает, а магазин не показывает язык (этап 31, DECISIONS п. 302).
  */
-export const chromeLocaleDirs = (lang: string): string[] =>
-	lang === "nb" ? ["nb", "no"] : [lang];
+export const CHROME_LOCALES = [
+	"ar",
+	"am",
+	"bg",
+	"bn",
+	"ca",
+	"cs",
+	"da",
+	"de",
+	"el",
+	"en",
+	"en_AU",
+	"en_GB",
+	"en_US",
+	"es",
+	"es_419",
+	"et",
+	"fa",
+	"fi",
+	"fil",
+	"fr",
+	"gu",
+	"he",
+	"hi",
+	"hr",
+	"hu",
+	"id",
+	"it",
+	"ja",
+	"kn",
+	"ko",
+	"lt",
+	"lv",
+	"ml",
+	"mr",
+	"ms",
+	"nl",
+	"no",
+	"pl",
+	"pt_BR",
+	"pt_PT",
+	"ro",
+	"ru",
+	"sk",
+	"sl",
+	"sr",
+	"sv",
+	"sw",
+	"ta",
+	"te",
+	"th",
+	"tr",
+	"uk",
+	"vi",
+	"zh_CN",
+	"zh_TW",
+] as const;
+
+/**
+ * Папки `_locales` языка Words — только коды из `CHROME_LOCALES`: `pt` → pt_BR и pt_PT, `zh`
+ * (упрощённое письмо) → zh_CN, `nb` → `no`. У `ka` и `kk` кода нет — папки нет, название в
+ * `chrome://extensions` английское; интерфейс — из своих каталогов (п. 302, вместо п. 265).
+ */
+export function chromeLocaleDirs(lang: string): string[] {
+	const dirs: Record<string, string[]> = {
+		pt: ["pt_BR", "pt_PT"],
+		zh: ["zh_CN"],
+		nb: ["no"],
+	};
+	const out = dirs[lang] ?? [lang];
+	return out.filter((dir) =>
+		(CHROME_LOCALES as readonly string[]).includes(dir),
+	);
+}
 
 const STRING = String.raw`"((?:[^"\\\n]|\\.)*)"`;
 const T_CALL = new RegExp(String.raw`(?<![\w$.])t\(\s*${STRING}`, "g");

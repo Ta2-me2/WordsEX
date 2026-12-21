@@ -11,6 +11,8 @@
 		"dev": "wxt",
 		"build": "wxt build",
 		"zip": "wxt zip",
+		"zip:store": "node tools/store-zip.ts",
+		"store:images": "node tools/store-images.ts",
 		"test": "vitest run",
 		"lint": "biome check .",
 		"format": "biome check --write .",

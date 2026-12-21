@@ -1,0 +1,10 @@
+Words EX gör YouTube, Netflix och andra videosajter till hörträning.
+
+• Titta på gehör. Undertexterna är dolda tills du behöver dem. Missade du en replik? Tryck på ← så går tillägget tillbaka till föregående fras och visar den.
+• Förstå orden. Klicka på ett ord för att se översättningen från den inbyggda ordboken och betydelsen i just den repliken.
+• Översätt repliker med Chromes översättare direkt på enheten, eller med Gemini, Claude eller din egen server med din egen nyckel.
+• Practice: en YouTube-video blir en diktamen — lyssna på en fras, skriv vad du hörde och se vad du missade.
+• Behåll orden. Markerade ord går till appen Words för macOS med repliken från videon och skådespelarens röst. Ord du redan lär dig lyser gröna i undertexterna.
+• Exportera undertexter som .srt eller transkription.
+
+Inga konton, ingen analys. Allt stannar i din webbläsare.

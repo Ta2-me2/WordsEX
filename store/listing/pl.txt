@@ -1,0 +1,10 @@
+Words EX zamienia YouTube, Netflix i inne serwisy wideo w trening rozumienia ze słuchu.
+
+• Oglądaj ze słuchu. Napisy są ukryte, dopóki ich nie potrzebujesz. Umknęła ci kwestia? Naciśnij ← — rozszerzenie wróci do poprzedniej frazy i ją pokaże.
+• Rozumiej słowa. Kliknij słowo, aby zobaczyć tłumaczenie z wbudowanego słownika i jego znaczenie w tej kwestii.
+• Tłumacz kwestie tłumaczem Chrome bezpośrednio na urządzeniu albo przez Gemini, Claude lub własny serwer z własnym kluczem.
+• Practice: film z YouTube staje się dyktandem — słuchasz frazy, wpisujesz, co usłyszałeś, i widzisz, co ci umknęło.
+• Zachowaj słowa. Zaznaczone słowa trafiają do aplikacji Words na macOS razem z kwestią z filmu i głosem aktora. Słowa, których już się uczysz, świecą w napisach na zielono.
+• Eksport napisów do .srt lub transkrypcji.
+
+Bez kont i analityki. Wszystko zostaje w twojej przeglądarce.

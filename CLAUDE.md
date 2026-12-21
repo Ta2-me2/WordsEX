@@ -36,6 +36,8 @@ npm run wordspack:sample # три образца .wordspack в .output/wordspack
 npm run wordspack:probe  # читает эталон и образцы настоящим кодом Words из ../Words (нужен Xcode, ~40 с)
 npm run bridge:fake      # поддельный посредник моста для npm run dev (--remove, --words N); для E2E ставится сам
 npm run i18n             # каталог строк: en.json из кода, сверка public/locales/*.json, public/_locales для манифеста (--prune — убрать лишние ключи)
+npm run zip:store        # zip для Chrome Web Store без key (--with-key — первая загрузка с key.pem), с проверкой пакета; что вписывать — docs/STORE.md
+npm run store:images     # плитка 440×280 и скриншоты 1280×800 из store/raw/N.png
 ```
 
 - Один модульный тест: `npx vitest run tests/unit/<файл>.test.ts` или `npx vitest run -t "часть названия"`.

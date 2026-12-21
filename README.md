@@ -39,7 +39,8 @@ npx playwright install chromium   # один раз, для e2e
 | `npm run lint` | Линтер и формат (Biome); `npm run format` — исправить |
 | `npm run check` | Типы + линтер + модульные тесты. Должен быть зелёным в конце каждого этапа |
 | `npm run build` | Сборка в `.output/chrome-mv3` |
-| `npm run zip` | Zip для Chrome Web Store в `.output/` |
+| `npm run zip` | Zip с закреплённым ID в `.output/` |
+| `npm run zip:store` | Zip для Chrome Web Store (без `key`, с проверкой пакета); поля магазина — `docs/STORE.md` |
 | `npm run e2e` | Сборка и E2E-тесты в Chromium из Playwright |
 
 **Dev-профиль.** `npm run dev` запускает Chrome с профилем в `.chrome-profile/`. Вход в Netflix и настройки YouTube сохраняются между запусками. В этом профиле один раз включите «Режим разработчика» в `chrome://extensions`: без него Chrome stable выключает распакованное расширение, и на сайтах нет ни кнопки, ни скриптов.
