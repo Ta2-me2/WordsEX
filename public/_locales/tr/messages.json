@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "İngilizce dizileri kulaktan izleyin, kelimeleri Words’e taşıyın"
+	},
+	"collectAudio": {
+		"message": "Words için ifade seslerini topla"
+	}
+}

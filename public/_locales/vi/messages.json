@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "Xem phim bộ tiếng Anh bằng tai và mang từ vựng về Words"
+	},
+	"collectAudio": {
+		"message": "Thu âm thanh cụm từ cho Words"
+	}
+}

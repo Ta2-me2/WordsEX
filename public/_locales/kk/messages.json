@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "Ағылшын тіліндегі сериалдарды тыңдап көріп, сөздерді Words-ке апарыңыз"
+	},
+	"collectAudio": {
+		"message": "Words үшін тіркестердің аудиосын жинау"
+	}
+}

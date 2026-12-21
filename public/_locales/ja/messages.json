@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "英語のドラマを耳で見て、単語を Words に持ち帰ろう"
+	},
+	"collectAudio": {
+		"message": "Words 用にフレーズの音声を集める"
+	}
+}

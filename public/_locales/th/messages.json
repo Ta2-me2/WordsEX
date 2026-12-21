@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "ดูซีรีส์ภาษาอังกฤษด้วยหู แล้วนำคำศัพท์ไปไว้ใน Words"
+	},
+	"collectAudio": {
+		"message": "เก็บเสียงวลีสำหรับ Words"
+	}
+}

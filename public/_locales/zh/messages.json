@@ -1,0 +1,11 @@
+{
+	"extName": {
+		"message": "Words EX"
+	},
+	"extDescription": {
+		"message": "用耳朵看英语剧集，把单词带进 Words"
+	},
+	"collectAudio": {
+		"message": "为 Words 收集短语音频"
+	}
+}

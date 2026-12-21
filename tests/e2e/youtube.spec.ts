@@ -9269,7 +9269,8 @@ test("Э30b: манифест берёт название и описание и
 });
 
 // Этап 30c: интерфейс на настоящем языке — ни одной английской строки каталога (у которой есть
-// перевод), вёрстка не ломается. de — самый частый, fi — самые длинные слова. Скриншоты — в
+// перевод), вёрстка не ломается. de — самый частый, fi — самые длинные слова, ja — без
+// пробелов, ar — справа налево. Скриншоты — в
 // `.output/e2e-shots/30/`.
 type Entry = string | Record<string, string>;
 const readCatalog = (lang: string) =>
@@ -9297,7 +9298,7 @@ function untranslatedEnglish(lang: string): string[] {
 	return [...out];
 }
 
-for (const lang of ["de", "fi"] as const)
+for (const lang of ["de", "fi", "ja", "ar"] as const)
 	test(`Э30c: интерфейс на ${lang} — ни одной английской строки, вёрстка цела`, async () => {
 		test.setTimeout(150_000);
 		const english = untranslatedEnglish(lang);

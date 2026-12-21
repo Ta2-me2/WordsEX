@@ -95,10 +95,10 @@ describe("язык интерфейса", () => {
 		expect(uiLangOf(undefined, "de-DE")).toBe("de");
 		expect(uiLangOf(undefined, "pt-BR")).toBe("pt");
 		expect(uiLangOf(undefined, "no")).toBe("nb");
-		// Каталога пока нет (30c-2) — английский.
-		expect(uiLangOf(undefined, "ja-JP")).toBe(
-			UI_LANGS.includes("ja") ? "ja" : "en",
-		);
+		// С 30c-2 — все 31 язык Words: zh-TW сводится к zh, iw — нет такого кода у Words.
+		expect(uiLangOf(undefined, "ja-JP")).toBe("ja");
+		expect(uiLangOf(undefined, "zh-TW")).toBe("zh");
+		expect(UI_LANGS).toHaveLength(31);
 		expect(langOfCode("pt-BR")).toBe("pt");
 		expect(langOfCode("nb-NO")).toBe("nb");
 		expect(langOfCode("no")).toBe("nb");

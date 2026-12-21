@@ -23,11 +23,12 @@ export const UI_LANG_KEY = "words-ex:ui-lang";
 export const DEFAULT_UI_LANG: LangCode = "en";
 
 /**
- * Языки интерфейса с полным каталогом: их предлагает лист «Language». Порядок — по самоназванию
- * («Čeština», «Dansk», «Deutsch»…), как их ищут в списке; английский — первым.
+ * Языки интерфейса с полным каталогом: их предлагает лист «Language». Порядок — по самоназванию: английский
+ * первым, затем латиница («Bahasa Indonesia», «Čeština»…), греческий, кириллица и остальные письменности.
  */
 export const UI_LANGS: readonly LangCode[] = [
 	"en",
+	"id",
 	"cs",
 	"da",
 	"de",
@@ -41,9 +42,22 @@ export const UI_LANGS: readonly LangCode[] = [
 	"pl",
 	"pt",
 	"ro",
-	"ru",
 	"fi",
 	"sv",
+	"vi",
+	"tr",
+	"el",
+	"kk",
+	"ru",
+	"uk",
+	"ka",
+	"he",
+	"ar",
+	"hi",
+	"th",
+	"ko",
+	"zh",
+	"ja",
 ];
 
 // Псевдоязык ловит строки мимо каталога (E2E «Э30a:»); в релизной сборке его нет.
