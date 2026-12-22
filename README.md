@@ -1,58 +1,74 @@
-# Words EX
+<div align="center">
+  <img src="public/icon/128.png" width="96" alt="">
+  <h1>Words EX</h1>
+  <p><b>Watch shows by ear. Peek at a line only when you miss it.</b></p>
+  <p>A Chrome extension for learning a language from YouTube, Netflix and other video sites.</p>
+  <a href="https://chromewebstore.google.com/detail/words-ex/lmnfdianmjjpnibeccgjmfamhmhgeedj"><img src="https://developer.chrome.com/static/docs/webstore/branding/image/iNEddTyWiMfLSwFD6qGq.png" width="206" alt="Available in the Chrome Web Store"></a>
+</div>
 
-Расширение Chrome для YouTube и Netflix. С ним сериалы на английском смотрятся на слух: непонятную фразу можно откатить и подсмотреть, а слова уходят в Words готовыми карточками.
+<!-- GIF 1, the main one: a missed line, ←, the line appears, ↑ shows the translation
+<br>
+<p align="center"><img src=".github/assets/peek.gif" width="100%" alt="Going back to a missed line and showing its translation"></p>
+-->
 
-Что строим — [docs/SPEC.md](docs/SPEC.md), порядок работ — [docs/ROADMAP.md](docs/ROADMAP.md), технические решения — [docs/DECISIONS.md](docs/DECISIONS.md).
+## What it does
 
-## Слова из Words
+### Listen first
 
-[Words](https://github.com/Ta2-me2/Words) — приложение для macOS, в котором учатся слова. Если его нет, в «Настройках» расширения у строки Words есть кнопка «Install».
+Subtitles stay hidden while you watch. Missed something? Press <kbd>←</kbd>: the video goes back to the start of the line, plays it with the subtitle and pauses.
 
-Слова, которые ты уже учишь в Words, подсвечиваются в субтитрах зелёным.
+### Understand any word
 
-**Через Words (без файлов).** В Words открой Settings → General → «Browser» и нажми «Connect Browser» (Chrome и Dia). В панели расширения «Настройки» → «Слова из Words» появится «Связано с Words». Список обновляется сам: при открытии видео, возврате на вкладку и открытии панели. Words может быть закрыт.
+Hover over a word for its translation. Click it, and AI explains what it means in this exact line.
 
-**Файлом (если Words не подключён):**
-1. В Words экспортируй профиль English → Russian. Сними галочки Photographs и Recordings, иначе файл огромный.
-2. В боковой панели расширения: «Настройки» → «Слова из Words» → «Выбрать .wordspack».
-3. «Обновить» заменяет список целиком; Words при этом не меняется.
+<!-- GIF 2: hover over a word, then click it
+<p align="center"><img src=".github/assets/word.gif" width="100%" alt="A word's translation and its explanation"></p>
+-->
 
-Служебные слова (I, the, you) не подсвечиваются. Колоды «· на слух» и фразы-карточки пропускаются, как и записи длиннее 4 слов.
+### Practice
 
-## Слова в Words
+Turn a YouTube video into a dictation: listen to a phrase, type what you heard, see what you missed.
 
-Слово, отмеченное «+» в видео, сразу уходит в Words, в колоду серии, если Words подключён («Connect Browser»). Отмена добавления («✓» в попапе или удаление в панели) убирает слово из Words, но только если его создало расширение и вы ещё не повторяли его в Words. Нет связи с Words — слово ждёт и уходит при следующей сверке. Без подключения остаётся «Экспорт в Words» файлом.
+<!-- GIF 3: one phrase in Practice, from listening to the green words
+<p align="center"><img src=".github/assets/practice.gif" width="100%" alt="Typing a phrase by ear"></p>
+-->
 
-## Разработка
+### Keep the words
 
-Нужны Node 24 (`nvm use` подхватит `.nvmrc`) и Chrome ≥ 138.
+Press **+** and the word goes to [Words](https://github.com/Ta2-me2/Words), a free vocabulary app for macOS, together with the line it came from. Words you are already learning glow green in the subtitles.
+
+<!-- GIF 4: + on a word, then its card in Words
+<p align="center"><img src=".github/assets/words.gif" width="100%" alt="A word from a video becomes a card in Words"></p>
+-->
+
+## Get started
+
+1. [Add Words EX to Chrome](https://chromewebstore.google.com/detail/words-ex/lmnfdianmjjpnibeccgjmfamhmhgeedj) (version 138 or later).
+2. Open a video with subtitles and click the Words EX button in the player. Each click switches the mode: always show subtitles, by ear, off.
+3. Click the extension's icon in the toolbar to open the side panel with languages, translation and other settings.
+
+| Key | By ear |
+|:-:|---|
+| <kbd>←</kbd> | Go back a line and show it |
+| <kbd>↓</kbd> | Repeat the line |
+| <kbd>→</kbd> | Next line |
+| <kbd>↑</kbd> | Show or hide the translation |
+| <kbd>Space</kbd> | Keep watching |
+| <kbd>E</kbd> | Switch the mode for this video |
+
+**Translation** works out of the box with Chrome's on-device translator. For better translations and word explanations, add your own Gemini, Claude or OpenAI-compatible API key.
+
+**Privacy.** No accounts, no analytics. Subtitles leave your browser only if you choose a cloud translator. [Privacy policy](https://ta2-me2.github.io/WordsEX/privacy.html)
+
+**Found a bug or have an idea?** [Open an issue](https://github.com/Ta2-me2/WordsEX/issues).
+
+## Build from source
+
+Requires Node 24.
 
 ```bash
 npm install
-npx playwright install chromium   # один раз, для e2e
+npm run build
 ```
 
-| Команда | Что делает |
-|---|---|
-| `npm run dev` | Открывает Chrome с расширением и пересобирает его при правках |
-| `npm test` | Модульные тесты |
-| `npm run lint` | Линтер и формат (Biome); `npm run format` — исправить |
-| `npm run check` | Типы + линтер + модульные тесты. Должен быть зелёным в конце каждого этапа |
-| `npm run build` | Сборка в `.output/chrome-mv3` |
-| `npm run zip` | Zip с закреплённым ID в `.output/` |
-| `npm run zip:store` | Zip для Chrome Web Store (без `key`, с проверкой пакета); поля магазина — `docs/STORE.md` |
-| `npm run e2e` | Сборка и E2E-тесты в Chromium из Playwright |
-
-**Dev-профиль.** `npm run dev` запускает Chrome с профилем в `.chrome-profile/`. Вход в Netflix и настройки YouTube сохраняются между запусками. В этом профиле один раз включите «Режим разработчика» в `chrome://extensions`: без него Chrome stable выключает распакованное расширение, и на сайтах нет ни кнопки, ни скриптов.
-
-**Другой браузер.** Если Chrome не установлен, `npm run dev` падает с «No Chrome installations found». Тогда путь к любому Chromium передаётся через `CHROME_PATH`, например к Dia:
-
-```bash
-CHROME_PATH="/Applications/Dia.app/Contents/MacOS/Dia" npm run dev
-```
-
-Chromium из Playwright тоже подойдёт для YouTube, но Netflix в нём не играет: в нём нет Widevine.
-
-**Загрузить сборку вручную.** `npm run build` → `chrome://extensions` → «Режим разработчика» → «Загрузить распакованное» → `.output/chrome-mv3`. ID расширения всегда `lmnfdianmjjpnibeccgjmfamhmhgeedj`, из какой бы папки оно ни было загружено: его закрепляет `manifest.key`.
-
-**Ключ.** Закрытый ключ расширения лежит в `~/.words-ex/key.pem` и в репозиторий не попадает. Для сборки он не нужен, понадобится только для Chrome Web Store. Не теряй его.
+Then open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose `.output/chrome-mv3`. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Russian).
