@@ -6,10 +6,8 @@
   <a href="https://chromewebstore.google.com/detail/words-ex/lmnfdianmjjpnibeccgjmfamhmhgeedj"><img src="https://developer.chrome.com/static/docs/webstore/branding/image/iNEddTyWiMfLSwFD6qGq.png" width="206" alt="Available in the Chrome Web Store"></a>
 </div>
 
-<!-- GIF 1, the main one: a missed line, ←, the line appears, ↑ shows the translation
 <br>
-<p align="center"><img src=".github/assets/peek.gif" width="100%" alt="Going back to a missed line and showing its translation"></p>
--->
+<p align="center"><img src=".github/assets/peek.webp" width="100%" alt="German subtitles appear over a YouTube video, then the English translation of the line"></p>
 
 ## What it does
 
@@ -19,27 +17,21 @@ Subtitles stay hidden while you watch. Missed something? Press <kbd>←</kbd>: t
 
 ### Understand any word
 
-Hover over a word for its translation. Click it, and AI explains what it means in this exact line.
+Hover over a word for its translation. Click it, and AI explains what it means in this exact line. Still unclear? Ask a follow-up question right there.
 
-<!-- GIF 2: hover over a word, then click it
-<p align="center"><img src=".github/assets/word.gif" width="100%" alt="A word's translation and its explanation"></p>
--->
+<p align="center"><img src=".github/assets/word.webp" width="100%" alt="Hovering over a German phrase shows its translation, a click brings an AI explanation and a follow-up question"></p>
 
 ### Practice
 
 Turn a YouTube video into a dictation: listen to a phrase, type what you heard, see what you missed.
 
-<!-- GIF 3: one phrase in Practice, from listening to the green words
-<p align="center"><img src=".github/assets/practice.gif" width="100%" alt="Typing a phrase by ear"></p>
--->
+<p align="center"><img src=".github/assets/practice.webp" width="100%" alt="Typing a line of a song by ear, all words turn green"></p>
 
 ### Keep the words
 
 Press **+** and the word goes to [Words](https://github.com/Ta2-me2/Words), a free vocabulary app for macOS, together with the line it came from. Words you are already learning glow green in the subtitles.
 
-<!-- GIF 4: + on a word, then its card in Words
-<p align="center"><img src=".github/assets/words.gif" width="100%" alt="A word from a video becomes a card in Words"></p>
--->
+<p align="center"><img src=".github/assets/words.webp" width="100%" alt="A phrase from the video becomes a card in Words with the line and its translation"></p>
 
 ## Get started
 
