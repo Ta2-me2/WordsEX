@@ -1,0 +1,26 @@
+# Типы, линтер и модульные тесты на каждый push и pull request (DECISIONS п. 303).
+# E2E здесь нет: полный прогон — ~40 мин, его гоняем на Mac перед закрытием этапа.
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      # Уязвимости — только в том, что попадает в расширение; dev-инструменты — DECISIONS, «Известные предупреждения».
+      - run: npm audit --omit=dev

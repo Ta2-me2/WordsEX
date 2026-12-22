@@ -49,7 +49,7 @@ npm run store:images     # плитка 440×280 и скриншоты 1280×800
 
 Версии точные, без `^`. Подробности и причины — в DECISIONS.
 
-- WXT 0.21.4 поверх Vite 8.3.5, `srcDir: src`.
+- WXT 0.21.4 поверх Vite 8.4.5, `srcDir: src`.
 - TypeScript 7.0.2.
 - Preact 11 + @preact/signals.
 - Biome 2.6.3 — линтер и форматтер.
