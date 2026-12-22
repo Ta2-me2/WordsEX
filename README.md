@@ -4,6 +4,7 @@
   <p><b>Watch shows by ear. Peek at a line only when you miss it.</b></p>
   <p>A Chrome extension for learning a language from YouTube, Netflix and other video sites.</p>
   <a href="https://chromewebstore.google.com/detail/words-ex/lmnfdianmjjpnibeccgjmfamhmhgeedj"><img src="https://developer.chrome.com/static/docs/webstore/branding/image/iNEddTyWiMfLSwFD6qGq.png" width="206" alt="Available in the Chrome Web Store"></a>
+  <p><a href="#turn-on-ai-for-free"><b>Turn on AI for free</b></a></p>
 </div>
 
 <br>
@@ -39,6 +40,21 @@ Press **+** and the word goes to [Words](https://github.com/Ta2-me2/Words), a fr
 2. Open a video with subtitles and click the Words EX button in the player. Each click switches the mode: always show subtitles, by ear, off.
 3. Click the extension's icon in the toolbar to open the side panel with languages, translation and other settings.
 
+## Turn on AI for free
+
+> [!IMPORTANT]
+> Words EX works without AI, but AI is what makes it complete: natural translations, idioms, explanations of any word. **You can get it for free with a Gemini key from Google.**
+>
+> 1. Open [Google AI Studio](https://aistudio.google.com/apikey), sign in with your Google account and click **Create API key**. Copy the key.
+> 2. In the Words EX side panel, go to **Settings → Translation**, choose **Gemini** and paste the key into **API key**.
+> 3. Press Enter. A ✓ next to the key means it is saved.
+>
+> It stays free as long as you don't turn on billing in Google AI Studio.
+
+<sub>The free tier has request limits and isn't available in some countries. Google may use the subtitle text you send to improve its products. Prefer another AI? Claude and OpenAI-compatible keys work too.</sub>
+
+## Keys
+
 | Key | By ear |
 |:-:|---|
 | <kbd>←</kbd> | Go back a line and show it |
@@ -47,8 +63,6 @@ Press **+** and the word goes to [Words](https://github.com/Ta2-me2/Words), a fr
 | <kbd>↑</kbd> | Show or hide the translation |
 | <kbd>Space</kbd> | Keep watching |
 | <kbd>E</kbd> | Switch the mode for this video |
-
-**Translation** works out of the box with Chrome's on-device translator. For better translations and word explanations, add your own Gemini, Claude or OpenAI-compatible API key.
 
 **Privacy.** No accounts, no analytics. Subtitles leave your browser only if you choose a cloud translator. [Privacy policy](https://ta2-me2.github.io/WordsEX/privacy.html)
 
