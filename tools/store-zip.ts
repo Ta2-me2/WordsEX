@@ -8,7 +8,7 @@
  * сверяется с `MANIFEST_KEY`; такой архив не выкладывать никуда, кроме магазина.
  */
 import { spawnSync } from "node:child_process";
-import { createPublicKey } from "node:crypto";
+import { createPrivateKey, createPublicKey } from "node:crypto";
 import {
 	existsSync,
 	readdirSync,
@@ -46,6 +46,17 @@ export function publicKeyOf(pem: string): string {
 		.toString("base64");
 }
 
+/**
+ * Ключ для магазина — PKCS#8 (`BEGIN PRIVATE KEY`), как его пишет сам Chrome при упаковке.
+ * PKCS#1 (`BEGIN RSA PRIVATE KEY`, от `openssl genrsa`) магазин не читает: «Can not process the
+ * key.pem file» (21.12.2026). Файл в `~/.words-ex` не меняем — переводим при сборке.
+ */
+export function storeKeyPem(pem: string): string {
+	return createPrivateKey(pem)
+		.export({ type: "pkcs8", format: "pem" })
+		.toString();
+}
+
 if (import.meta.main) {
 	const withKey = process.argv.includes("--with-key");
 	const build = spawnSync("npx", ["wxt", "build"], {
@@ -59,10 +70,10 @@ if (import.meta.main) {
 	if (withKey) {
 		if (!existsSync(KEY_PATH)) problems.push(`нет ключа ${KEY_PATH}`);
 		else {
-			const pem = readFileSync(KEY_PATH);
-			if (publicKeyOf(pem.toString("utf8")) !== MANIFEST_KEY)
+			const pem = storeKeyPem(readFileSync(KEY_PATH, "utf8"));
+			if (publicKeyOf(pem) !== MANIFEST_KEY)
 				problems.push(`${KEY_PATH} не от ID ${EXTENSION_ID}`);
-			else files.set("key.pem", pem);
+			else files.set("key.pem", new TextEncoder().encode(pem));
 		}
 	}
 	if (problems.length) {

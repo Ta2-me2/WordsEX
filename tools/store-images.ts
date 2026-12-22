@@ -3,7 +3,7 @@
  *
  * - `store/images/promo-440x280.png` — малая промо-плитка, всегда.
  * - `store/images/screenshot-N.png` (1280×800) — из снимков экрана `store/raw/N.png` (N = 1…5):
- *   снимок вписывается под подпись из `CAPTIONS`. Снимки снимает пользователь в Dia на живом
+ *   снимок обрезается, размывается и вписывается под подпись по `SHOTS`. Снимки снимает пользователь в Dia на живом
  *   видео: Chromium из Playwright на живом YouTube субтитров не получает (п. 07.12.2026).
  *
  * Рисует headless Chromium из Playwright: HTML → PNG, без сторонних библиотек картинок.
@@ -14,13 +14,48 @@ import { chromium } from "@playwright/test";
 const OUT = "store/images";
 const RAW = "store/raw";
 
-/** Подписи скриншотов по номеру снимка — английские, как карточка по умолчанию. */
-export const CAPTIONS: Record<number, string> = {
-	1: "Watch by ear. Peek at a line only when you miss it",
-	2: "Click a word: dictionary and its meaning in this line",
-	3: "The whole episode, your words and the translator in the side panel",
-	4: "Practice: turn a YouTube video into a dictation",
-	5: "Words go to the Words app with the actor’s voice",
+/** Доли картинки: x, y, ширина, высота от 0 до 1. */
+export interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+/** Окно Dia без его сайдбара (там личные вкладки) и без тени окна — снимки 3644×2264. */
+const BROWSER: Rect = { x: 0.1357, y: 0.0368, w: 0.83, h: 0.894 };
+
+/**
+ * Скриншоты карточки по номеру снимка: подпись (английская, как карточка по умолчанию), обрезка
+ * снимка и размытые области (доли уже обрезанного). Под снимки пользователя от 21.12.2026.
+ */
+export const SHOTS: Record<
+	number,
+	{ caption: string; crop?: Rect; blur?: Rect[] }
+> = {
+	1: {
+		caption: "Watch by ear. Peek at a line only when you miss it",
+		crop: BROWSER,
+	},
+	2: {
+		caption: "Click a word: dictionary and its meaning in this line",
+		crop: BROWSER,
+	},
+	3: {
+		caption: "The whole episode, its translation and export in the side panel",
+		crop: BROWSER,
+	},
+	4: {
+		caption: "Practice: turn a YouTube video into a dictation",
+		crop: BROWSER,
+		// Чужой клип — размыт, как кнопкой «Blur video» в самой Practice.
+		blur: [{ x: 0, y: 0.044, w: 1, h: 0.52 }],
+	},
+	5: {
+		caption: "Words go to the Words app with the line from the video",
+		// Только карточка слова: в списке за ней — чужие словечки.
+		crop: { x: 0.3375, y: 0.143, w: 0.326, h: 0.67 },
+	},
 };
 
 const dataUrl = (path: string) =>
@@ -42,20 +77,49 @@ function promoHtml(icon: string) {
 </div></body></html>`;
 }
 
-function screenshotHtml(shot: string, caption: string) {
+function screenshotHtml(
+	shot: string,
+	caption: string,
+	crop: Rect = { x: 0, y: 0, w: 1, h: 1 },
+	blur: Rect[] = [],
+) {
 	return `<!doctype html><html><body style="margin:0">
 <div style="width:1280px;height:800px;box-sizing:border-box;padding:40px 56px 48px;background:#f2f2f7;font-family:${FONT};display:flex;flex-direction:column;align-items:center;gap:28px">
 	<div style="font-size:34px;font-weight:600;letter-spacing:-0.3px;color:#1d1d1f;text-align:center">${caption}</div>
-	<div style="flex:1;min-height:0;width:100%;display:flex;justify-content:center;align-items:center">
-		<img src="${shot}" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.18)">
+	<div id="box" style="flex:1;min-height:0;width:100%;display:flex;justify-content:center;align-items:center">
+		<canvas id="c" style="max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.18)"></canvas>
 	</div>
-</div></body></html>`;
+</div>
+<script>{
+	const crop = ${JSON.stringify(crop)}, blur = ${JSON.stringify(blur)};
+	const img = new Image();
+	img.onload = () => {
+		const sx = img.width * crop.x, sy = img.height * crop.y;
+		const w = Math.round(img.width * crop.w), h = Math.round(img.height * crop.h);
+		const c = document.getElementById("c");
+		c.width = w; c.height = h;
+		const ctx = c.getContext("2d");
+		ctx.drawImage(img, sx, sy, w, h, 0, 0, w, h);
+		for (const r of blur) {
+			const rx = r.x * w, ry = r.y * h, rw = r.w * w, rh = r.h * h;
+			ctx.save();
+			ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+			ctx.filter = "blur(48px)";
+			ctx.drawImage(c, rx, ry, rw, rh, rx, ry, rw, rh);
+			ctx.restore();
+		}
+		document.body.dataset.ready = "1";
+	};
+	img.onerror = () => { document.body.dataset.ready = "error"; };
+	img.src = "${shot}";
+}</script></body></html>`;
 }
 
 if (import.meta.main) {
 	mkdirSync(OUT, { recursive: true });
 	const browser = await chromium.launch({ channel: "chromium" });
 	const page = await browser.newPage({ deviceScaleFactor: 1 });
+	page.on("pageerror", (e) => console.error("страница:", e.message));
 	const render = async (
 		html: string,
 		width: number,
@@ -64,6 +128,8 @@ if (import.meta.main) {
 	) => {
 		await page.setViewportSize({ width, height });
 		await page.setContent(html, { waitUntil: "load" });
+		if (html.includes('id="c"'))
+			await page.waitForSelector("body[data-ready]", { state: "attached" });
 		await page.screenshot({ path, clip: { x: 0, y: 0, width, height } });
 		console.log(`${path}: ${width}×${height}`);
 	};
@@ -73,11 +139,11 @@ if (import.meta.main) {
 		280,
 		`${OUT}/promo-440x280.png`,
 	);
-	for (const [n, caption] of Object.entries(CAPTIONS)) {
+	for (const [n, { caption, crop, blur }] of Object.entries(SHOTS)) {
 		const raw = `${RAW}/${n}.png`;
 		if (!existsSync(raw)) continue;
 		await render(
-			screenshotHtml(dataUrl(raw), caption),
+			screenshotHtml(dataUrl(raw), caption, crop, blur),
 			1280,
 			800,
 			`${OUT}/screenshot-${n}.png`,

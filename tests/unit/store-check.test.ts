@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { extensionIdFromKey } from "../../tools/extension-id";
 import { checkStorePackage } from "../../tools/store-check";
-import { publicKeyOf } from "../../tools/store-zip";
+import { publicKeyOf, storeKeyPem } from "../../tools/store-zip";
 
 const enc = (value: unknown) =>
 	new TextEncoder().encode(
@@ -140,5 +140,17 @@ describe("publicKeyOf — ключ для первой загрузки", () => 
 			.toString("base64");
 		expect(publicKeyOf(pem)).toBe(der);
 		expect(extensionIdFromKey(publicKeyOf(pem))).toMatch(/^[a-p]{32}$/);
+	});
+
+	it("ключ для магазина — PKCS#8: из PKCS#1 тот же ключ, другая обёртка", () => {
+		const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+		const pkcs1 = privateKey
+			.export({ type: "pkcs1", format: "pem" })
+			.toString();
+		expect(pkcs1).toMatch(/^-----BEGIN RSA PRIVATE KEY-----/);
+		const pem = storeKeyPem(pkcs1);
+		expect(pem).toMatch(/^-----BEGIN PRIVATE KEY-----\n/);
+		expect(publicKeyOf(pem)).toBe(publicKeyOf(pkcs1));
+		expect(storeKeyPem(pem)).toBe(pem);
 	});
 });
