@@ -1,17 +1,6 @@
 <div align="center">
-  <img src=".github/assets/banner.webp" width="100%" alt="Words EX. Watch shows by ear. Peek only when you miss a line.">
+  <img src=".github/assets/banner.webp" width="100%" alt="Words EX, a Chrome extension: learn any of 31 languages from shows you already watch. Works on YouTube, Netflix, Vimeo, KinoGo, MyFlixerZ and other sites with subtitles.">
   <br><br>
-  <p><b>A Chrome extension for learning languages from the videos you already watch.</b></p>
-  <p>
-    <img src="https://img.shields.io/badge/YouTube-FF0033?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube">
-    <img src="https://img.shields.io/badge/Netflix-B20710?style=for-the-badge&logo=netflix&logoColor=white" alt="Netflix">
-    <img src="https://img.shields.io/badge/Vimeo-1AB7EA?style=for-the-badge&logo=vimeo&logoColor=white" alt="Vimeo">
-    <img src=".github/assets/kinogo.png" height="28" alt="KinoGo">
-    <img src=".github/assets/myflixerz.png" height="28" alt="MyFlixerZ">
-    <br>
-    <a href="#works-on-other-sites-too"><img src="https://img.shields.io/badge/+_other_sites_with_subtitles-3A45E6?style=for-the-badge" alt="and other sites with subtitles"></a>
-    <a href="#turn-on-ai-for-free"><img src="https://img.shields.io/badge/Free_AI-F57C00?style=for-the-badge" alt="Free AI"></a>
-  </p>
   <a href="https://chromewebstore.google.com/detail/words-ex/lmnfdianmjjpnibeccgjmfamhmhgeedj"><img src="https://developer.chrome.com/static/docs/webstore/branding/image/iNEddTyWiMfLSwFD6qGq.png" width="206" alt="Available in the Chrome Web Store"></a>
 </div>
 
