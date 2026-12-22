@@ -134,3 +134,7 @@ npm run build
 ```
 
 Then open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose `.output/chrome-mv3`. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Russian).
+
+## License
+
+The code is under the [MIT License](LICENSE). The dictionaries in `public/` come from [Wiktionary](https://www.wiktionary.org) via [kaikki.org](https://kaikki.org) and are under CC BY-SA 4.0 and GFDL. Flags are from [flag-icons](https://github.com/lipis/flag-icons) (MIT). Logos and trademarks belong to their owners.
