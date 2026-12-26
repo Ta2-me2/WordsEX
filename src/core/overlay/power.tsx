@@ -386,7 +386,7 @@ function Bars({
 					class="yes"
 					data-testid="download-start"
 					// Клик — жест: пакет качается только по нему (F14).
-					onClick={() => translation.gesture()}
+					onClick={() => translation.gesture({ now: true })}
 				>
 					{t("Download")}
 				</button>

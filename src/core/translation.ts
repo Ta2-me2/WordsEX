@@ -1,6 +1,6 @@
 import { coveredByLlm, llmPhrases, wordCount } from "./asr";
 import type { Cue } from "./cues";
-import { localDecimal, t } from "./i18n";
+import { localDecimal, t, uiLang } from "./i18n";
 import { isLangCode, type LangCode, type LangPair } from "./languages";
 import { isTemplatePair, PAIR_PROMPT_VERSION } from "./llm/prompt-pair";
 
@@ -433,10 +433,14 @@ export function translationView(input: {
 	cloud?: string;
 	/** Доля переведённых фраз серии, 0…1. */
 	progress?: number;
+	/** Проход по дорожке закончен: фраза без перевода уже не «переводится» (этап 32). */
+	settled?: boolean;
 }): TranslationView | null {
 	const { mode, display, reveal, ru, pack, fallback, progress } = input;
 	if (!ru) {
 		if (!reveal) return null;
+		if (pack === "ready" && input.settled)
+			return { text: t("This line wasn’t translated"), look: "note" };
 		const view: TranslationView = {
 			text: noteFor(pack, input.vendor, input.setup),
 			look: "note",
@@ -457,22 +461,37 @@ export function translationView(input: {
 const isPreparing = (pack: PackKind) =>
 	pack === "checking" || pack === "ready" || pack === "downloading";
 
-// Подписи в плеере — по-английски (этап 27: весь интерфейс на английском).
-function noteFor(pack: PackKind, vendor = "provider", setup?: boolean): string {
+// Пояснения — теми же строками, что меню кнопки (`packText`) и панель «Серия» (`episode-status`).
+function noteFor(pack: PackKind, vendor?: string, setup?: boolean): string {
 	switch (pack) {
 		case "unavailable":
-			return "Translation isn't available in this browser";
+			return t("Translation is unavailable in this browser");
 		case "needs-download":
-			return "Click the Words EX button to download translation";
+			return capitalized(
+				t(
+					"language pack needed{pair} — press the Words EX button in the player",
+					{ pair: "" },
+				),
+			);
 		case "needs-key":
 			return setup
-				? `Set up ${vendor} in Words EX settings`
-				: `Add your ${vendor} key in Words EX settings`;
+				? t("Translation: set up {vendor} in Settings", {
+						vendor: vendor ?? t("the provider|setup"),
+					})
+				: t("Translation: {vendor} key needed in Settings", {
+						vendor: vendor ?? t("provider|key"),
+					});
 		case "bad-key":
-			return `The ${vendor} key didn't work — check it in Words EX settings`;
+			return t("Translation: the {vendor} key didn’t work", {
+				vendor: vendor ?? t("provider|key"),
+			});
 		case "confirm":
-			return "Answer the Words EX question about translation";
+			return t("Answer the Words EX question about translation");
 		default:
-			return "Translating…";
+			return t("Translating…");
 	}
 }
+
+/** В панели строка идёт после подписи — со строчной; под репликой она отдельная. */
+const capitalized = (text: string) =>
+	text.charAt(0).toLocaleUpperCase(uiLang.value) + text.slice(1);

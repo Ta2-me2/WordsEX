@@ -208,7 +208,8 @@ async function handle(
 		return collectSubtitles(db, req.videoKey, meaningsLang.peek(), {
 			langs,
 			async find(lang, words) {
-				if (learnings.includes(lang)) await langDicts?.ensure(lang);
+				// Нужен ли словарь языка, решает сам `ensure`: изучаемый или выбранный для видео.
+				await langDicts?.ensure(lang);
 				return lookupWords(db, words, lang);
 			},
 		});

@@ -10,6 +10,8 @@ export const PINS_MAX = 300;
 export interface Pin {
 	/** `contentKey` выбранной дорожки: адреса файлов у kinogo и Alloha меняются при каждой загрузке. */
 	pick?: string;
+	/** Язык выбранной дорожки, если он не изучается (этап 32): по нему фон держит словарь. */
+	pickLang?: string;
 	/**
 	 * Свой файл: реплики лежат в `tracks` под `web:<hash>:<lang>.file`. `lang` — язык файла (Я2b-2);
 	 * у привязок до него его нет — английский.
@@ -33,6 +35,26 @@ export function pinKey(
 	return `${site}|${pageUrl.split("#")[0]}|${Math.round(durationMs / 1000)}`;
 }
 
+/** Выбор дорожки из привязки — для новой записи. */
+export const pickOf = (
+	pin: Pick<Pin, "pick" | "pickLang"> | null | undefined,
+): Pick<Pin, "pick" | "pickLang"> =>
+	pin?.pick
+		? { pick: pin.pick, ...(pin.pickLang && { pickLang: pin.pickLang }) }
+		: {};
+
+/** Языки, которые человек сам выбрал на сайтах: чужая дорожка или свой файл (этап 32). */
+export function pinnedLangs(v: unknown): string[] {
+	if (!isObject(v)) return [];
+	return [
+		...new Set(
+			Object.values(v).flatMap((pin) =>
+				[pin?.pickLang, pin?.file?.lang].filter((l) => typeof l === "string"),
+			),
+		),
+	];
+}
+
 const isEmpty = (body: PinBody) => !body.pick && !body.file && !body.offsetMs;
 
 /** Новый объект привязок: пустая запись удаляется, лишние старые — тоже. Исходный не меняется. */
@@ -46,7 +68,7 @@ export function putPin(
 	if (isEmpty(body)) delete next[key];
 	else
 		next[key] = {
-			...(body.pick && { pick: body.pick }),
+			...pickOf(body),
 			...(body.file && { file: body.file }),
 			...(body.offsetMs && { offsetMs: body.offsetMs }),
 			at,

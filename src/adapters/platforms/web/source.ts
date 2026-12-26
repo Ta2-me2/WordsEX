@@ -26,7 +26,7 @@ import {
 import type { Caught } from "./catcher";
 import type { FetchText, WebPanelState } from "./messages";
 import { webMeta } from "./meta";
-import { type Pin, type PinStore, pinKey } from "./pins";
+import { type Pin, type PinStore, pickOf, pinKey } from "./pins";
 import { chooseWebTrack, type LoadedTrack, trackRows } from "./tracks";
 
 // Источник субтитров «любого сайта» (этап Л3, SPEC F15, DECISIONS п. 204–206, 210–211, 215):
@@ -387,7 +387,7 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 				return;
 			}
 			// Записи файла в БД больше нет — забываем его, дальше как без файла.
-			const rest = { ...(pin?.pick && { pick: pin.pick }) };
+			const rest = pickOf(pin);
 			await deps.pins.set(key, rest).catch(() => undefined);
 			if (seq !== decideSeq || myGen !== gen) return;
 			pin = { ...rest, at: now() };
@@ -465,7 +465,23 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 		panel,
 		offset,
 		// Выбор дорожки убирает файл и сдвиг: сдвиг был подогнан под другую дорожку.
-		pick: (hash) => repin(() => (hash ? { pick: hash } : {})),
+		pick: (hash) => {
+			if (!hash) return repin(() => ({}));
+			// Чужой язык — в привязку: по нему фон грузит словарь (этап 32).
+			const learning = deps.learning() ?? [];
+			const choice = chooseWebTrack(
+				loaded,
+				deps.durationMs(),
+				true,
+				learning,
+				hash,
+			);
+			const foreign =
+				choice?.by === "pick" && !learning.includes(choice.lang)
+					? { pickLang: choice.lang }
+					: {};
+			return repin(() => ({ pick: hash, ...foreign }));
+		},
 		async useFile(name, text) {
 			const key = currentKey();
 			if (!key) return { ok: false, error: "no-video" };
@@ -489,15 +505,14 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 			await repin(() => ({ file: { hash, name, cues: fixed.length, lang } }));
 			return { ok: true, cues: fixed.length };
 		},
-		clearFile: () =>
-			repin((current) => ({ ...(current?.pick && { pick: current.pick }) })),
+		clearFile: () => repin((current) => pickOf(current)),
 		async setOffset(ms) {
 			const value = clampOffset(ms);
 			offset.value = value;
 			const key = currentKey();
 			if (key) {
 				const body = {
-					...(pin?.pick && { pick: pin.pick }),
+					...pickOf(pin),
 					...(pin?.file && { file: pin.file }),
 					offsetMs: value,
 				};

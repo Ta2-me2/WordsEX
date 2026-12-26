@@ -448,6 +448,75 @@ describe("createTranslation", () => {
 		expect(p.calls).toHaveLength(1);
 	});
 
+	it("клик до дорожки (кнопка только включает) — качаем пакет языка видео, а не английского", async () => {
+		const p = pairPack({ "de-ru": "downloadable", "en-ru": "downloadable" });
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		await flush();
+		t.gesture();
+		expect(p.pack.install).not.toHaveBeenCalled();
+		t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+		await flush();
+		expect(p.pack.install).toHaveBeenCalledTimes(1);
+		expect(p.pack.install).toHaveBeenCalledWith(
+			{ from: "de", to: "ru" },
+			expect.any(Function),
+		);
+	});
+
+	it("клик до дорожки грузинского видео: Chrome пару не переводит — не качаем ничего", async () => {
+		const p = pairPack({ "ka-ru": "unsupported", "en-ru": "downloadable" });
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		await flush();
+		t.gesture();
+		t.setTrack({ trackKey: "youtube:abc:ka.asr", cues: cuesOf(3) });
+		await flush();
+		expect(p.pack.install).not.toHaveBeenCalled();
+	});
+
+	it("«Download» до дорожки — пара названа на плашке, качаем её сразу", async () => {
+		const p = fakePack("downloadable");
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		await flush();
+		t.gesture({ now: true });
+		expect(p.pack.install).toHaveBeenCalledTimes(1);
+		expect(t.status.value).toMatchObject({ kind: "downloading" });
+		p.finish();
+		await flush();
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		await flush();
+		expect(p.calls).toHaveLength(1);
+	});
+
+	it("дорожка пришла, когда жест уже остыл, — без нового клика не качаем", async () => {
+		const p = pairPack({ "de-ru": "downloadable", "en-ru": "downloadable" });
+		const t = createTranslation({ pack: p.pack, store: memoryStore().store });
+		await flush();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+		try {
+			t.gesture();
+			clock.mockReturnValue(1_006_000);
+			t.setTrack({ trackKey: DE, cues: cuesOf(3) });
+			await flush();
+			expect(p.pack.install).not.toHaveBeenCalled();
+			t.gesture();
+			expect(p.pack.install).toHaveBeenCalledTimes(1);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("проход закончен — `settled`; сменилась дорожка — снова нет", async () => {
+		const { pack } = fakePack("available");
+		const t = createTranslation({ pack, store: memoryStore().store });
+		expect(t.settled.value).toBe(false);
+		t.setTrack({ trackKey: TRACK, cues: cuesOf(3) });
+		expect(t.settled.value).toBe(false);
+		await flush();
+		expect(t.settled.value).toBe(true);
+		t.setTrack(null);
+		expect(t.settled.value).toBe(false);
+	});
+
 	it("недоступен — жест ничего не делает", async () => {
 		const p = fakePack("unavailable");
 		const t = createTranslation({ pack: p.pack, store: memoryStore().store });

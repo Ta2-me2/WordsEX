@@ -61,8 +61,10 @@ export const LIMITS = {
 	gloss: 60,
 	/** Русских слов на лемму. */
 	ru: 4,
-	/** Кандидатов в русские слова на слово языка, пока считаем частоту. */
-	ruCandidates: 12,
+	/** Связей с английскими статьями на слово языка: у частых слов их десятки. */
+	links: 40,
+	/** Значений статьи на часть речи, среди которых ищем место русским словам (этап 32). */
+	matchSenses: 30,
 };
 const MAX_WORDS = 4;
 const SHARDS = 16;
@@ -174,8 +176,8 @@ interface LemmaState {
 	read?: string;
 	simp?: string;
 	pos: Set<string>;
-	/** Значения по части речи, каждой — не больше предела. */
-	senses: Map<string, { pos: string; gloss: string }[]>;
+	/** Значения по части речи: все (`matchSenses`) — в словарь попадут первые `senses`. */
+	senses: Map<string, FullSense[]>;
 	/** Написания статей с этим ключом: `Haus`; разные (`essen` и `Essen`) — написания нет. */
 	heads: Set<string>;
 	genders: Set<string>;
@@ -185,8 +187,22 @@ interface LangState {
 	lemmas: Map<string, LemmaState>;
 	/** Формы по частям: у финского форм больше, чем держит одна `Map` (2^24). */
 	forms: Map<string, string | string[]>[];
-	/** Слово языка → русские слова и сколько английских статей их связали. */
-	ru: Map<string, Map<string, number>>;
+	/** Слово языка → группы переводов английских статей, где оно стоит рядом с русским. */
+	ru: Map<string, PivotLink[]>;
+}
+
+interface FullSense {
+	pos: string;
+	gloss: string;
+	/** Полный текст, если `gloss` обрезан или стоит под общим («line, row» → «in a text»): сверяем по нему. */
+	text?: string;
+}
+
+/** Одно значение английской статьи: `cock` «penis» → русские слова. Общая на все слова группы. */
+export interface PivotLink {
+	en: string;
+	sense: string;
+	ru: string[];
 }
 
 export interface LangStats {
@@ -394,6 +410,165 @@ function prepareZh(
 	];
 }
 
+// Русские слова — к своему значению (этап 32, DECISIONS п. 305). Связь даёт английская статья: у
+// `cock` «penis» рядом стоят чешское `pták` и русское слово. Его место — значение `pták`, где названо
+// `cock`, а не первое («bird»). Раньше всё доставалось первому: «птица» переводилась грубым словом.
+
+const plainEn = (text: string) =>
+	text
+		.toLowerCase()
+		.replace(/’/g, "'")
+		.replace(/[^\p{L}\p{N}' -]+/gu, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+const ARTICLE_EN = /^(?:to|a|an|the|be) (?=.)/;
+const headEn = (text: string) => plainEn(text).replace(ARTICLE_EN, "");
+/** Слова, которые есть почти в любом определении: совпадение по ним ничего не значит. */
+const STOP_EN = new Set(
+	"a an the to of or and in on at by for with from as is be it that which who one someone something somebody not used especially etc person thing".split(
+		" ",
+	),
+);
+
+/** Насколько значение подходит английской статье: 5 — первым стоит она сама, 0 — ничего общего. */
+export function senseScore(
+	sense: Pick<FullSense, "gloss" | "text">,
+	link: Pick<PivotLink, "en" | "sense">,
+): number {
+	const en = headEn(link.en);
+	if (!en) return 0;
+	const text = sense.text ?? sense.gloss;
+	// Пояснение в скобках — не само значение: «cock (penis)».
+	const parts = text
+		.replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+		.split(/[,;:]/)
+		.map(headEn)
+		.filter(Boolean);
+	const at = parts.indexOf(en);
+	if (at >= 0) return at === 0 ? 5 : 4;
+	const words = plainEn(text);
+	if (` ${words} `.includes(` ${en} `)) return STOP_EN.has(en) ? 1 : 3;
+	const list = words.split(" ");
+	// Другая форма того же слова: `nail` и «nails», `exist` и «existing».
+	if (
+		en.length > 3 &&
+		list.some((w) => w.startsWith(en) && w.length - en.length <= 3)
+	)
+		return 2;
+	const mine = new Set(list.filter((w) => w.length > 2 && !STOP_EN.has(w)));
+	const common = new Set(
+		plainEn(link.sense)
+			.split(" ")
+			.filter((w) => mine.has(w)),
+	);
+	return common.size >= 2 ? 1 : 0;
+}
+
+/**
+ * Грубые русские слова. Берём их, только если грубо само первое значение слова (`joder`): у
+ * «птицы», «хвоста» и «вынуть меч» есть и такое жаргонное значение, но в попапе ему не место.
+ */
+const RUDE_RU =
+	/^(?:ху[йеёия]|хер|хрен$|елда|[её]б|за[её]б|вы[её]б|трах(?!е)|пизд|бля[дт]?$|бля[дт]ь|дроч|онанир|мастурб|сс?ать$|сра[тл]|говн|жоп|сись|титьк|шлюх|минет|кончать$|кончить$)/iu;
+const isRude = (link: PivotLink) => link.ru.some((w) => RUDE_RU.test(w));
+
+/**
+ * Значения для словаря: первые `max` с русскими словами каждое. Связь идёт к самому подходящему
+ * значению. Ни одна не подошла — слова первому, как раньше, но без грубых, если значений несколько.
+ * Главное значение за пределом `max` поднимается, чтобы не потеряться.
+ */
+export function sensesWithRu(
+	all: readonly FullSense[],
+	links: readonly PivotLink[],
+	max: number,
+): DictSense[] {
+	const found = new Map<FullSense, Map<string, number>>();
+	const give = (sense: FullSense, link: PivotLink, weight: number) => {
+		const counts = found.get(sense) ?? new Map<string, number>();
+		for (const w of link.ru) counts.set(w, (counts.get(w) ?? 0) + weight);
+		found.set(sense, counts);
+	};
+	const left: PivotLink[] = [];
+	for (const link of links) {
+		let best: FullSense | undefined;
+		let score = 0;
+		for (const sense of all) {
+			const n = senseScore(sense, link);
+			if (n > score) {
+				best = sense;
+				score = n;
+			}
+		}
+		if (best) {
+			if (best === all[0] || !isRude(link)) give(best, link, score);
+		} else left.push(link);
+	}
+	const first = all[0];
+	if (first && !found.size)
+		for (const link of left)
+			if (all.length === 1 || !isRude(link)) give(first, link, 1);
+	// Главное слово, чьей английской статьи в значениях нет: `dia` — «period of 24 hours», а не «day».
+	// Его дают несколько связей сразу, случайное — одна.
+	if (first && left.length) {
+		const placed = new Set(
+			[...found.values()].flatMap((counts) => [...counts.keys()]),
+		);
+		const times = new Map<string, number>();
+		for (const link of left)
+			if (!isRude(link))
+				for (const w of link.ru) times.set(w, (times.get(w) ?? 0) + 1);
+		const counts = found.get(first) ?? new Map<string, number>();
+		for (const [w, n] of times)
+			if (n >= 2 && !placed.has(w)) counts.set(w, n * 2);
+		if (counts.size) found.set(first, counts);
+	}
+	const kept = firstSenses([...all], max);
+	// Главное значение — с самым весомым русским словом. За пределом `max` оно не теряется: встаёт
+	// вторым, а если первое втрое слабее — первым (`dia`: «day» у статьи — пятое).
+	const weight = (sense: FullSense | undefined) =>
+		sense ? Math.max(0, ...(found.get(sense)?.values() ?? [])) : 0;
+	const main = all.reduce<FullSense | undefined>(
+		(best, sense) => (weight(sense) > weight(best) ? sense : best),
+		undefined,
+	);
+	if (main && !kept.includes(main)) {
+		const at = weight(main) >= weight(kept[0]) * 3 ? 0 : 1;
+		// Уступает последнее значение без русских слов, нет такого — просто последнее.
+		const bare = kept.findLastIndex((sense, i) => i > 0 && !found.has(sense));
+		if (kept.length >= max) kept.splice(bare > 0 ? bare : kept.length - 1, 1);
+		kept.splice(at, 0, main);
+	}
+	return kept.map((sense) => ({
+		pos: sense.pos,
+		gloss: sense.gloss,
+		ru: [...(found.get(sense) ?? [])]
+			.sort((a, b) => b[1] - a[1])
+			.slice(0, LIMITS.ru)
+			.map(([w]) => w),
+	}));
+}
+
+/**
+ * Леммы формы: порядок дампа, но намного более частая встаёт первой (`fúndela` — `fundir`).
+ * Близкие не трогаем: `casas` — «дом», а не `casar`, у глагола просто больше значений.
+ * Частота — сколько английских значений переводит слово. Редкую рядом с намного более частой
+ * убираем: грузинское `იყო` — «был», а не форма слова «водка».
+ */
+export function byFrequency(
+	lemmas: readonly string[],
+	count: (lemma: string) => number,
+): string[] {
+	const [first = ""] = lemmas;
+	const best = lemmas.reduce((a, b) => (count(b) > count(a) ? b : a), first);
+	const top = count(best);
+	const moved =
+		best !== first &&
+		(count(first) === 0 || (top >= 4 && top >= count(first) * 2))
+			? [best, ...lemmas.filter((l) => l !== best)]
+			: [...lemmas];
+	return moved.filter((l) => top < 4 || count(l) > 2 || count(l) * 4 > top);
+}
+
 /** Один проход по дампу — словари языков `langs`. Английские статьи нужны ради русских слов. */
 export function createLangCollector(langs: readonly LangCode[]) {
 	const states = new Map<LangCode, LangState>(
@@ -447,6 +622,11 @@ export function createLangCollector(langs: readonly LangCode[]) {
 				),
 			];
 			if (!ru.length) continue;
+			const link: PivotLink = {
+				en: entry.word ?? "",
+				sense: group[0]?.sense?.trim() ?? "",
+				ru,
+			};
 			const seen = new Set<string>();
 			for (const t of group) {
 				const lang = byPivot.get(t.lang_code ?? t.code ?? "");
@@ -465,13 +645,9 @@ export function createLangCollector(langs: readonly LangCode[]) {
 					if (!key || seen.has(`${lang}:${key}`)) continue;
 					seen.add(`${lang}:${key}`);
 					const words = states.get(lang)?.ru;
-					const counts = words?.get(key) ?? new Map<string, number>();
-					for (const w of ru) {
-						const n = counts.get(w);
-						if (n !== undefined) counts.set(w, n + 1);
-						else if (counts.size < LIMITS.ruCandidates) counts.set(w, 1);
-					}
-					words?.set(key, counts);
+					const links = words?.get(key);
+					if (!links) words?.set(key, [link]);
+					else if (links.length < LIMITS.links) links.push(link);
 				}
 			}
 		}
@@ -501,7 +677,7 @@ export function createLangCollector(langs: readonly LangCode[]) {
 		if (!meanings.length || !usable(lemma)) return;
 		const live = meanings.filter((sense) => !hasTag(sense.tags, OLD_SENSE));
 		const pos = entry.pos ?? "";
-		const max = pos === "name" ? LIMITS.nameSenses : LIMITS.senses;
+		const max = pos === "name" ? LIMITS.nameSenses : LIMITS.matchSenses;
 		const state: LemmaState = s.lemmas.get(lemma) ?? {
 			pos: new Set(),
 			senses: new Map(),
@@ -517,8 +693,10 @@ export function createLangCollector(langs: readonly LangCode[]) {
 		const list = state.senses.get(pos) ?? [];
 		for (const sense of live.length ? live : meanings) {
 			const gloss = glossOf(sense.glosses);
-			if (list.length < max && !list.some((x) => x.gloss === gloss))
-				list.push({ pos, gloss });
+			if (list.length < max && !list.some((x) => x.gloss === gloss)) {
+				const text = sense.glosses?.join("; ");
+				list.push({ pos, gloss, ...(text !== gloss && { text }) });
+			}
 		}
 		state.senses.set(pos, list);
 		state.heads.add(entry.word.normalize("NFC").replace(/’/g, "'").trim());
@@ -612,7 +790,11 @@ export function createLangCollector(langs: readonly LangCode[]) {
 						const list = resolve(form).filter(
 							lang === "zh" ? (l) => s.lemmas.has(l) : rich,
 						);
-						if (list.length) forms.push([form, list]);
+						if (list.length)
+							forms.push([
+								form,
+								byFrequency(list, (l) => s.ru.get(l)?.length ?? 0),
+							]);
 					}
 				s.forms = [];
 				forms.sort(([a], [b]) => (a < b ? -1 : 1));
@@ -624,14 +806,11 @@ export function createLangCollector(langs: readonly LangCode[]) {
 				for (const [key, e] of [...s.lemmas].sort(([a], [b]) =>
 					a < b ? -1 : 1,
 				)) {
-					const ru = [...(s.ru.get(key) ?? [])]
-						.sort((a, b) => b[1] - a[1])
-						.slice(0, LIMITS.ru)
-						.map(([w]) => w);
-					const senses: DictSense[] = firstSenses(
+					const senses = sensesWithRu(
 						[...e.senses.values()].flat(),
+						s.ru.get(key) ?? [],
 						rich(key) ? LIMITS.senses : LIMITS.bareSenses,
-					).map((sense, i) => ({ ...sense, ru: i === 0 ? ru : [] }));
+					);
 					const [head] = e.heads.size === 1 ? e.heads : [];
 					const g = GENDER_ORDER.filter((x) => e.genders.has(x)).join("/");
 					const entry: Omit<DictEntry, "lemma"> = {
@@ -648,7 +827,7 @@ export function createLangCollector(langs: readonly LangCode[]) {
 					};
 					lemmas[key] = entry;
 					if (entry.ipa) withIpa++;
-					if (ru.length) withRu++;
+					if (senses.some((sense) => sense.ru.length)) withRu++;
 					if (e.pos.has("noun")) {
 						nouns++;
 						if (g) withGender++;

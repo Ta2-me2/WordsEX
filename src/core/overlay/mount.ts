@@ -145,7 +145,7 @@ export interface OverlayOptions {
 	/** Перевод под репликой (F2, F3): переводы дорожки, режим и способ показа. */
 	translation?: {
 		control: Pick<TranslationControl, "translations" | "status"> &
-			Partial<Pick<TranslationControl, "progress">>;
+			Partial<Pick<TranslationControl, "progress" | "settled">>;
 		mode: ReadonlySignal<Mode>;
 		display: ReadonlySignal<Display>;
 	};
@@ -195,6 +195,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			setup: "setup" in status ? status.setup : undefined,
 			cloud: status.kind === "ready" ? status.name : undefined,
 			progress: t.control.progress?.value ?? undefined,
+			settled: t.control.settled?.value,
 		});
 	});
 	const host = document.createElement("div");

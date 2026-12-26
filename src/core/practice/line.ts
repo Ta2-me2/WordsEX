@@ -12,7 +12,8 @@ import {
 export type PracticeTranslation = Pick<
 	TranslationControl,
 	"status" | "translations" | "answer" | "gesture"
->;
+> &
+	Partial<Pick<TranslationControl, "settled">>;
 
 /**
  * Перевод реплики. Фразы замерли на «Start», а нарезка LLM могла прийти позже: тогда перевод —
@@ -54,7 +55,7 @@ export function lineTranslation(
 /** Строка перевода; `asked` — по «What It Means»: тогда вместо перевода пояснение. */
 export function lineView(
 	cueId: string,
-	control: Pick<PracticeTranslation, "status" | "translations">,
+	control: Pick<PracticeTranslation, "status" | "translations" | "settled">,
 	asked: boolean,
 ): TranslationView | null {
 	const found = lineTranslation(cueId, control.translations.value);
@@ -69,5 +70,6 @@ export function lineView(
 		vendor: "vendor" in status ? status.vendor : undefined,
 		setup: "setup" in status ? status.setup : undefined,
 		cloud: status.kind === "ready" ? status.name : undefined,
+		settled: control.settled?.value,
 	});
 }

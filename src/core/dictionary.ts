@@ -414,6 +414,97 @@ export function splits(key: string, lang: LangCode): string[][] {
 	return out;
 }
 
+// Корейские частицы приклеены к слову (`커피를`, `때까지`, `씨한테`), в словаре их со словом нет
+// (этап 32). Частиц бывает две подряд (`집에서는`), поэтому список режется дважды; длинные — первыми.
+const JOSA: readonly string[] = [
+	"으로부터",
+	"에게서는",
+	"이라고",
+	"이라는",
+	"이라도",
+	"에게서",
+	"한테서",
+	"으로서",
+	"으로써",
+	"이든지",
+	"라고",
+	"라는",
+	"라도",
+	"에서",
+	"에게",
+	"한테",
+	"까지",
+	"부터",
+	"처럼",
+	"보다",
+	"마다",
+	"조차",
+	"마저",
+	"밖에",
+	"만큼",
+	"대로",
+	"으로",
+	"로서",
+	"로써",
+	"께서",
+	"하고",
+	"이랑",
+	"이나",
+	"이야",
+	"이에요",
+	"예요",
+	"입니다",
+	"이면",
+	"은",
+	"는",
+	"이",
+	"가",
+	"을",
+	"를",
+	"에",
+	"의",
+	"와",
+	"과",
+	"도",
+	"만",
+	"로",
+	"께",
+	"랑",
+	"나",
+	"야",
+	"아",
+	"요",
+	"들",
+].sort((a, b) => b.length - a.length);
+const HANGUL = /^\p{Script=Hangul}+$/u;
+/** К чему частица приклеивается: к имени, местоимению, числу, наречию — не к основе глагола. */
+const JOSA_HOST = new Set([
+	"noun",
+	"name",
+	"pron",
+	"num",
+	"adv",
+	"counter",
+	"det",
+	"intj",
+]);
+
+/** Корейское слово без частиц, длинный остаток — первым: `집에서는` → 집에서, 집에, 집. */
+export function withoutJosa(key: string): string[] {
+	if (!HANGUL.test(key)) return [];
+	const out = new Set<string>();
+	const cut = (word: string, depth: number) => {
+		for (const end of JOSA)
+			if (word.length > end.length && word.endsWith(end)) {
+				const stem = word.slice(0, -end.length);
+				out.add(stem);
+				if (depth > 1) cut(stem, depth - 1);
+			}
+	};
+	cut(key, 3);
+	return [...out].sort((a, b) => b.length - a.length);
+}
+
 /** Письмо без пробелов (Я9b): хань, кана, тайский — как `UNSPACED` в `cues.ts`. */
 const UNSPACED_KEY =
 	/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}ー々〆]/u;
@@ -449,6 +540,14 @@ async function lookupLang(
 		for (const head of prefixes(key)) {
 			const found = await entriesOf(reader, head);
 			if (found.length) return found;
+		}
+	if (lang === "ko")
+		for (const stem of withoutJosa(key)) {
+			const found = (await entriesOf(reader, stem)).filter((entry) =>
+				entry.pos.some((pos) => JOSA_HOST.has(pos)),
+			);
+			// Слово целиком есть, но без русских слов (`아직도`) — уступает основе с русскими.
+			if (whole.length ? hasRu(found) : found.length) return found;
 		}
 	let fallback: DictEntry[] = whole;
 	for (const parts of splits(key, lang)) {

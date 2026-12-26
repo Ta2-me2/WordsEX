@@ -5,6 +5,7 @@ import {
 	PINS_MAX,
 	type Pin,
 	pinKey,
+	pinnedLangs,
 	putPin,
 } from "../../src/adapters/platforms/web/pins";
 
@@ -72,5 +73,29 @@ describe("createPinStore", () => {
 		expect(await store.get("k")).toEqual({ pick: "h", offsetMs: 1500, at: 42 });
 		await store.set("k", {});
 		expect(await store.get("k")).toBeNull();
+	});
+});
+
+describe("языки, выбранные на сайтах (этап 32)", () => {
+	it("чужая дорожка и свой файл; без повторов, мусор отброшен", () => {
+		expect(
+			pinnedLangs({
+				a: { pick: "h", pickLang: "de", at: 1 },
+				b: { file: { hash: "f", name: "x.srt", cues: 1, lang: "ko" }, at: 2 },
+				c: { pick: "h2", at: 3 },
+				d: { pick: "h3", pickLang: "de", at: 4 },
+				e: null,
+			}),
+		).toEqual(["de", "ko"]);
+		expect(pinnedLangs("мусор")).toEqual([]);
+	});
+
+	it("язык выбора хранится вместе с выбором и уходит вместе с ним", () => {
+		const all = putPin({}, "k", { pick: "h", pickLang: "de" }, 1);
+		expect(all.k).toEqual({ pick: "h", pickLang: "de", at: 1 });
+		expect(putPin(all, "k", { offsetMs: 5 }, 2).k).toEqual({
+			offsetMs: 5,
+			at: 2,
+		});
 	});
 });

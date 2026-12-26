@@ -43,7 +43,7 @@ describe("карточка немецкого слова (Я6b)", () => {
 		expect(await card("de", "Zeile")).toEqual({
 			kind: "words",
 			word: "Zeile",
-			words: ["строка", "массив", "строчка"],
+			words: ["строка", "строчка", "строфа"],
 			lemma: "die Zeile",
 		});
 	});

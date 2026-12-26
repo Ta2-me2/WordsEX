@@ -1013,7 +1013,7 @@ test("Claude без ключа: ↑ — «нужен ключ», запросо�
 		await expect(cueText(page)).toHaveText("Second line.");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText(
-			"Add your Anthropic key in Words EX settings",
+			"Translation: Anthropic key needed in Settings",
 		);
 		expect(await translatorStatus(page)).toBe(
 			"Translation: Anthropic key needed in Settings",
@@ -1662,7 +1662,7 @@ test("Gemini без ключа — «нужен ключ Gemini», запрос�
 		await page.keyboard.press("ArrowLeft");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText(
-			"Add your Gemini key in Words EX settings",
+			"Translation: Gemini key needed in Settings",
 		);
 		expect(await translatorStatus(page)).toBe(
 			"Translation: Gemini key needed in Settings",
@@ -1921,7 +1921,7 @@ test("Custom API без модели — «настройте Custom API», за
 		await page.keyboard.press("ArrowLeft");
 		await page.keyboard.press("ArrowUp");
 		await expect(ruText(page)).toHaveText(
-			"Set up Custom API in Words EX settings",
+			"Translation: set up Custom API in Settings",
 		);
 		expect(await translatorStatus(page)).toBe(
 			"Translation: set up Custom API in Settings",
@@ -7572,14 +7572,32 @@ test("Я3, Я6: значения по-английски — немецкий р
 	});
 });
 
+test("Э32: включение кликом на немецком ролике качает пакет de→ru, а не английский", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [LEARNING]: ["de"] });
+		await fakeTranslator(context, "downloadable");
+		const { page, logs } = await openFakeYoutube(context, true, {
+			id: "e2ya-de",
+			ready: deReady("e2ya-de"),
+		});
+		await expect.poll(() => translatedLines(page)).toBe(5);
+		const installed = logs.filter((line) => line.includes("пакет скачан"));
+		expect(installed).toHaveLength(1);
+		expect(installed[0]).toContain("de-ru");
+	});
+});
+
 test("Я3: пакета нет — плашка называет пару и размер; «Download» качает, потом перевод", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		await storeSettings(context, { [LEARNING]: ["de"] });
 		await fakeTranslator(context, "downloadable");
-		const { page } = await openFakeYoutube(context, true, {
+		const { page } = await openFakeYoutube(context, false, {
 			id: "e2ya-de",
 			ready: deReady("e2ya-de"),
 		});
+		// Включено с прошлого раза: клика на этой странице не было — сам пакет не качается.
+		await storePower(context, { on: true, mode: "hear" });
+		await page.reload();
 		await expect(page.getByTestId("download-text")).toHaveText(
 			"Translation German → Russian: Chrome language packs needed, ~160 MB",
 		);
@@ -8033,23 +8051,24 @@ test("Я6a: немецкий ролик сам грузит словарь de; �
 	});
 });
 
-test("Я6a: немецкий не среди изучаемых — словарь не грузится", async () => {
+test("Э32: немецкий не среди изучаемых, но выбран в панели — словарь грузится, в попапе перевод", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const logs = await workerLogs(context);
 		const { page, logs: pageLogs } = await openFakeYoutube(context, true, {
 			id: "e2ya-de",
 			ready: "нет подходящих субтитров для e2ya-de",
 		});
-		// Выбор в панели открывает немецкие субтитры, но язык не изучается: словаря нет.
+		// Язык никто не выбирал — словаря нет; выбор в панели открывает и субтитры, и словарь.
+		expect(await langRows(context, "de")).toBe(0);
 		const panel = await openEpisodePanel(context, id, "youtube:e2ya-de");
 		await pickVideoLang(panel, "de");
 		await expect.poll(() => pageLogs.join("\n")).toContain(deReady("e2ya-de"));
 		await peekGerman(page);
 		await word(page, "Was").hover();
-		await expect(popup(page)).toContainText("ru: Was");
-		await page.waitForTimeout(500);
-		expect(dictLoaded(logs, "de")).toEqual([]);
-		expect(await langRows(context, "de")).toBe(0);
+		await waitDict(logs);
+		await expect(popup(page)).toContainText("что");
+		await expect(popup(page)).not.toContainText("ru: Was");
+		expect(await langRows(context, "de")).toBeGreaterThan(0);
 	});
 });
 
@@ -8136,7 +8155,7 @@ test("Я6: немецкий ролик без ключа и без сети — 
 			lemmas: ["zeile"],
 			ipa: "/ˈt͡saɪ̯lə/",
 			learning: "de",
-			generalMeanings: ["строка", "массив", "строчка"],
+			generalMeanings: ["строка", "строчка", "строфа"],
 		});
 
 		await page.mouse.move(5, 5, { steps: 3 });

@@ -309,6 +309,9 @@ export const RETRY_LATER_MS: readonly number[] = [
 	...Array<number>(30).fill(60_000),
 ];
 
+/** Сколько Chrome помнит жест (transient activation, 5 с), с запасом: позже `create` без клика не пустят. */
+const GESTURE_MS = 4500;
+
 const SAMPLE_SIZE = 20;
 
 // Dev-сборка: 20 случайных фраз автосубтитров с соседями — проверить нарезку на глаз.
@@ -425,6 +428,11 @@ export interface TranslationControl {
 	translations: Signal<ReadonlyMap<string, CueTranslation>>;
 	/** Доля переведённых фраз дорожки, 0…1, как «X из N» в панели; нет дорожки — `null`. */
 	progress: ReadonlySignal<number | null>;
+	/**
+	 * Проход по дорожке закончен и повтора не будет: фраза без перевода так и останется без него
+	 * до следующего открытия (этап 32). Идёт перевод или ждём повтора — `false`.
+	 */
+	settled: ReadonlySignal<boolean>;
 	/** Дорожка для перевода; `null` — нет дорожки, выключено или сменилось видео. */
 	setTrack(
 		track: {
@@ -435,8 +443,11 @@ export interface TranslationControl {
 			words?: readonly AsrWord[];
 		} | null,
 	): void;
-	/** Клик по кнопке Words EX: если пакет надо скачать, качаем сейчас — пока есть жест. */
-	gesture(): void;
+	/**
+	 * Клик по кнопке Words EX: если пакет надо скачать, качаем сейчас — пока есть жест. Дорожки ещё
+	 * нет — ждём её: язык видео неизвестен. `now` — кнопка «Download»: пара названа, ждать нечего.
+	 */
+	gesture(options?: { now?: boolean }): void;
 	/**
 	 * Ответ на вопрос о платном переводе дорожки: да — облачный провайдер, нет — Chrome.
 	 * Ответ — клик, то есть жест: при «нет» пакет Chrome качается сразу.
@@ -486,6 +497,7 @@ export function createTranslation(deps: {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
 	const translations = signal<ReadonlyMap<string, CueTranslation>>(new Map());
+	const settled = signal(false);
 	const total = signal(0);
 	const progress = computed(() =>
 		total.value ? Math.min(1, translations.value.size / total.value) : null,
@@ -509,10 +521,14 @@ export function createTranslation(deps: {
 	let installing: string | null = null;
 	// Ответ держится для одной дорожки: следующая серия спрашивает заново.
 	let gate: { trackKey: string; state: Gate } | null = null;
+	// Клик, когда дорожки ещё нет (кнопка только включает Words EX): язык видео неизвестен, и пакет
+	// «английский → …» на грузинском видео не нужен (этап 32). Жест ждёт дорожки.
+	let clickedAt: number | null = null;
 
 	const stop = () => {
 		job?.abort.abort();
 		job = null;
+		settled.value = false;
 	};
 
 	const start = () => {
@@ -579,6 +595,7 @@ export function createTranslation(deps: {
 					return;
 				}
 				job = null;
+				settled.value = true;
 				// Критерий этапа 11: ≥ 90% из 20 случайных фраз не рвут предложение посередине.
 				if (import.meta.env.DEV && words)
 					logSample(
@@ -740,11 +757,26 @@ export function createTranslation(deps: {
 			translations.value = new Map();
 		}
 		start();
+		lateGesture();
+	};
+
+	// Дорожка пришла после клика: пакет её пары — если жест ещё жив (`GESTURE_MS`).
+	const lateGesture = () => {
+		if (clickedAt === null || !wanted) return;
+		if (packState.kind === "checking" || status.value.kind === "checking")
+			return;
+		const fresh = Date.now() - clickedAt < GESTURE_MS;
+		clickedAt = null;
+		if (fresh) gesture();
 	};
 
 	// Пакет Chrome качается по клику, когда переводит Chrome, и когда переводит облачный —
 	// для запасного перевода (решение 26.10.2026). Без ключа и до ответа о цене — не качаем.
-	const gesture = () => {
+	const gesture = (options?: { now?: boolean }) => {
+		if (!wanted && !options?.now) {
+			clickedAt = Date.now();
+			return;
+		}
 		if (!usingPack && !translator) return;
 		if (packState.kind !== "needs-download" || installing === packFor) return;
 		const key = packFor;
@@ -786,6 +818,7 @@ export function createTranslation(deps: {
 		status,
 		translations,
 		progress,
+		settled,
 		setTrack(track) {
 			if (track?.trackKey !== wanted?.trackKey) translations.value = new Map();
 			wanted = track;

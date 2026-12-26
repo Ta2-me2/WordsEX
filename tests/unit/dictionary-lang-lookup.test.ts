@@ -6,6 +6,7 @@ import {
 	prefixes,
 	spelling,
 	splits,
+	withoutJosa,
 } from "../../src/core/dictionary";
 import { ARTICLE, functionWord } from "../../src/core/function-words";
 
@@ -245,5 +246,55 @@ describe("служебные слова ja, zh, th (Я9b)", () => {
 		expect(functionWord("飲みました", "ja")).toBeUndefined();
 		expect(functionWord("学习", "zh")).toBeUndefined();
 		expect(functionWord("ดื่ม", "th")).toBeUndefined();
+	});
+});
+
+describe("корейские частицы (этап 32)", () => {
+	const of = (pos: string, gloss: string, ru: string[] = []) => ({
+		pos: [pos],
+		senses: [{ pos, gloss, ru }],
+	});
+	const ko = bundleReader({
+		lemmas: {
+			커피: of("noun", "coffee", ["кофе"]),
+			집: of("noun", "house", ["дом"]),
+			때: of("noun", "time", ["время"]),
+			아이: of("noun", "child", ["ребёнок"]),
+			아직: of("adv", "still", ["ещё"]),
+			아직도: of("adv", "still, yet"),
+			가: of("noun", "edge", ["край"]),
+			먹: of("verb", "stem"),
+		},
+		forms: {},
+	});
+	const lemmas = async (word: string) =>
+		(await lookup(ko, word, "ko")).map((e) => e.lemma);
+
+	it("слово находится без частицы, и без двух подряд; самой частицы в ответе нет", async () => {
+		expect(await lemmas("커피를")).toEqual(["커피"]);
+		expect(await lemmas("집에서는")).toEqual(["집"]);
+		expect(await lemmas("때까지")).toEqual(["때"]);
+	});
+
+	it("слово целиком важнее, а без русских слов уступает основе с русскими", async () => {
+		expect(await lemmas("아이")).toEqual(["아이"]);
+		expect(await lemmas("아이가")).toEqual(["아이"]);
+		expect(await lemmas("아직도")).toEqual(["아직"]);
+	});
+
+	it("частица не отрезается от основы глагола и у других языков", async () => {
+		expect(await lemmas("먹은")).toEqual([]);
+		expect(await lookup(ko, "커피를", "ja")).toEqual([]);
+		expect(withoutJosa("house")).toEqual([]);
+		expect(withoutJosa("가")).toEqual([]);
+	});
+
+	it("местоимения и частые слова ko и ka — свои переводы", () => {
+		expect(functionWord("못", "ko")).toEqual(["не (могу)"]);
+		expect(functionWord("제가", "ko")).toEqual(["я (вежливо)"]);
+		// «나가» — «выйди», «나이» — «возраст», а не «я» с частицей.
+		expect(functionWord("나가", "ko")).toBeUndefined();
+		expect(functionWord("나이", "ko")).toBeUndefined();
+		expect(functionWord("იყო", "ka")?.[0]).toBe("был");
 	});
 });

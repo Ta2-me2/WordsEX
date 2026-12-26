@@ -5,7 +5,7 @@ import {
 	hasLangDict,
 } from "../core/dict-state";
 import type { DictBundle, DictMeta } from "../core/dictionary";
-import type { LangCode } from "../core/languages";
+import { isLangCode, type LangCode } from "../core/languages";
 import {
 	ensureLangDictionary,
 	langDictionaries,
@@ -13,10 +13,12 @@ import {
 	removeLangDictionary,
 } from "../db/dictionary";
 import type { WordsDb } from "../db/schema";
+import type { VideoLangs } from "./platforms/video-langs";
 
 // Словари других языков в фоне (Я6, DECISIONS п. 283). Словарь грузится по первому `ensure` —
-// попап открыл видео на этом языке. В базе — только словари изучаемых языков: снятый язык
-// удаляется. Состояния по языкам — в `storage.local`, их читают попап и панель.
+// попап открыл видео на этом языке. В базе — только словари изучаемых языков и выбранных в панели
+// для видео (этап 32): ненужный удаляется. Состояния по языкам — в `storage.local`, их читают попап
+// и панель.
 
 export interface LangDictDeps {
 	db: WordsDb;
@@ -24,8 +26,8 @@ export interface LangDictDeps {
 	meta(lang: LangCode): Promise<DictMeta>;
 	/** `dictionaries/<язык>.json.gz`, разжатый. */
 	bundle(lang: LangCode): Promise<DictBundle>;
-	/** Изучаемые языки из настроек. */
-	learning(): Promise<readonly LangCode[]>;
+	/** Чьи словари нужны: изучаемые языки и выбранные в панели для видео (`dictLangsOf`). */
+	wanted(): Promise<readonly LangCode[]>;
 	/** Запись состояний в `storage.local`. */
 	publish(states: DictStates): Promise<void>;
 	/** Прежние состояния: после перезапуска фона. */
@@ -33,6 +35,22 @@ export interface LangDictDeps {
 	now?: () => number;
 	log?: (line: string) => void;
 }
+
+/**
+ * Языки, чьи словари держим: изучаемые, выбранные в «Языке видео» и на сайтах — дорожкой или своим
+ * файлом (этап 32).
+ */
+export const dictLangsOf = (
+	learning: readonly LangCode[],
+	chosen: VideoLangs,
+	pinned: readonly string[] = [],
+): LangCode[] => [
+	...new Set([
+		...learning,
+		...Object.values(chosen).map((v) => v.lang),
+		...pinned.filter(isLangCode),
+	]),
+];
 
 const NONE: DictState = { state: "none" };
 // Прогресс пишем не чаще, чем через процент: у финского 240 пачек.
@@ -61,8 +79,7 @@ export function createLangDictionaries(deps: LangDictDeps) {
 		return publish();
 	};
 
-	const learns = async (lang: LangCode) =>
-		(await deps.learning()).includes(lang);
+	const needed = async (lang: LangCode) => (await deps.wanted()).includes(lang);
 
 	async function run(lang: LangCode, version: string) {
 		const started = now();
@@ -81,7 +98,7 @@ export function createLangDictionaries(deps: LangDictDeps) {
 				now,
 			);
 			// Пока грузился, язык сняли — в базе ему не место.
-			if (!(await learns(lang))) {
+			if (!(await needed(lang))) {
 				await removeLangDictionary(deps.db, lang);
 				await set(lang, undefined);
 				return;
@@ -98,20 +115,20 @@ export function createLangDictionaries(deps: LangDictDeps) {
 	}
 
 	/**
-	 * Сверка с изучаемыми: словари снятых языков — из базы, их состояния — прочь. Загрузка,
+	 * Сверка с нужными языками: словари остальных — из базы, их состояния — прочь. Загрузка,
 	 * которая идёт, доходит до конца и убирает себя сама (`run`).
 	 */
 	async function prune(): Promise<void> {
-		const learning = new Set(await deps.learning());
+		const keep = new Set(await deps.wanted());
 		for (const lang of await langDictionaries(deps.db))
-			if (!learning.has(lang) && !jobs.has(lang))
+			if (!keep.has(lang) && !jobs.has(lang))
 				await removeLangDictionary(deps.db, lang);
 		let changed = false;
 		for (const lang of Object.keys(states) as LangCode[]) {
 			if (jobs.has(lang)) continue;
 			// `none` и `error` пересчитает следующий `ensure`: язык могли отметить.
 			const state = states[lang]?.state;
-			if (!learning.has(lang) || state === "none" || state === "error") {
+			if (!keep.has(lang) || state === "none" || state === "error") {
 				delete states[lang];
 				changed = true;
 			}
@@ -122,10 +139,10 @@ export function createLangDictionaries(deps: LangDictDeps) {
 	const api = {
 		/**
 		 * Словарь языка видео: готов — `ready`, иначе загрузка встаёт в очередь (языки — по одному)
-		 * и ответ сразу — `loading`. Не изучается или своего словаря нет — `none`.
+		 * и ответ сразу — `loading`. Язык не нужен или своего словаря нет — `none`.
 		 */
 		async ensure(lang: LangCode): Promise<DictState> {
-			if (!hasLangDict(lang) || !(await learns(lang))) {
+			if (!hasLangDict(lang) || !(await needed(lang))) {
 				if (hasLangDict(lang) && states[lang]?.state !== "none")
 					await set(lang, NONE);
 				return NONE;
@@ -158,7 +175,7 @@ export function createLangDictionaries(deps: LangDictDeps) {
 
 		/**
 		 * Словарь языка готов к поиску (Я7b): известные слова из Words ищут в нём леммы. Загрузку
-		 * ставит, как `ensure`, и ждёт её конца. Не изучается или словаря нет — `false`.
+		 * ставит, как `ensure`, и ждёт её конца. Язык не нужен или словаря нет — `false`.
 		 */
 		async ready(lang: LangCode): Promise<boolean> {
 			const state = await api.ensure(lang);

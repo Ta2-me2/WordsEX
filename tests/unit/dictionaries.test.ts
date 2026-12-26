@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createLangDictionaries,
+	dictLangsOf,
 	type LangDictDeps,
 } from "../../src/adapters/dictionaries";
 import type { DictStates } from "../../src/core/dict-state";
@@ -39,7 +40,7 @@ function setup(db: WordsDb, learning: LangCode[], stored?: unknown) {
 			await gates.get(lang);
 			return bundle(`${lang}-word`);
 		}),
-		learning: async () => learn,
+		wanted: async () => learn,
 		publish: async (states) => {
 			published.push(states);
 		},
@@ -67,6 +68,20 @@ function setup(db: WordsDb, learning: LangCode[], stored?: unknown) {
 		open: (lang: LangCode) => release.get(lang)?.(),
 	};
 }
+
+describe("чьи словари нужны (этап 32)", () => {
+	it("изучаемые и выбранные в панели для видео, без повторов", () => {
+		expect(
+			dictLangsOf(["en", "de"], {
+				"youtube:a": { lang: "ka", at: 1 },
+				"youtube:b": { lang: "de", at: 2 },
+				"youtube:c": { lang: "ka", at: 3 },
+			}),
+		).toEqual(["en", "de", "ka"]);
+		expect(dictLangsOf(["en"], {})).toEqual(["en"]);
+		expect(dictLangsOf(["en"], {}, ["ko", "zz"])).toEqual(["en", "ko"]);
+	});
+});
 
 describe("словари языков в фоне (Я6)", () => {
 	let db: WordsDb;

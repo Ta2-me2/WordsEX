@@ -3,8 +3,13 @@ import { GoogleGenAI } from "@google/genai";
 import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { serveAudioCollect } from "../adapters/audio/collect-background";
-import { createLangDictionaries } from "../adapters/dictionaries";
+import { createLangDictionaries, dictLangsOf } from "../adapters/dictionaries";
+import {
+	VIDEO_LANGS_KEY,
+	videoLangsOf,
+} from "../adapters/platforms/video-langs";
 import { serveWeb } from "../adapters/platforms/web/background";
+import { PINS_KEY, pinnedLangs } from "../adapters/platforms/web/pins";
 import { serveWebProbe } from "../adapters/platforms/web/probe-background";
 import {
 	ANTHROPIC_KEY,
@@ -183,7 +188,7 @@ async function loadDictionary(db: WordsDb) {
 
 /**
  * Словари других языков (Я6): из `dictionaries/<язык>` расширения — в IndexedDB при первом видео
- * на языке. Снятые с изучения языки удаляются при старте и при смене настройки.
+ * на языке. Словари ненужных языков удаляются при старте и при смене настройки.
  */
 function serveLangDictionaries(db: WordsDb) {
 	const dicts = createLangDictionaries({
@@ -196,8 +201,20 @@ function serveLangDictionaries(db: WordsDb) {
 				`/dictionaries/${lang}.json.gz` as PublicPath,
 				true,
 			),
-		learning: async () =>
-			learningOf(await extensionSettings().get(LEARNING_KEY)),
+		// Язык, выбранный в панели для видео, — тоже: дорожка по нему уже на экране (этап 32).
+		wanted: async () => {
+			const settings = extensionSettings();
+			const [learning, chosen, pins] = await Promise.all([
+				settings.get(LEARNING_KEY),
+				settings.get(VIDEO_LANGS_KEY),
+				settings.get(PINS_KEY),
+			]);
+			return dictLangsOf(
+				learningOf(learning),
+				videoLangsOf(chosen),
+				pinnedLangs(pins),
+			);
+		},
 		publish: (states) => browser.storage.local.set({ [DICTS_KEY]: states }),
 		stored: async () => (await browser.storage.local.get(DICTS_KEY))[DICTS_KEY],
 		log: (line) => console.info(line),
@@ -207,7 +224,7 @@ function serveLangDictionaries(db: WordsDb) {
 		.catch((error: unknown) =>
 			console.warn("[Words EX] словари языков: сверка не вышла", error),
 		);
-	onSettingsChange([LEARNING_KEY], () => {
+	onSettingsChange([LEARNING_KEY, VIDEO_LANGS_KEY, PINS_KEY], () => {
 		dicts
 			.prune()
 			.catch((error: unknown) =>

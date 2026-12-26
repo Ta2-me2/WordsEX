@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import { DICT_LANGS, langKey } from "../../src/core/dictionary";
 import { LANG_CODES, type LangCode } from "../../src/core/languages";
 import {
+	byFrequency,
 	createLangCollector,
 	formTarget,
 	glossOf,
 	type LangWiktEntry,
 	LIMITS,
+	senseScore,
+	sensesWithRu,
 } from "../../tools/build-dictionary/langs";
 
 const entries = (): LangWiktEntry[] =>
@@ -29,6 +32,104 @@ const bundle = (lang: LangCode, list?: LangWiktEntry[]) => {
 	if (!out) throw new Error(`нет словаря ${lang}`);
 	return out;
 };
+
+describe("русские слова — к своему значению (этап 32)", () => {
+	const senses = (...glosses: string[]) =>
+		glosses.map((gloss) => ({ pos: "noun", gloss }));
+	const link = (en: string, ru: string[], sense = "") => ({ en, sense, ru });
+
+	it("связь идёт к значению, где названо английское слово, а не к первому", () => {
+		const out = sensesWithRu(
+			senses("nail, peg, spike", "pond"),
+			[link("pond", ["пруд", "водоём"]), link("nail", ["гвоздь"])],
+			4,
+		);
+		expect(out.map((s) => s.ru)).toEqual([["гвоздь"], ["пруд", "водоём"]]);
+	});
+
+	it("грубое — только если грубо первое значение", () => {
+		const rude = link("cock", ["хуй", "хер"], "penis");
+		expect(
+			sensesWithRu(
+				senses("bird", "cock (penis)"),
+				[rude, link("bird", ["птица"])],
+				4,
+			).map((s) => s.ru),
+		).toEqual([["птица"], []]);
+		// Своего значения у связи нет, а значений несколько — не первому.
+		expect(
+			sensesWithRu(senses("tail", "end"), [rude], 4).flatMap((s) => s.ru),
+		).toEqual([]);
+		expect(sensesWithRu(senses("cock"), [rude], 4)[0]?.ru).toEqual([
+			"хуй",
+			"хер",
+		]);
+	});
+
+	it("ни одна связь не подошла — слова первому значению, как раньше", () => {
+		expect(
+			sensesWithRu(senses("existence", "life"), [link("be", ["быть"])], 4).map(
+				(s) => s.ru,
+			),
+		).toEqual([["быть"], []]);
+	});
+
+	it("главное слово без своего значения (`dia` — «period of 24 hours») — первому; случайное — никуда", () => {
+		const out = sensesWithRu(
+			senses("period between sunrise and sunset", "daytime"),
+			[
+				link("day", ["день", "сутки"], "24 hours"),
+				link("day", ["день"], "not night"),
+				link("daytime", ["светлое время"]),
+				link("pond", ["пруд"]),
+			],
+			4,
+		);
+		expect(out.map((s) => s.ru)).toEqual([["день"], ["светлое время"]]);
+	});
+
+	it("предлог внутри значения: `auf` — «[with dative] on», а не только «open»", () => {
+		const out = sensesWithRu(
+			senses("[with dative] on, upon", "open"),
+			[link("on", ["на"]), link("open", ["открытый"])],
+			4,
+		);
+		expect(out.map((s) => s.ru)).toEqual([["на"], ["открытый"]]);
+	});
+
+	it("русское слово только у дальнего значения — оно не теряется", () => {
+		const out = sensesWithRu(
+			senses("one", "two", "three", "four", "pond"),
+			[link("pond", ["пруд"])],
+			4,
+		);
+		expect(out.map((s) => s.gloss)).toEqual(["pond", "one", "two", "three"]);
+	});
+
+	it("оценка: первым в значении > в перечислении > внутри > общие слова > ничего", () => {
+		const score = (gloss: string, en: string, sense = "") =>
+			senseScore({ gloss }, { en, sense });
+		expect(score("to take, catch", "take")).toBe(5);
+		expect(score("to take, catch", "catch")).toBe(4);
+		expect(score("a small bird of prey", "bird")).toBe(3);
+		expect(score("nails of a hand", "nail")).toBe(2);
+		expect(
+			score("to have sexual intercourse", "screw", "sexual intercourse"),
+		).toBe(1);
+		expect(score("bird", "tail")).toBe(0);
+	});
+
+	it("леммы формы: частая — первой, редкая рядом с ней — прочь; близкие остаются", () => {
+		const counts: Record<string, number> = { be: 8, vodka: 1, sit: 3, feel: 6 };
+		const n = (l: string) => counts[l] ?? 0;
+		expect(byFrequency(["vodka", "be"], n)).toEqual(["be"]);
+		expect(byFrequency(["sit", "feel"], n)).toEqual(["feel", "sit"]);
+		expect(byFrequency(["x", "vodka"], n)).toEqual(["vodka", "x"]);
+		// casas: у глагола casar значений чуть больше, но слово — «дома».
+		expect(byFrequency(["feel", "be"], n)).toEqual(["feel", "be"]);
+		expect(byFrequency([], n)).toEqual([]);
+	});
+});
 
 describe("словари языков (Я5)", () => {
 	it("языки со словарём — все языки Words, кроме английского (30, с ja, zh, th — Я9b)", () => {
@@ -76,7 +177,7 @@ describe("словари языков (Я5)", () => {
 		expect(bundle("de", [ging, ...rest, gehen]).forms.ging).toEqual(["gehen"]);
 	});
 
-	it("статья: написание, род, IPA, части речи; русские слова — у первого значения, по частоте", () => {
+	it("статья: написание, род, IPA, части речи; русские слова — у своего значения, по частоте", () => {
 		const { lemmas } = bundle("de");
 		expect(lemmas.haus).toEqual({
 			head: "Haus",
@@ -90,7 +191,7 @@ describe("словари языков (Я5)", () => {
 					ru: ["дом", "жилище", "здание"],
 				},
 				{ pos: "name", gloss: "a municipality of Styria, Austria", ru: [] },
-				{ pos: "noun", gloss: "home (in various phrases)", ru: [] },
+				{ pos: "noun", gloss: "home (in various phrases)", ru: ["дом"] },
 			],
 		});
 		// Род из нескольких: der/das Joghurt.
