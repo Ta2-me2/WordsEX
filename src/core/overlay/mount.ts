@@ -73,6 +73,7 @@ const STYLE = `
 /* Перевод под репликой (F2): размытый раскрывается наведением — ему нужны события мыши. */
 .ru {
 	margin-top: 0.2em; font-size: var(--ru-size, 0.8em); font-family: var(--ru-font, inherit);
+	font-weight: var(--ru-weight, 500);
 	color: var(--ru-color, #ffe9a8); pointer-events: auto; transition: filter 0.15s;
 }
 .ru[data-look="blur"] { filter: blur(6px); }
@@ -132,7 +133,8 @@ const STYLE = `
 	from { color: #fff; text-shadow: 0 0 16px rgba(57, 255, 138, 0.95); }
 	to { color: #39ff8a; text-shadow: 0 0 0 rgba(57, 255, 138, 0); }
 }
-.lines { user-select: none; -webkit-user-select: none; }
+/* Жирность — у текста, а не у плашки (этап 33): попап слова живёт в плашке и стал бы жирным. */
+.lines { font-weight: var(--cue-weight, 500); user-select: none; -webkit-user-select: none; }
 ${POPUP_STYLE}/* Плашку подняли в верх плеера (27f): попап — под словом, иначе уйдёт за край. */
 .cue[data-high] .pop { transform: translate(-50%, calc(var(--cue-size, 28px) * 1.3 + 10px)); }
 .cue[data-high] .pop::after { top: auto; bottom: 100%; }

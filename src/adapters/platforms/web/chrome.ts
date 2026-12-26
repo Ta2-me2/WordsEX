@@ -1,4 +1,6 @@
+import { effect } from "@preact/signals";
 import { browser } from "#imports";
+import { t } from "../../../core/i18n";
 import { followFullscreen } from "../../../core/overlay/fullscreen";
 import { isolate } from "../../../core/overlay/power";
 import type { PlayerChrome } from "../../../core/ports";
@@ -28,8 +30,11 @@ const FLOAT_STYLE =
 /** Язычок свёрнутой кнопки у правого края. */
 const TAB_STYLE =
 	"position:absolute;top:50%;right:0;transform:translateY(-50%);z-index:2147483646;width:8px;height:44px;border-radius:4px 0 0 4px;background:rgba(255,255,255,.35);display:flex;opacity:0;transition:opacity .2s;pointer-events:auto;cursor:pointer";
+/** «–» на углу кнопки: нажимается 24×24, видно кружок 16 px. Заходит на кнопку — путь без разрыва. */
 const HIDE_STYLE =
-	"position:absolute;top:-6px;left:-6px;width:16px;height:16px;border-radius:50%;background:#333;color:#ddd;font:500 12px/16px system-ui,sans-serif;text-align:center;cursor:pointer;display:none";
+	"position:absolute;top:-12px;left:-12px;width:24px;height:24px;cursor:pointer;display:none";
+const HIDE_DOT_STYLE =
+	"position:absolute;inset:4px;border-radius:50%;background:#333;color:#ddd;font:500 12px/16px system-ui,sans-serif;text-align:center";
 /** Значок записи под боковой кнопкой: её высота и зазор. */
 const CHIP_BELOW_PX = 48;
 
@@ -189,12 +194,22 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			const hideButton = document.createElement("span");
 			hideButton.id = "words-ex-float-hide";
 			hideButton.setAttribute("role", "button");
-			hideButton.title = "Hide button";
-			hideButton.textContent = "–";
 			hideButton.style.cssText = HIDE_STYLE;
+			const hideDot = document.createElement("span");
+			hideDot.style.cssText = HIDE_DOT_STYLE;
+			hideDot.textContent = "–";
+			hideButton.append(hideDot);
+			disposers.push(
+				effect(() => {
+					const label = t("Hide button");
+					hideButton.title = label;
+					hideButton.setAttribute("aria-label", label);
+				}),
+			);
 			float.append(hideButton);
 			let hiddenFrame = false;
 			let collapsed = false;
+			let over = false;
 			const key = sideHiddenKey(siteHost());
 			const side = () => float.isConnected && !hiddenFrame;
 			// Свёрнутый язычок прячет только кнопку сбоку (п. 247): в панели плеера кнопка видна всегда.
@@ -204,6 +219,10 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 					hiddenFrame || (collapsed && inFloat) ? "none" : "inline-flex";
 			};
 			reportChip = () => chipShift(side() && !collapsed ? CHIP_BELOW_PX : 0);
+			// Плеер меняет разметку постоянно (этап 33): пока мышь на кнопке, «–» остаётся.
+			const showHide = () => {
+				hideButton.style.display = over && !collapsed ? "block" : "none";
+			};
 			const applyCollapsed = () => {
 				const opacity = float.style.opacity;
 				float.style.cssText = collapsed ? TAB_STYLE : FLOAT_STYLE;
@@ -211,7 +230,7 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 				if (hiddenFrame) float.style.display = "none";
 				float.dataset.collapsed = String(collapsed);
 				showButton();
-				hideButton.style.display = "none";
+				showHide();
 				reportChip();
 			};
 			const setCollapsed = (next: boolean) => {
@@ -245,7 +264,6 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			disposers.push(followFullscreen(float, () => found.root));
 
 			let hideTimer: ReturnType<typeof setTimeout> | undefined;
-			let over = false;
 			const show = () => {
 				float.style.opacity = "1";
 				clearTimeout(hideTimer);
@@ -256,14 +274,22 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			};
 			float.addEventListener("pointerenter", () => {
 				over = true;
-				if (!collapsed) hideButton.style.display = "block";
+				showHide();
 				show();
 			});
 			float.addEventListener("pointerleave", () => {
 				over = false;
-				hideButton.style.display = "none";
+				showHide();
 				show();
 			});
+			// Убрали из-под мыши — `pointerleave` может не прийти, и кнопка осталась бы видимой навсегда.
+			const removeFloat = () => {
+				float.remove();
+				if (!over) return;
+				over = false;
+				showHide();
+				show();
+			};
 			let shownRoot: HTMLElement | null = null;
 			const listenMouse = () => {
 				if (shownRoot === found.root) return;
@@ -299,7 +325,7 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 					}
 					showButton();
 					fitTo(anchor);
-					float.remove();
+					removeFloat();
 					reportChip();
 					return;
 				}
@@ -330,7 +356,7 @@ export function createWebChrome(initial: FoundPlayer): WebChrome {
 			});
 			replace = () => {
 				button.remove();
-				float.remove();
+				removeFloat();
 				watch();
 			};
 			watch();

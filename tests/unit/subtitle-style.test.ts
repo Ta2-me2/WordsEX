@@ -36,6 +36,16 @@ describe("стиль субтитров", () => {
 		expect(parseStyle({ place: { x: 0.5 } }).place).toBeUndefined();
 	});
 
+	it("шрифт «Netflix» (этап 33) читается у реплики и перевода, цвета — прежние", () => {
+		const saved = {
+			...DEFAULT_STYLE,
+			cue: { ...DEFAULT_STYLE.cue, font: "netflix" },
+			ru: { ...DEFAULT_STYLE.ru, font: "netflix" },
+		};
+		expect(parseStyle(saved)).toEqual(saved);
+		expect(parseStyle(saved).ru.color).toBe("#ffe9a8");
+	});
+
 	it("HSV ↔ hex", () => {
 		expect(hsvToHex({ h: 0, s: 0, v: 1 })).toBe("#ffffff");
 		expect(hsvToHex({ h: 0, s: 1, v: 1 })).toBe("#ff0000");

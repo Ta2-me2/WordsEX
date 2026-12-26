@@ -6,9 +6,21 @@ import type { SettingsStore } from "./display";
 
 export const SUBTITLE_STYLE_KEY = "words-ex:subtitle-style";
 
-export type FontId = "system" | "serif" | "rounded" | "mono" | "narrow";
+export type FontId =
+	| "system"
+	| "serif"
+	| "rounded"
+	| "mono"
+	| "narrow"
+	| "netflix";
 
-export const FONTS: Record<FontId, { label: string; family: string }> = {
+/** Жирность, если у шрифта нет своей. */
+const DEFAULT_WEIGHT = 500;
+
+export const FONTS: Record<
+	FontId,
+	{ label: string; family: string; weight?: number }
+> = {
 	system: { label: "System", family: "system-ui, sans-serif" },
 	serif: {
 		label: "Serif",
@@ -24,7 +36,16 @@ export const FONTS: Record<FontId, { label: string; family: string }> = {
 		label: "Narrow",
 		family: '"Avenir Next Condensed", "Arial Narrow", system-ui, sans-serif',
 	},
+	// Этап 33: Netflix Sans — закрытый шрифт, с собой не носим; виден, если его загрузила страница.
+	netflix: {
+		label: "Netflix",
+		family: '"Netflix Sans", "Helvetica Neue", Helvetica, Arial, sans-serif',
+		weight: 700,
+	},
 };
+
+export const fontWeight = (font: FontId): string =>
+	String(FONTS[font].weight ?? DEFAULT_WEIGHT);
 
 export const isFontId = (v: unknown): v is FontId =>
 	typeof v === "string" && v in FONTS;

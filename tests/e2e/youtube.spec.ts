@@ -4709,6 +4709,164 @@ test("редактор субтитров: ПКМ — меню; размер, ш
 	});
 });
 
+// Этап 33: строки со стрелкой «›» — подпись и значение на одной линии. Скриншоты — в
+// `.output/e2e-shots/33/`.
+const SHOTS_33 = resolve(".output/e2e-shots/33");
+
+test("Э33: строки со стрелкой — подпись и значение на одной линии", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await storeSettings(context, {
+			[LEARNING]: ["de", "es", "fr", "it", "pl", "ja", "ko"],
+			"words-ex:provider": "custom",
+			"words-ex:custom-url": "https://llm.example.test/v1",
+		});
+		const panel = await context.newPage();
+		await panel.setViewportSize({ width: 360, height: 900 });
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab").nth(1).click();
+		// Середины текста строки по высоте: первая — подпись, последняя — стрелка.
+		const middles = (row: string) =>
+			panel.getByTestId(row).evaluate((el) => {
+				const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+				const out: number[] = [];
+				while (walker.nextNode()) {
+					if (!walker.currentNode.textContent?.trim()) continue;
+					const range = document.createRange();
+					range.selectNodeContents(walker.currentNode);
+					const box = range.getBoundingClientRect();
+					out.push(box.top + box.height / 2);
+				}
+				return out;
+			});
+		for (const lang of ["en", "qps-plocm"]) {
+			await storeSettings(context, { "words-ex:ui-lang": lang });
+			await expect(panel.locator("html")).toHaveAttribute(
+				"dir",
+				lang === "en" ? "ltr" : "rtl",
+			);
+			for (const colorScheme of ["light", "dark"] as const) {
+				await panel.emulateMedia({ colorScheme });
+				await panel.screenshot({
+					path: `${SHOTS_33}/settings-${lang}-${colorScheme}.png`,
+					fullPage: true,
+				});
+			}
+			for (const row of ["language-row", "shortcut-row"]) {
+				const [label = 0, ...rest] = await middles(row);
+				const arrow = rest.pop() ?? 0;
+				expect(rest.length, row).toBeGreaterThan(0);
+				for (const value of rest)
+					expect(Math.abs(value - label), `${lang} ${row}`).toBeLessThan(0.5);
+				expect(Math.abs(arrow - label), `${lang} ${row} ›`).toBeLessThan(1);
+			}
+		}
+	});
+});
+
+test("Э33: шрифт «Netflix» — в списке, для реплики и перевода отдельно, переживает перезагрузку", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		const look = (selector: string) =>
+			page.locator(`#words-ex-overlay ${selector}`).evaluate((el) => {
+				const s = getComputedStyle(el);
+				return {
+					netflix: s.fontFamily.includes("Helvetica Neue"),
+					weight: s.fontWeight,
+					size: s.fontSize,
+					color: s.color,
+				};
+			});
+		const plate = () =>
+			page
+				.getByTestId("cue")
+				.evaluate((el) => getComputedStyle(el).backgroundColor);
+		const cue = { size: "28px", color: "rgb(255, 255, 255)" };
+		const ru = { size: "22px", color: "rgb(255, 233, 168)" };
+		const dim = await plate();
+		expect(await look(".lines")).toEqual({
+			...cue,
+			netflix: false,
+			weight: "500",
+		});
+
+		await word(page, "ran").click({ button: "right" });
+		const pick = async () => {
+			await page.getByTestId("style-font").click();
+			await page.getByTestId("style-font-netflix").click();
+			await expect(page.getByTestId("style-font")).toContainText("Netflix");
+		};
+		await pick();
+		expect(await look(".lines")).toEqual({
+			...cue,
+			netflix: true,
+			weight: "700",
+		});
+		// Выбран шрифт реплики: перевод прежний.
+		expect(await look(".ru")).toEqual({ ...ru, netflix: false, weight: "500" });
+		await page.getByTestId("style-tab-ru").click();
+		await pick();
+		const both = async () => {
+			expect(await look(".lines")).toEqual({
+				...cue,
+				netflix: true,
+				weight: "700",
+			});
+			expect(await look(".ru")).toEqual({
+				...ru,
+				netflix: true,
+				weight: "700",
+			});
+			expect(await plate()).toBe(dim);
+		};
+		await both();
+		await page.keyboard.press("Escape");
+		await expect
+			.poll(async () => {
+				const saved = await readStyle(context);
+				return [saved?.cue.font, saved?.ru.font];
+			})
+			.toEqual(["netflix", "netflix"]);
+
+		await page.reload();
+		await alwaysPaused(page, logs);
+		await expect.poll(async () => (await look(".lines")).weight).toBe("700");
+		await both();
+
+		// Кадры для взгляда: светлый и тёмный, фоны «Dim» и «Outline».
+		await storeSettings(context, { "words-ex:display": "open" });
+		await expect(ruText(page)).toHaveAttribute("data-look", "open");
+		for (const [name, back] of [
+			["light", "linear-gradient(90deg, #fff, #d8c27a, #fff)"],
+			["dark", "#0b0b10"],
+		] as const)
+			for (const id of ["dim", "outline"]) {
+				await page.getByTestId("cue").evaluate((el, b) => {
+					const root = el.getRootNode() as ShadowRoot;
+					const host = root.host as HTMLElement;
+					host.style.background = b;
+				}, back);
+				await word(page, "ran").click({ button: "right" });
+				await page.getByTestId(`style-plate-${id}`).click();
+				await page.keyboard.press("Escape");
+				await page.mouse.move(5, 5);
+				await expect(page.getByTestId("style-menu")).toHaveCount(0);
+				await page
+					.locator("#words-ex-overlay")
+					.screenshot({ path: `${SHOTS_33}/netflix-${name}-${id}.png` });
+			}
+
+		// Попап слова живёт в плашке, но жирным не становится.
+		await word(page, "ran").hover();
+		await expect(popup(page)).toBeVisible(DICT_LOAD);
+		expect(
+			await popup(page).evaluate((el) => getComputedStyle(el).fontWeight),
+		).toBe("500");
+	});
+});
+
 // Язык (27h): лист «Language» как в Words; значения по-английски — пересказ и ответы по-английски.
 async function chooseLanguage(
 	context: BrowserContext,

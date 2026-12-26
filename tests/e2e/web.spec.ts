@@ -1945,6 +1945,68 @@ test("Л6c: незнакомый плеер — кнопка сбоку посе
 	});
 });
 
+test("Э33: «–» боковой кнопки не пропадает под мышью, когда плеер меняет разметку", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4-plain");
+		const float = player.locator("#words-ex-float");
+		const minus = player.locator("#words-ex-float-hide");
+		// Плеер добавил элемент: наблюдатель кнопки сработал, два кадра прошли.
+		const redraw = () =>
+			player.evaluate(async () => {
+				document.querySelector("#wrap")?.append(document.createElement("i"));
+				for (let i = 0; i < 2; i++)
+					await new Promise((done) => requestAnimationFrame(done));
+			});
+		const away = () =>
+			player.locator("video").hover({ position: { x: 300, y: 200 } });
+		await away();
+		await float.hover();
+		await expect(minus).toBeVisible();
+		await redraw();
+		await expect(minus).toBeVisible({ timeout: 500 });
+		const box = await minus.boundingBox();
+		expect([box?.width, box?.height]).toEqual([24, 24]);
+
+		// Мышь ушла — «–» нет, и смена разметки его не возвращает.
+		await away();
+		await expect(minus).toBeHidden();
+		await redraw();
+		await expect(minus).toBeHidden();
+
+		// Плеер нарисовал свою панель под мышью, кнопка ушла в неё и вернулась: «–» не залип.
+		await float.hover();
+		await expect(minus).toBeVisible();
+		await player.evaluate(() => {
+			const fs = document.createElement("button");
+			fs.id = "late-fs";
+			fs.title = "Fullscreen";
+			fs.textContent = "fs";
+			const bar = document.createElement("div");
+			bar.id = "late-bar";
+			bar.style.cssText =
+				"position:absolute;left:0;bottom:0;z-index:9;display:flex";
+			bar.append(fs);
+			document.querySelector("#wrap")?.append(bar);
+		});
+		await expect(float).toHaveCount(0);
+		await away();
+		await player.evaluate(() => document.querySelector("#late-bar")?.remove());
+		await expect(float).toHaveCount(1);
+		await expect(minus).toBeHidden();
+
+		// Подсказка — на языке интерфейса.
+		await expect(minus).toHaveAttribute("title", "Hide button");
+		await storeSettings(context, { "words-ex:ui-lang": "ru" });
+		await expect(minus).toHaveAttribute("title", "Скрыть кнопку");
+
+		await float.hover();
+		await redraw();
+		await minus.click();
+		await expect(float).toHaveAttribute("data-collapsed", "true");
+		await expect(minus).toBeHidden();
+	});
+});
+
 test("Л6c: значок записи — под боковой кнопкой, свёрнутой кнопке — на её месте", async () => {
 	test.setTimeout(90_000);
 	await withExtension(

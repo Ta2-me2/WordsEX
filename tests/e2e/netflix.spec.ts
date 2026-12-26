@@ -131,6 +131,39 @@ test("Netflix: субтитры подхватываются сами — анг
 	});
 });
 
+test("Э33: шрифт «Netflix» — Netflix Sans страницы виден в оверлее", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await storeSettings(context, {
+			"words-ex:subtitle-style": {
+				cue: { size: 28, font: "netflix", color: "#ffffff" },
+				ru: { size: 22, font: "netflix", color: "#ffe9a8" },
+				plate: "dim",
+			},
+		});
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await expectPausedAtEnd(page, 1);
+		await expect(cueText(page)).toHaveCSS("font-weight", "700");
+		const width = () =>
+			page
+				.locator("#words-ex-overlay .w")
+				.filter({ hasText: /^line$/ })
+				.evaluate((el) => el.getBoundingClientRect().width);
+		const before = await width();
+		// Netflix Sans у нас нет: страница объявляет под этим именем моноширинный шрифт — узкие буквы
+		// слова «line» в нём заметно шире.
+		await page.addStyleTag({
+			content:
+				'@font-face { font-family: "Netflix Sans"; src: local("Courier New"); }',
+		});
+		await expect
+			.poll(async () => Math.abs((await width()) - before))
+			.toBeGreaterThan(3);
+	});
+});
+
 test("Netflix: ← в начало фразы, пауза в конце, навигация — только через API плеера", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeNetflix(context);

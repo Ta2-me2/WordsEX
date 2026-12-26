@@ -9,6 +9,7 @@ import {
 	type CuePlace,
 	clampBox,
 	FONTS,
+	fontWeight,
 	type SubtitleStyle,
 	type SubtitleStyleControl,
 	withoutLayout,
@@ -308,9 +309,11 @@ function cueStyle(style: SubtitleStyle | undefined) {
 	const vars: Record<string, string> = {
 		"--cue-size": `${style.cue.size}px`,
 		"--cue-font": FONTS[style.cue.font].family,
+		"--cue-weight": fontWeight(style.cue.font),
 		"--cue-color": style.cue.color,
 		"--ru-size": `${style.ru.size}px`,
 		"--ru-font": FONTS[style.ru.font].family,
+		"--ru-weight": fontWeight(style.ru.font),
 		"--ru-color": style.ru.color,
 	};
 	if (style.place) {
