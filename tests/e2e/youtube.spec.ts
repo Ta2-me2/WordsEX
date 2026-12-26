@@ -2501,6 +2501,18 @@ test("27c–d: компаньон, клик по слову ещё раз сво
 	});
 });
 
+/**
+ * Объяснение из памяти: готово сразу, раньше любого ответа сети (`sceneDelayMs`). Срок — у
+ * готовности, а не у текста: он набирается по кадрам (`useSmoothText`) и на занятой машине
+ * в 300 мс не укладывался.
+ */
+async function expectExplainedFromMemory(page: Page, text: string) {
+	await expect(explanation(page)).toHaveAttribute("data-state", "ready", {
+		timeout: 300,
+	});
+	await expect(explanation(page)).toHaveText(explained(text));
+}
+
 test("клик по слову — объяснение потоком с упором на это слово; повторный клик и перезагрузка — из кэша; видео стоит", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { api, page, logs } = await openWordsWithClaude(context, id, {
@@ -2531,9 +2543,8 @@ test("клик по слову — объяснение потоком с упо
 		// Первое слово снова — из памяти вкладки.
 		await word(page, "away").hover();
 		await word(page, "away").click();
-		await expect(explanation(page)).toHaveText(explained("away"), {
-			timeout: 300,
-		});
+		await expectExplainedFromMemory(page, "away");
+		expect(api.explain).toBe(2);
 
 		await reloadWords(page, logs);
 		await word(page, "away").click();
@@ -2556,9 +2567,7 @@ test("объяснение не отменяется уходом мыши: оп
 		await expect(popup(page)).toHaveCount(0);
 		await expect.poll(() => usageKinds(context)).toContain("explain");
 		await word(page, "ran").click();
-		await expect(explanation(page)).toHaveText(explained("ran"), {
-			timeout: 300,
-		});
+		await expectExplainedFromMemory(page, "ran");
 		expect(api.explain).toBe(1);
 	});
 });
