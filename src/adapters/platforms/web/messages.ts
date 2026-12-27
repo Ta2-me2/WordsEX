@@ -103,8 +103,10 @@ export type PanelCall =
 	| { call: "pick"; hash: string | null }
 	| { call: "file"; name: string; text: string }
 	| { call: "clear-file" }
-	/** Сдвиг целиком, мс, а не прибавка. */
+	/** Сдвиг целиком, мс. */
 	| { call: "offset"; ms: number }
+	/** Прибавка к сдвигу, мс: складывает кадр, потому что число в панели отстаёт от быстрых кликов. */
+	| { call: "shift"; by: number }
 	/** Реплики вокруг текущего места для «эта реплика звучит сейчас». */
 	| { call: "near" }
 	| { call: "align"; cueId: string };

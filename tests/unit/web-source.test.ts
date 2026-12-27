@@ -64,6 +64,8 @@ function setup(
 		pins?: Record<string, Pin>;
 		durationMs?: number;
 		learning?: readonly LangCode[] | null;
+		/** Сколько идёт ответ `storage.local`, мс. */
+		storageMs?: number;
 	} = {},
 ) {
 	const state = {
@@ -78,9 +80,16 @@ function setup(
 	};
 	// `storage.local` в памяти: там лежат привязки страниц (Л5).
 	const area: Record<string, unknown> = { [PINS_KEY]: options.pins ?? {} };
+	const answer = <T>(value: T) =>
+		options.storageMs
+			? new Promise<T>((done) => setTimeout(done, options.storageMs, value))
+			: Promise.resolve(value);
 	const pins = createPinStore({
-		get: async (key) => ({ [key]: area[key] }),
-		set: async (values) => void Object.assign(area, values),
+		get: (key) => answer({ [key]: area[key] }),
+		set: (values) => {
+			Object.assign(area, values);
+			return answer(undefined);
+		},
 	});
 	const store = {
 		openVideo: vi.fn(async () => {}),
@@ -517,6 +526,26 @@ describe("createWebSource: Л5", () => {
 		await t.source.pick(null);
 		expect(t.source.offset.value).toBe(0);
 		expect(t.pins()[KEY]).toBeUndefined();
+	});
+
+	// Решение заново (через 500 мс после смены языков или новой дорожки) читает привязку, а клик по
+	// сдвигу в неё ещё не записан: прочитанное старее клика.
+	it.each([
+		["клик до чтения привязки", 495],
+		["клик во время чтения", 510],
+	])("сдвиг не откатывается решением: %s", async (_name, clickAt) => {
+		const t = setup({ "https://p.test/en.vtt": EN }, [caught("en.vtt")], {
+			storageMs: 20,
+		});
+		t.source.setActive(true);
+		await settle();
+		t.source.languagesChanged();
+		await settle(clickAt);
+		void t.source.setOffset(500);
+		await settle();
+		expect(t.source.offset.value).toBe(500);
+		expect(t.source.panel.value?.offsetMs).toBe(500);
+		expect(t.pins()[KEY]).toMatchObject({ offsetMs: 500 });
 	});
 
 	it("«Auto» после файла: снова автовыбранная английская, со сбросом", async () => {

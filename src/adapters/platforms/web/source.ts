@@ -147,6 +147,8 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 	// Привязка страницы, прочитанная последней.
 	let pin: Pin | null = null;
 	const offset = signal(0);
+	// Сколько сдвигов из панели ещё пишется в привязку.
+	let savingOffset = 0;
 	const panel = signal<WebPanelState | null>(null);
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
 	let decideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -353,8 +355,8 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 		const read = key ? await deps.pins.get(key).catch(() => null) : null;
 		if (seq !== decideSeq || myGen !== gen) return;
 		pin = read;
-		const pinned = pin?.offsetMs ?? 0;
-		if (offset.value !== pinned) offset.value = pinned;
+		// Пока клик по сдвигу пишется, прочитанная привязка старее его.
+		if (!savingOffset) offset.value = pin?.offsetMs ?? 0;
 
 		// Свой файл: реплики лежат в `tracks`, в привязке — только хеш.
 		const file = pin?.file;
@@ -517,11 +519,13 @@ export function createWebSource(deps: WebSourceDeps): WebSource {
 					offsetMs: value,
 				};
 				pin = { ...body, at: now() };
+				savingOffset++;
 				await deps.pins
 					.set(key, body)
 					.catch((error: unknown) =>
 						console.warn("[Words EX] сдвиг не сохранился", error),
 					);
+				savingOffset--;
 			}
 			if (deliveredHash)
 				await store

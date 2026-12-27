@@ -427,6 +427,9 @@ export function startWebSession(deps: {
 				case "offset":
 					await source.setOffset(body.ms);
 					return { ok: true };
+				case "shift":
+					await source.setOffset(source.offset.peek() + body.by);
+					return { ok: true };
 				case "near":
 					return {
 						ok: true,

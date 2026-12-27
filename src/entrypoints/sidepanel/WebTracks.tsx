@@ -184,12 +184,7 @@ export function WebTracks({
 						<button
 							type="button"
 							data-testid="web-offset-earlier"
-							onClick={() =>
-								void ask({
-									call: "offset",
-									ms: state.offsetMs - OFFSET_STEP_MS,
-								})
-							}
+							onClick={() => void ask({ call: "shift", by: -OFFSET_STEP_MS })}
 						>
 							{t("−0.5 s")}
 						</button>
@@ -199,12 +194,7 @@ export function WebTracks({
 						<button
 							type="button"
 							data-testid="web-offset-later"
-							onClick={() =>
-								void ask({
-									call: "offset",
-									ms: state.offsetMs + OFFSET_STEP_MS,
-								})
-							}
+							onClick={() => void ask({ call: "shift", by: OFFSET_STEP_MS })}
 						>
 							{t("+0.5 s")}
 						</button>

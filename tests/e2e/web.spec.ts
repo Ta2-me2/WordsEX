@@ -1565,6 +1565,35 @@ test("Л5: сдвиг кнопками и «эта реплика звучит �
 	});
 });
 
+test("Л5: быстрые клики по сдвигу не теряются", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { panel } = await openWithFile(context, id);
+		// Клики в одном такте: ответ вкладки на первый до панели ещё не дошёл.
+		const clicks = (...buttons: ("earlier" | "later" | "reset")[]) =>
+			panel.evaluate((names) => {
+				for (const name of names)
+					document
+						.querySelector<HTMLElement>(`[data-testid="web-offset-${name}"]`)
+						?.click();
+			}, buttons);
+		const value = panel.getByTestId("web-offset");
+		await clicks("later", "later", "later", "later", "later");
+		await expect(value).toHaveText("+2.5 s");
+		await clicks("earlier", "later", "earlier", "earlier");
+		await expect(value).toHaveText("+1.5 s");
+		await clicks("reset", "earlier", "earlier");
+		await expect(value).toHaveText("−1.0 s");
+
+		// То же число — в привязке страницы и в записи видео: из неё сдвиг берёт экспорт.
+		await expect
+			.poll(async () => (await onlyPin(context))?.offsetMs)
+			.toBe(-1000);
+		await expect
+			.poll(() => readDb(context, "videos", L5_KEY))
+			.toMatchObject({ offsetMs: -1000 });
+	});
+});
+
 // Этап Л6a: название в Words, имена файлов и колод, сдвиг в экспорте.
 
 /** Сайт включён, дорожка Л3 переведена, панель «Серия» открыта. */

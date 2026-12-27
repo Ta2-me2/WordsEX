@@ -3969,8 +3969,10 @@ test("экспорт субтитров: сбой скачивания — со�
 		const panel = await openEpisodePanel(context, id, "youtube:e2s");
 		await spyDownloads(panel, "диск полон");
 		await panel.getByTestId("subtitles-button").click();
+		// Черновик собирает фон, а он в первые секунды грузит словарь.
 		await expect(panel.getByTestId("subtitles-error")).toContainText(
 			"диск полон",
+			DICT_LOAD,
 		);
 	});
 });
