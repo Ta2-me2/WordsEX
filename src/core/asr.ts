@@ -1,4 +1,4 @@
-import { type Cue, joinWords, tokenize } from "./cues";
+import { type Cue, hasUnspaced, joinWords, textWidth, tokenize } from "./cues";
 
 // Автосубтитры (F1): поток слов с метками времени и нарезка его на фразы. id фразы — диапазон
 // индексов слов, поэтому перевод и отметки переживают перенарезку (этап 11).
@@ -27,8 +27,13 @@ export const SILENCE_MS = 3000;
 export const WORD_MS = 250;
 /** Сколько звучит последнее слово перед долгой паузой: фраза не обрывается на полуслове. */
 export const WORD_TAIL_MS = 1000;
-/** Потолок длины фразы: длинное предложение и монолог без пауз делятся (DECISIONS п. 101). */
+/**
+ * Первый проход эвристики: длинное предложение и монолог без пауз делятся (DECISIONS п. 101). Число
+ * не менять: переводы ИИ в кэше держатся за границы этих фраз (`llmRuns`).
+ */
 export const MAX_WORDS = 18;
+/** Потолок фразы автосубтитров — две строки по 42 знака (этап 36, DECISIONS п. 309). */
+export const MAX_PHRASE_WIDTH = 84;
 // Меньше стольких слов по краям длинную фразу не режем.
 const MIN_SIDE = 3;
 // Запятая — хорошее место реза длинного предложения: весит как столько мс паузы.
@@ -80,8 +85,20 @@ export function segmentWords(words: readonly AsrWord[]): Cue[] {
 			text: joinWords(words.slice(from, to + 1).map((w) => w.text)),
 		});
 	};
+	// Второй проход: что не влезло в две строки, делим ещё раз. Границы первого остаются.
+	const refine = (from: number, to: number) => {
+		let start = from;
+		const part = words.slice(from, to + 1);
+		for (const last of cutsOf(
+			part.map((w) => w.text),
+			(i) => gapAfter(words, from + i) - WORD_MS,
+		)) {
+			emit(start, from + last);
+			start = from + last + 1;
+		}
+	};
 	const split = (from: number, to: number) => {
-		if (to - from + 1 <= MAX_WORDS) return emit(from, to);
+		if (to - from + 1 <= MAX_WORDS) return refine(from, to);
 		let cut = from + MIN_SIDE - 1;
 		let best = -1;
 		for (let i = from + MIN_SIDE - 1; i <= to - MIN_SIDE; i++) {
@@ -122,40 +139,148 @@ function gapAfter(words: readonly AsrWord[], i: number): number {
 export const isAsrBatch = (cues: readonly Cue[]) =>
 	cues.length > 0 && cues.every((cue) => wordRange(cue.id));
 
-/** Потолок фразы LLM: дальше плашка выше трёх строк и закрывает кадр. Модель его превышает, режем сами. */
-export const MAX_LLM_WORDS = 25;
+// Цена места реза: меньше — естественнее.
+const COMMA_COST = 0;
+const JOIN_COST = 3;
+const WORD_COST = 12;
+const STICKY_COST = 26;
+const GLUED_COST = 200;
+// Каждая часть стоит столько: лишний раз не режем. Обрывок вроде «So,» — дороже плохого места.
+const PART_COST = 3;
+const STUB_COST = 14;
+const STUB_WIDTH = 20;
+// Насколько дороже неровные части.
+const UNEVEN_COST = 8;
+
+const setOf = (words: string) => new Set(words.split(" "));
+// Английские слова: с этих начинается новая мысль…
+const JOINS = setOf(
+	"and but or so because if that which who when where while as than though although since until unless what how why",
+);
+// …этими часть не кончается никогда…
+const HANGING = setOf(
+	"a an the my your his its our their of to from with for at by into about between without and but or because if than as when where while which although though until unless very every each",
+);
+// …эти держатся за следующее слово, если оно не начинает новую мысль («after that | and we»)…
+const LEANING = setOf(
+	"there that this these those they were been being have will would could should must might does some any many more most only just even also such other another over under before after through not",
+);
+// …а эти — за предыдущее: «ends up», «kind of».
+const TRAILING = setOf("up out off down away back of");
+const lettersOf = (word: string) =>
+	word.toLowerCase().replace(/[^\p{L}\p{N}\p{M}'’-]/gu, "");
 
 /**
- * Фраза модели длиннее `MAX_LLM_WORDS` → части: режем ближе к середине, по запятой, если она есть
- * не дальше `MIN_SIDE` слов от края. Слово фразы — один токен (DECISIONS п. 100), поэтому номера
- * слов считаем по токенам. Не длиннее потолка — фраза как есть.
+ * Насколько плохо резать между словами. Языка нарезка не знает, поэтому кроме английских слов
+ * смотрит на длину: короткое слово почти везде служебное и держится за следующее, а число — за
+ * то, что считает.
  */
-export function splitLong(phrase: LlmPhrase): LlmPhrase[] {
-	const { from, to, text } = phrase;
-	const tokens = tokenize(text);
-	if (tokens.length <= MAX_LLM_WORDS || tokens.length !== to - from + 1)
-		return [phrase];
-	const middle = (tokens.length - 1) / 2;
-	const after = (i: number) =>
-		text.slice(tokens[i]?.end ?? 0, tokens[i + 1]?.start ?? text.length);
-	let cut = Math.floor(middle);
-	let best = Number.POSITIVE_INFINITY;
-	for (let i = MIN_SIDE - 1; i < tokens.length - MIN_SIDE; i++) {
-		const distance = Math.abs(i - middle);
-		if (distance < best && /[,;:—–]/.test(after(i))) {
-			best = distance;
-			cut = i;
-		}
-	}
-	const next = tokens[cut + 1]?.start ?? text.length;
-	return [
-		{ from, to: from + cut, text: text.slice(0, next).trimEnd() },
-		{ from: from + cut + 1, to, text: text.slice(next) },
-	].flatMap(splitLong);
+function cutCost(left: string, right: string, pauseMs: number): number {
+	if (CLAUSE_END.test(left) || SENTENCE_END.test(left)) return COMMA_COST;
+	const before = lettersOf(left);
+	const next = lettersOf(right);
+	// Пауза — тоже повод: полсекунды снимают полцены.
+	const pause = Math.min(6, Math.max(0, pauseMs) / 100);
+	const short = (word: string) => word.length <= 3;
+	// Письмо без пробелов: частица или хвост слова (は, から, 的) часть не начинает.
+	const holds = hasUnspaced(right)
+		? /^(?:.|\p{Script=Hiragana}{2})$/u.test(next)
+		: HANGING.has(before) || TRAILING.has(next);
+	if (holds) return STICKY_COST - pause;
+	if (hasUnspaced(right)) return WORD_COST - pause;
+	if (JOINS.has(next)) return JOIN_COST;
+	if (short(before) || LEANING.has(before) || /^\p{N}/u.test(before))
+		return STICKY_COST - pause;
+	return WORD_COST - (short(next) ? 5 : 0) - pause;
 }
 
-/** Части разрезанной фразы в ответе пачки: идут подряд, перевод один, вместе длиннее потолка. */
-export function splitRuns<T extends { id: string; ru: string }>(
+/**
+ * Номера последних слов частей: каждая не шире `MAX_PHRASE_WIDTH`, места реза — самые дешёвые в
+ * сумме. Влезает целиком — одна часть. `glued` — между словами `i` и `i + 1` не резать (идиома).
+ */
+function cutsOf(
+	words: readonly string[],
+	pauseAfter: (i: number) => number = () => 0,
+	glued: (i: number) => boolean = () => false,
+): number[] {
+	const widthOf = (from: number, to: number) =>
+		textWidth(joinWords(words.slice(from, to)));
+	const total = widthOf(0, words.length);
+	if (total <= MAX_PHRASE_WIDTH) return [words.length - 1];
+	const even = total / Math.ceil(total / MAX_PHRASE_WIDTH);
+	// best[k] — цена лучшей нарезки первых `k` слов, from[k] — где начинается её последняя часть.
+	const best = [0];
+	const from = [0];
+	for (let end = 1; end <= words.length; end++) {
+		best[end] = Number.POSITIVE_INFINITY;
+		for (let start = end - 1; start >= 0; start--) {
+			const width = widthOf(start, end);
+			// Одно слово шире потолка (адрес сайта) остаётся само по себе.
+			if (width > MAX_PHRASE_WIDTH && start < end - 1) break;
+			const place =
+				end === words.length
+					? 0
+					: glued(end - 1)
+						? GLUED_COST
+						: cutCost(
+								words[end - 1] ?? "",
+								words[end] ?? "",
+								pauseAfter(end - 1),
+							);
+			const cost =
+				(best[start] ?? 0) +
+				place +
+				PART_COST +
+				(width < STUB_WIDTH ? STUB_COST : 0) +
+				UNEVEN_COST * ((width - even) / MAX_PHRASE_WIDTH) ** 2;
+			if (cost < (best[end] ?? 0)) {
+				best[end] = cost;
+				from[end] = start;
+			}
+		}
+	}
+	const cuts: number[] = [];
+	for (let end = words.length; end > 0; end = from[end] ?? 0)
+		cuts.unshift(end - 1);
+	return cuts;
+}
+
+// Открывающая кавычка или скобка — начало следующей части, а не хвост предыдущей.
+const OPENING = /["“„«‹(「『（¿¡]/;
+
+/**
+ * Фраза модели шире двух строк → части (`cutsOf`). Слово фразы — один токен (DECISIONS п. 100),
+ * поэтому номера слов считаем по токенам; `glued` — слова идиом, от первого до последнего.
+ */
+export function splitLong(
+	phrase: LlmPhrase,
+	glued: readonly (readonly number[])[] = [],
+): LlmPhrase[] {
+	const { from, to, text } = phrase;
+	const tokens = tokenize(text);
+	if (textWidth(text) <= MAX_PHRASE_WIDTH || tokens.length !== to - from + 1)
+		return [phrase];
+	const starts = tokens.map(({ start }, i) => {
+		if (!i) return 0;
+		let at = start;
+		while (OPENING.test(text[at - 1] ?? "")) at--;
+		return at;
+	});
+	const chunk = (first: number, last: number) =>
+		text.slice(starts[first], starts[last + 1]).trimEnd();
+	const cuts = cutsOf(
+		tokens.map((_, i) => chunk(i, i)),
+		undefined,
+		(i) => glued.some((g) => (g[0] ?? 0) <= i && i < (g.at(-1) ?? 0)),
+	);
+	return cuts.map((last, k) => {
+		const first = k ? (cuts[k - 1] ?? 0) + 1 : 0;
+		return { from: from + first, to: from + last, text: chunk(first, last) };
+	});
+}
+
+/** Части разрезанной фразы в ответе пачки: идут подряд, перевод один, вместе шире потолка. */
+export function splitRuns<T extends { id: string; ru: string; en?: string }>(
 	items: readonly T[],
 ): T[][] {
 	const runs: T[][] = [];
@@ -171,7 +296,7 @@ export function splitRuns<T extends { id: string; ru: string }>(
 	return runs.filter(
 		(run) =>
 			run.length > 1 &&
-			run.reduce((n, item) => n + (wordCount(item.id) ?? 0), 0) > MAX_LLM_WORDS,
+			textWidth(run.map((item) => item.en ?? "").join(" ")) > MAX_PHRASE_WIDTH,
 	);
 }
 

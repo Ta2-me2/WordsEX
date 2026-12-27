@@ -8,7 +8,9 @@ import {
 	type Cue,
 	findCueAt,
 	lastEndedBefore,
+	textWidth,
 	tokenize,
+	WORD_GAP,
 } from "../../src/core/cues";
 import { parseTtml } from "../../src/core/formats/ttml";
 import sdh from "../fixtures/json3-sdh.json";
@@ -53,6 +55,22 @@ describe("lastEndedBefore", () => {
 		[9000, 2],
 	])("%i мс → %i", (ms, expected) => {
 		expect(lastEndedBefore(cues, ms)).toBe(expected);
+	});
+});
+
+describe("textWidth", () => {
+	it.each([
+		["латиница — по знаку", "So we went down there.", 22],
+		["кириллица чуть шире", "Привет", 6.48],
+		["иероглифы и хангыль — вдвое", "映画を 영화", 11],
+		[
+			"надстрочные знаки и границы слов места не занимают",
+			`é${WORD_GAP}a\u0301`,
+			2,
+		],
+		["пусто", "", 0],
+	])("%s", (_, text, width) => {
+		expect(textWidth(text)).toBeCloseTo(width, 5);
 	});
 });
 

@@ -6,6 +6,7 @@ import {
 	coveredByLlm,
 	type LlmPhrase,
 	llmPhrases,
+	MAX_PHRASE_WIDTH,
 	MAX_WORDS,
 	PAUSE_MS,
 	phrasesOf,
@@ -13,12 +14,14 @@ import {
 	SILENCE_MS,
 	segmentWords,
 	splitLong,
+	splitRuns,
 	WORD_MS,
 	wordCount,
 	wordRange,
 } from "../../src/core/asr";
 import { cleanCues } from "../../src/core/clean";
-import { tokenize } from "../../src/core/cues";
+import { textWidth, tokenize, withoutGaps } from "../../src/core/cues";
+import { missingCues } from "../../src/core/translation";
 import asr from "../fixtures/json3-asr.json";
 
 // Настоящие автосубтитры YouTube `6xQ8LQfkBg4` (7:41, вариант с пунктуацией), этап 11a.
@@ -110,6 +113,53 @@ describe("segmentWords на настоящих автосубтитрах", () =
 
 	it("очистка не меняет ни одной фразы: номера слов остаются номерами токенов", () => {
 		expect(cleanCues(cues)).toEqual(cues);
+	});
+
+	it("этап 36: ни одна фраза не шире двух строк, обрывков почти нет", () => {
+		const widths = cues.map((cue) => textWidth(cue.text));
+		expect(Math.max(...widths)).toBeLessThanOrEqual(MAX_PHRASE_WIDTH);
+		// Короткие предложения бывают и сами по себе: «Come in.»
+		expect(widths.filter((width) => width < 20).length).toBeLessThan(5);
+	});
+});
+
+// Последние слова фраз этой дорожки до этапа 36: за эти границы держатся переводы ИИ в кэше.
+const OLD_ENDS =
+	"6 14 31 35 45 62 79 92 104 115 126 130 145 150 157 160 176 186 196 205 212 220 236 249 259 270 282 288 303 316 332 347 364 370 378 394 404 409 423 434 442 447 457 466 473 488 503 514 522 540 552 559 575 588 597 611 625 631 638 645 660 664 669 675 678 688 699 713 718 730 747 763 774 780 794 812 822 829 844 859 877 885 892 906 921 938 945 957 969 983 999 1011 1025 1034 1049 1057 1070 1080 1084 1100 1107 1116 1130 1146 1161 1171 1180 1189"
+		.split(" ")
+		.map(Number);
+
+describe("этап 36: старый перевод ИИ подходит к новой нарезке", () => {
+	// Кэш до этапа: пачка — 12 прежних фраз подряд, внутри неё модель резала по-своему, по 10 слов.
+	const llm: LlmPhrase[] = [];
+	for (let i = 0; i < OLD_ENDS.length; i += 12) {
+		const from = i ? (OLD_ENDS[i - 1] ?? 0) + 1 : 0;
+		const to = OLD_ENDS[Math.min(i + 11, OLD_ENDS.length - 1)] ?? 0;
+		for (let at = from; at <= to; at += 10) {
+			const last = Math.min(at + 9, to);
+			const text = words.slice(at, last + 1).map((w) => w.text);
+			llm.push({ from: at, to: last, text: text.join(" ") });
+		}
+	}
+
+	it("прежние границы все на месте", () => {
+		const now = new Set(cues.map((cue) => wordRange(cue.id)?.[1]));
+		expect(OLD_ENDS.filter((end) => !now.has(end))).toEqual([]);
+		expect(cues.length).toBeGreaterThan(OLD_ENDS.length);
+	});
+
+	it("переводить нечего, на экране — прежние фразы ИИ", () => {
+		const byCue = Object.fromEntries(
+			llm.map((p) => [
+				asrCueId(p.from, p.to),
+				{ ru: "перевод", idioms: [], en: p.text },
+			]),
+		);
+		const record = { byCue } as unknown as Parameters<typeof missingCues>[1];
+		expect(missingCues(cues, record)).toEqual([]);
+		expect(phrasesOf(cues, words, llm).map((cue) => cue.id)).toEqual(
+			Object.keys(byCue),
+		);
 	});
 });
 
@@ -292,20 +342,84 @@ describe("нарезка LLM поверх эвристики (этап 11b)", ()
 	});
 });
 
-describe("splitLong: потолок фразы LLM", () => {
+describe("splitLong: фраза LLM не шире двух строк", () => {
 	const words = (n: number) =>
 		Array.from({ length: n }, (_, k) => `w${k}`).join(" ");
+	const cut = (text: string, glued?: number[][]) =>
+		splitLong({ from: 0, to: tokenize(text).length - 1, text }, glued).map(
+			(part) => withoutGaps(part.text),
+		);
 
-	it("25 слов — как есть", () => {
-		const phrase = { from: 5, to: 29, text: words(25) };
+	it("84 знака — как есть, 85 — делится", () => {
+		const text = `${"word ".repeat(16)}word`;
+		expect(text).toHaveLength(84);
+		const phrase = { from: 5, to: 21, text };
 		expect(splitLong(phrase)).toEqual([phrase]);
+		expect(cut(`${text}s`)).toHaveLength(2);
 	});
 
-	it("без запятых — пополам, каждая часть не длиннее потолка, слова подряд", () => {
+	it.each([
+		[
+			"перед союзом: фраза со скриншота пользователя",
+			"Um and I just bought a new camera and a new microphone | because I think if anybody has seen my old videos,",
+		],
+		[
+			"по запятой, а не по союзу рядом с ней",
+			"But every time they double the width, the price goes up by six times, | and that's the conservative estimate.",
+		],
+		[
+			"не после числа и не перед «of»",
+			"One more time after that | and we are looking at 390 billion dollars for a single model of this size,",
+		],
+		[
+			"частица глагола — со своим глаголом",
+			"Though it turns out the model actually ends up squishing | them together into overlapping directions instead.",
+		],
+		[
+			"открывающая кавычка — у следующей части",
+			'Think about an everyday conversation where you start a sentence by saying, | "I really like" to somebody',
+		],
+	])("место реза: %s", (_, marked) => {
+		expect(cut(marked.replace(" | ", " "))).toEqual(marked.split(" | "));
+	});
+
+	it.each([
+		"Wir haben gestern mit unseren Freunden einen langen Spaziergang in dem alten Stadtpark an der Elbe gemacht",
+		"Ayer fuimos con nuestros amigos a dar un paseo muy largo por el parque viejo de la ciudad en la que nacimos",
+	])("другой язык: часть не кончается коротким словом: %s", (text) => {
+		const parts = cut(text);
+		expect(parts.length).toBeGreaterThan(1);
+		for (const part of parts.slice(0, -1))
+			expect(part.split(" ").at(-1)?.length, part).toBeGreaterThan(3);
+	});
+
+	it("идиому не рвёт, даже если место внутри неё удобное", () => {
+		const text =
+			"He told me that he would rather bite the bullet and pay than wait for the whole thing to fall apart";
+		const [before] = cut(text);
+		expect(before).toBe("He told me that he would rather bite the bullet");
+		// «bullet and pay than wait» — как будто одно выражение: рез уходит в другое место.
+		const i = text.split(" ").indexOf("bullet");
+		for (const part of cut(text, [[i, i + 1, i + 2, i + 3, i + 4]]))
+			expect(part.includes("bullet")).toBe(part.includes("than wait"));
+	});
+
+	it("японский: знак вдвое шире, частица часть не начинает", () => {
+		const text =
+			"私は昨日友達と一緒に新しい映画を見に行きましたが途中でとても眠くなってしまって最後まで見ることができませんでした本当に残念です";
+		const parts = cut(text);
+		expect(parts.length).toBeGreaterThan(1);
+		for (const part of parts) {
+			expect(textWidth(part)).toBeLessThanOrEqual(MAX_PHRASE_WIDTH);
+			expect(part).not.toMatch(/^[はがをにとも]/);
+		}
+		expect(parts.join("")).toBe(text);
+	});
+
+	it("без запятых — почти поровну, каждая часть не шире потолка, слова подряд", () => {
 		const parts = splitLong({ from: 0, to: 79, text: words(80) });
-		expect(
-			parts.map((p) => tokenize(p.text).length).every((n) => n <= 25),
-		).toBe(true);
+		for (const part of parts)
+			expect(textWidth(part.text)).toBeLessThanOrEqual(MAX_PHRASE_WIDTH);
 		expect(parts[0]?.from).toBe(0);
 		expect(parts.at(-1)?.to).toBe(79);
 		parts.slice(1).forEach((part, i) => {
@@ -324,5 +438,18 @@ describe("splitLong: потолок фразы LLM", () => {
 	it("текст не лёг на слова — фразу не трогаем", () => {
 		const phrase = { from: 0, to: 3, text: words(30) };
 		expect(splitLong(phrase)).toEqual([phrase]);
+	});
+
+	it("splitRuns: части одной фразы — вместе; короткие соседи с одним переводом — нет", () => {
+		const parts = splitLong({ from: 0, to: 29, text: words(30) }).map((p) => ({
+			id: asrCueId(p.from, p.to),
+			en: p.text,
+			ru: "перевод",
+		}));
+		const short = [
+			{ id: "30-31", en: "W30 w31.", ru: "Да." },
+			{ id: "32-33", en: "W32 w33.", ru: "Да." },
+		];
+		expect(splitRuns([...parts, ...short])).toEqual([parts]);
 	});
 });

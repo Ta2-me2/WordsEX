@@ -101,7 +101,7 @@
 		// `e2asr` — только автосубтитры на английском, дорожка от людей — не английская (этап 11).
 		captions: { playerCaptionsTracklistRenderer: { captionTracks: langTracks() ?? (videoId === "e2none" ? [] : videoId === "e2de" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
-		] : videoId === "e2asr" ? [
+		] : videoId === "e2asr" || videoId === "e2lines" ? [
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=de", languageCode: "de" },
 			{ baseUrl: "https://www.youtube.com/api/timedtext?v=" + videoId + "&lang=en&kind=asr", languageCode: "en", kind: "asr" },
 		] : [

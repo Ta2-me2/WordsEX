@@ -32,12 +32,14 @@ Rules:
 // Автосубтитры (F1, этап 11b): та же пачка, но модель ещё и режет поток на фразы. Фразы — текстом,
 // номера слов находит `alignPhrases`. Отдельный промпт: у дорожки ASR свой ключ кэша (`.asr`),
 // поэтому `promptVersion` дорожек от людей он не трогает.
+// Потолок в две строки (этап 36, п. 309) версию не поднял нарочно: переведённые видео заново не
+// переводим — так решил пользователь. Поднимать её ради длины фраз не надо и дальше.
 export const ASR_SYSTEM = `You translate English automatic captions of a video into Russian for a learner who watches by ear and peeks at the translation.
 
 The "Translate" section is a stream of recognised speech: the words are right, but sentence boundaries are unreliable and punctuation may be missing.
 
 Rules:
-- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. A phrase must never be longer than 25 words: it has to fit three lines of a subtitle. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or translate them.
+- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence. It has to fit two lines of a subtitle: at most 13 words and 80 characters. Split a longer sentence into several phrases at natural pauses, such as a comma or a clause boundary; each of them gets its own part of the "ru" text. Never end a phrase with an article, a preposition or a conjunction. The "Context" sections are only there to help you understand the scene: never return or translate them.
 - "text" is the phrase with punctuation and capital letters. Keep every word exactly as it is, in the same order: never add, drop, change, merge or fix words, even if they look misrecognised.
 - "ru" is the translation of that phrase: natural spoken Russian, as short as a good subtitle. Convey meaning and tone, not word order.
 - Russian only. Never leave English words or interjections in "ru": translate them. Latin script is allowed only for names the glossary keeps in Latin.
@@ -160,23 +162,44 @@ export const chatText = (req: ChatRequest): string =>
 			.join("\n")}`,
 	].join("\n\n");
 
-export const DIVIDE_SYSTEM = `You get one English sentence cut into numbered parts and its Russian translation.
+export const DIVIDE_SYSTEM = `You get English sentences, each cut into numbered parts, and the Russian translation of each whole sentence.
 
-Split the translation into the same number of parts, so that each Russian part says what the English part with the same number says. Keep the Russian words and their order; only choose where to cut. When the word order differs, move as little as possible.
+Split every translation into as many parts as its sentence has, so that each Russian part says what the English part with the same number says. Keep the Russian words and their order; only choose where to cut. When the word order differs, move as little as possible.
 
-Return "parts": exactly one non-empty string per English part, in order.`;
+Return "sentences": one item per sentence, in order. Its "parts" is exactly one non-empty string per English part, in order.`;
 
-/** Разделить перевод: английские части по номерам и перевод целиком. */
-export const divideText = (parts: readonly string[], ru: string): string =>
-	[
-		`Parts:\n${parts.map((part, i) => `${i + 1}. ${part}`).join("\n")}`,
-		`Translation:\n${ru}`,
-	].join("\n\n");
+/** Предложение, которое разрезали: части оригинала и перевод целиком. */
+export interface CutSentence {
+	parts: readonly string[];
+	ru: string;
+}
+
+/** Разделить переводы: части оригинала по номерам и перевод целиком, предложение за предложением. */
+export const divideText = (sentences: readonly CutSentence[]): string =>
+	sentences
+		.map(({ parts, ru }, k) =>
+			[
+				`Sentence ${k + 1}`,
+				`Parts:\n${parts.map((part, i) => `${i + 1}. ${part}`).join("\n")}`,
+				`Translation:\n${ru}`,
+			].join("\n"),
+		)
+		.join("\n\n");
 
 export const DIVIDE_SCHEMA = {
 	type: "object",
-	properties: { parts: { type: "array", items: { type: "string" } } },
-	required: ["parts"],
+	properties: {
+		sentences: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: { parts: { type: "array", items: { type: "string" } } },
+				required: ["parts"],
+				additionalProperties: false,
+			},
+		},
+	},
+	required: ["sentences"],
 	additionalProperties: false,
 };
 

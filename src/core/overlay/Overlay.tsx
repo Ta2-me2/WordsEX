@@ -1,6 +1,6 @@
 import { type ReadonlySignal, type Signal, useComputed } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
 import type { RawView } from "../clean";
 import { type Cue, type Token, tokenize } from "../cues";
 import { idiomSegments } from "../idioms";
@@ -16,6 +16,7 @@ import {
 	withoutLayout,
 } from "../subtitle-style";
 import type { Idiom, TranslationView } from "../translation";
+import { fitCue } from "./fit";
 import { type MenuAt, StyleMenu } from "./StyleMenu";
 import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 
@@ -392,6 +393,16 @@ export function Overlay({
 	menu?: Signal<MenuAt | null>;
 }) {
 	const grab = useRef<Grab | null>(null);
+	const plate = useRef<HTMLElement | null>(null);
+	const hold = useCallback((el: HTMLElement | null) => {
+		plate.current = el;
+		swallow(el);
+	}, []);
+	// Плашка перерисовалась: другая фраза, перевод, шрифт, место — ширина подбирается заново, до
+	// отрисовки. Подсветка слов сюда не попадает: она меняет только сами слова.
+	useLayoutEffect(() => {
+		if (plate.current) fitCue(plate.current);
+	});
 	const cue = shown.value;
 	const view = translation.value;
 	const style = look?.style.value;
@@ -549,7 +560,7 @@ export function Overlay({
 					block: (e.target as HTMLElement).closest(".ru") ? "ru" : "cue",
 				};
 			}}
-			ref={swallow}
+			ref={hold}
 		>
 			{look && (
 				<>

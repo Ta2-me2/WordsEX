@@ -5,6 +5,7 @@ import {
 	llmPhrases,
 	phrasesOf,
 	segmentWords,
+	wordRange,
 } from "../../src/core/asr";
 import { cleanCues } from "../../src/core/clean";
 import { tokenize } from "../../src/core/cues";
@@ -78,7 +79,10 @@ describe("tokenTimes", () => {
 	it("настоящие автосубтитры 6xQ8LQfkBg4 с нарезкой LLM: время каждого токена в своей фразе", () => {
 		const stream = parseAsrJson3(asr);
 		const heuristic = cleanCues(segmentWords(stream));
-		const batch = heuristic.slice(0, 5);
+		// Ответ модели — на первые 46 слов.
+		const batch = heuristic.filter(
+			(cue) => (wordRange(cue.id)?.[1] ?? 0) <= 45,
+		);
 		const out = parseAsrBatch(JSON.stringify(answer), batch);
 		if (!out.ok) throw new Error(out.reason);
 		const phrases = cleanCues(

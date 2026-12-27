@@ -195,7 +195,7 @@ describe("parseAsrBatch: потолок фразы", () => {
 	const answer = (text: string) =>
 		JSON.stringify({ phrases: [{ text, ru: "перевод", idioms: [] }] });
 
-	it("фраза длиннее 25 слов делится по запятой, перевод один на части", () => {
+	it("фраза шире двух строк делится по запятой, перевод один на части", () => {
 		const text = `${words.slice(0, 12).join(" ")}, ${words.slice(12).join(" ")}.`;
 		const parsed = parseAsrBatch(answer(text), [stream]);
 		if (!parsed.ok) throw new Error(parsed.reason);

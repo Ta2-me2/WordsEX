@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAsrJson3 } from "../../src/adapters/platforms/youtube/json3";
-import { segmentWords } from "../../src/core/asr";
+import { segmentWords, wordRange } from "../../src/core/asr";
 import type { Cue } from "../../src/core/cues";
 import { alignPhrases } from "../../src/core/llm/align";
 import { parseAsrBatch } from "../../src/core/llm/parse";
@@ -112,24 +112,30 @@ describe("alignPhrases", () => {
 });
 
 describe("нарезка LLM на настоящих автосубтитрах (6xQ8LQfkBg4)", () => {
-	// Первые 5 эвристических фраз: 0-6, 7-14, 15-31, 32-35, 36-45.
-	const batch = segmentWords(parseAsrJson3(asr)).slice(0, 5);
+	// Эвристические фразы первых 46 слов: предложение про GPT-3 (15–35) у них разрезано.
+	const batch = segmentWords(parseAsrJson3(asr)).filter(
+		(cue) => (wordRange(cue.id)?.[1] ?? 0) <= 45,
+	);
 
-	it("ответ модели склеивает обрубок «was about this big.» со своим предложением", () => {
+	it("предложение модели длиннее двух строк режется заново, по его смыслу; перевод у частей один", () => {
 		const out = parseAsrBatch(JSON.stringify(answer), batch);
 		if (!out.ok) throw new Error(out.reason);
 		expect(out.value.map((i) => i.id)).toEqual([
 			"0-6",
 			"7-14",
-			"15-35",
+			"15-22",
+			"23-35",
 			"36-45",
 		]);
-		expect(out.value[2]).toMatchObject({
-			en: answer.phrases[2]?.text,
-			ru: answer.phrases[2]?.ru,
-		});
+		expect(out.value.slice(2, 4).map((i) => [i.en, i.ru])).toEqual([
+			["Another year after that, GPT-3, the AI model", answer.phrases[2]?.ru],
+			[
+				"that would eventually power the first version of ChatGPT, was about this big.",
+				answer.phrases[2]?.ru,
+			],
+		]);
 		// Идиома — в тексте своей фразы, номера слов от начала фразы.
-		expect(out.value[3]?.idioms).toEqual([
+		expect(out.value[4]?.idioms).toEqual([
 			{ tokens: [6, 7], expr: "so did", meaning: "так же и" },
 		]);
 	});

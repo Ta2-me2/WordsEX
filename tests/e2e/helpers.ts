@@ -306,6 +306,10 @@ export interface FakeCloudOptions {
 	refuseIds?: string[];
 	/** Автосубтитры: фразы модели не ложатся на слова пачки. */
 	misalign?: boolean;
+	/** Автосубтитры: сколько слов в фразе модели; нет — 10. */
+	asrWords?: number;
+	/** Запрос на деление переводов (этап 36): сколько в нём предложений. */
+	onDivide?: (sentences: number) => void;
 	/** id фраз каждой пачки, дошедшей до API. */
 	onBatch?: (ids: string[]) => void;
 	/** Слой 2 попапа (этап 15): задержка ответа на значение в сцене и объяснение, мс. */
@@ -654,6 +658,22 @@ async function fakeCloudApi(
 			// Попап отменил запрос, пока подделка ждала: отвечать некому.
 			return answer.catch(() => {});
 		}
+		// Деление переводов (этап 36): у части `i` предложения `k` перевод «claude k.i».
+		if (system.includes("cut into numbered parts")) {
+			const sentences = all.split(/^Sentence \d+$/m).slice(1);
+			options.onDivide?.(sentences.length);
+			return route.fulfill(
+				ok(
+					JSON.stringify({
+						sentences: sentences.map((sentence, k) => ({
+							parts: [...sentence.matchAll(/^\d+\. /gm)].map(
+								(_, i) => `${wire.prefix} ${k + 1}.${i + 1}`,
+							),
+						})),
+					}),
+				),
+			);
+		}
 		const prepare = system.startsWith("You prepare");
 		seen[prepare ? "prepare" : "batch"]++;
 		// Фразы для перевода — после «Translate:», до контекста после.
@@ -688,9 +708,10 @@ async function fakeCloudApi(
 		else if (system.includes("automatic captions")) {
 			// Автосубтитры (этап 11b): поток слов режется на фразы по 10 слов, с заглавной и точкой.
 			const words = part.trim().split(" ");
+			const size = options.asrWords ?? 10;
 			const phrases = [];
-			for (let i = 0; i < words.length; i += 10) {
-				const said = words.slice(i, i + 10).join(" ");
+			for (let i = 0; i < words.length; i += size) {
+				const said = words.slice(i, i + size).join(" ");
 				const en = `${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
 				phrases.push({
 					text: en,

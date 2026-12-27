@@ -92,6 +92,25 @@ export const splitWords = (text: string): string[] => text.split(/[ \u200b]/);
 export const withoutGaps = (text: string): string =>
 	text.replaceAll(WORD_GAP, "");
 
+// Ширина знака на экране: иероглифы, кана и хангыль вдвое шире латиницы, кириллица и греческий —
+// чуть шире (у Netflix 39 знаков в строке вместо 42), огласовки и `WORD_GAP` места не занимают.
+const WIDE =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60]/u;
+const BROAD = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+const FLAT = /[\p{M}\u200b]/u;
+
+/** Ширина текста в знаках латиницы: по ней — сколько строк займёт фраза (этап 36). */
+export function textWidth(text: string): number {
+	let width = 0;
+	for (const sign of text) {
+		// Латиница — без проверок: на трёхчасовой дорожке знаков сотни тысяч.
+		if (sign < "\u0300") width += 1;
+		else if (!FLAT.test(sign))
+			width += WIDE.test(sign) ? 2 : BROAD.test(sign) ? 1.08 : 1;
+	}
+	return width;
+}
+
 let segmenter: Intl.Segmenter | undefined;
 
 /**

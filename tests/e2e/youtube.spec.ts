@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { unzipSync } from "fflate";
+import { parseAsrJson3 } from "../../src/adapters/platforms/youtube/json3";
+import { segmentWords } from "../../src/core/asr";
 import { UI_LANGS } from "../../src/core/i18n";
 import { deckFullName } from "../../src/core/outbox";
 import type { PracticeRow } from "../../src/core/practice/memory";
@@ -132,6 +134,11 @@ async function openFakeYoutube(
 				return route.fulfill({
 					contentType: "application/json",
 					body: longCaptions(),
+				});
+			if (v === "e2lines" || v === "e2two")
+				return route.fulfill({
+					contentType: "application/json",
+					body: v === "e2lines" ? realAsr() : twoLines(),
 				});
 			return route.fulfill({
 				contentType: "application/json",
@@ -5491,6 +5498,249 @@ test("редактор субтитров: ширина и высота полз
 		await page.mouse.click(box.x + box.width - 1, box.y + 10);
 		await expect(page.getByTestId("style-width-value")).toHaveText("100%");
 		await expect.poll(async () => (await readStyle(context))?.box?.w).toBe(1);
+	});
+});
+
+// Этап 36: субтитры не выше двух строк. Настоящие автосубтитры (7:41) сжаты по времени в 25 раз:
+// ролик двойника — 20 с. Размер и шрифт — как на скриншоте пользователя, плеер — как его окно.
+const FAST = 25;
+function realAsr() {
+	const track = JSON.parse(String(fixture("json3-asr.json"))) as {
+		events: {
+			tStartMs?: number;
+			dDurationMs?: number;
+			segs?: { tOffsetMs?: number }[];
+		}[];
+	};
+	for (const event of track.events) {
+		if (event.tStartMs) event.tStartMs /= FAST;
+		if (event.dDurationMs) event.dDurationMs /= FAST;
+		for (const seg of event.segs ?? [])
+			if (seg.tOffsetMs) seg.tOffsetMs /= FAST;
+	}
+	return JSON.stringify(track);
+}
+const TWO_LINES =
+	"I never thought I would see you standing\nin front of this house again, my friend.";
+const twoLines = () =>
+	JSON.stringify({
+		wireMagic: "pb3",
+		events: [
+			{ tStartMs: 1000, dDurationMs: 4000, segs: [{ utf8: TWO_LINES }] },
+			{ tStartMs: 6000, dDurationMs: 4000, segs: [{ utf8: "Come in." }] },
+			{ tStartMs: 11000, dDurationMs: 4000, segs: [{ utf8: "Yes.\nNo." }] },
+		],
+	});
+const REAL_PHRASES = segmentWords(parseAsrJson3(JSON.parse(realAsr())));
+const LINES = {
+	id: "e2lines",
+	ready: `${REAL_PHRASES.length} фраз для e2lines (youtube:e2lines:en.asr)`,
+};
+const BIG = {
+	cue: { size: 42, font: "netflix", color: "#ffffff" },
+	ru: { size: 30, font: "netflix", color: "#ffe9a8" },
+	plate: "dim",
+};
+
+/** Плеер размером `w × h` px, крупные субтитры, «всегда», видео стоит. */
+async function openBig(
+	context: BrowserContext,
+	video: { id: string; ready: string },
+	style: Record<string, unknown> = {},
+) {
+	await storeSettings(context, {
+		"words-ex:subtitle-style": { ...BIG, ...style },
+	});
+	const { page, logs } = await openFakeYoutube(context, false, video);
+	await page.setViewportSize({ width: 1400, height: 900 });
+	await playerSize(page, 1360, 723);
+	await setPower(page, true, "always");
+	await expect.poll(() => logs.join("\n")).toContain(video.ready);
+	await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+	return { page, logs };
+}
+const playerSize = (page: Page, w: number, h: number) =>
+	page.evaluate(
+		([width, height]) => {
+			const player = document.getElementById("movie_player");
+			if (player) player.style.cssText = `width:${width}px;height:${height}px`;
+		},
+		[w, h],
+	);
+
+/** Плашка глазами: строки реплики и перевода (ширина каждой), сама плашка и плеер, px. */
+const plateLook = (page: Page) =>
+	page.evaluate(() => {
+		const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+		const cue = root?.querySelector(".cue");
+		const lines = root?.querySelector(".lines");
+		if (!cue || !lines) throw new Error("нет плашки");
+		// Меряем сами буквы: блок строки всегда во всю плашку, а пробел в конце строки не виден.
+		const rowsOf = (block: Element | null | undefined) => {
+			const rows: { left: number; right: number }[] = [];
+			if (!block) return [];
+			const height = Number.parseFloat(getComputedStyle(block).lineHeight);
+			const top = block.getBoundingClientRect().top;
+			const range = document.createRange();
+			const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+			while (texts.nextNode()) {
+				const node = texts.currentNode as Text;
+				for (const word of node.data.matchAll(/\S+/g)) {
+					range.setStart(node, word.index);
+					range.setEnd(node, word.index + word[0].length);
+					const box = range.getBoundingClientRect();
+					if (!box.width) continue;
+					const i = Math.floor((box.top + box.height / 2 - top) / height);
+					const row = rows[i];
+					rows[i] = {
+						left: Math.min(row?.left ?? box.left, box.left),
+						right: Math.max(row?.right ?? box.right, box.right),
+					};
+				}
+			}
+			return rows.map((row) => Math.round(row.right - row.left));
+		};
+		const plate = cue.getBoundingClientRect();
+		const player = document
+			.getElementById("movie_player")
+			?.getBoundingClientRect();
+		return {
+			text: lines.textContent,
+			rows: rowsOf(lines),
+			ru: rowsOf(root?.querySelector(".ru")),
+			width: plate.width,
+			left: plate.left - (player?.left ?? 0),
+			right: (player?.right ?? 0) - plate.right,
+			player: player?.width ?? 0,
+			padding: Number.parseFloat(getComputedStyle(cue).paddingLeft) * 2,
+		};
+	});
+
+/** Показать фразу дорожки: видео стоит на её начале. */
+async function showPhrase(page: Page, cue: { startMs: number; text: string }) {
+	await setTime(page, cue.startMs + 4);
+	await expect(cueText(page)).toHaveText(cue.text);
+}
+const phraseLike = (fits: (text: string) => boolean) => {
+	const cue = REAL_PHRASES.find((phrase) => fits(phrase.text));
+	if (!cue) throw new Error("нет такой фразы");
+	return cue;
+};
+
+test("Э36: настоящие автосубтитры крупными буквами — ни одной фразы выше двух строк, строки ровные, фон по тексту", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openBig(context, LINES);
+		let wider = 0;
+		for (const cue of REAL_PHRASES) {
+			await showPhrase(page, cue);
+			const look = await plateLook(page);
+			expect(look.rows.length, cue.text).toBeLessThanOrEqual(2);
+			expect(look.ru.length, cue.text).toBeLessThanOrEqual(2);
+			// Фон — по самой длинной строке: ни лишних полей, ни букв за краем.
+			const spare =
+				look.width - look.padding - Math.max(...look.rows, ...look.ru);
+			expect(spare, cue.text).toBeLessThan(8);
+			expect(spare, cue.text).toBeGreaterThan(-2);
+			// Вторая строка — не одинокое слово.
+			if (look.rows.length === 2)
+				expect(
+					Math.min(...look.rows) / Math.max(...look.rows),
+					cue.text,
+				).toBeGreaterThan(0.5);
+			expect(look.width, cue.text).toBeLessThanOrEqual(look.player * 0.92);
+			if (look.width > look.player / 2) wider++;
+		}
+		// Раньше плашка упиралась в половину плеера: теперь длинные фразы шире.
+		expect(wider).toBeGreaterThan(20);
+	});
+});
+
+test("Э36: две готовые строки от людей не рвутся на четыре; короткая реплика — как раньше, по тексту", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openBig(context, {
+			id: "e2two",
+			ready: "3 фраз для e2two",
+		});
+		await setTime(page, 1500);
+		await expect(cueText(page)).toContainText("I never thought");
+		expect((await plateLook(page)).rows).toHaveLength(2);
+		await setTime(page, 6500);
+		await expect(cueText(page)).toHaveText("Come in.");
+		const short = await plateLook(page);
+		expect(short.rows).toHaveLength(1);
+		expect(short.width).toBeLessThan(short.player * 0.2);
+		// Реплика как есть, по слову в строке, без перевода: у́же слова плашка не становится.
+		await storeSettings(context, {
+			"words-ex:clean-sdh": false,
+			"words-ex:display": "hidden",
+		});
+		await setTime(page, 11_500);
+		await expect(cueText(page)).toContainText("Yes.");
+		await expect(ruText(page)).toHaveCount(0);
+		await expect.poll(async () => (await plateLook(page)).rows.length).toBe(2);
+		const words = await plateLook(page);
+		expect(words.width - words.padding).toBeGreaterThan(
+			Math.max(...words.rows) - 2,
+		);
+	});
+});
+
+test("Э36: своя ширина — наименьшая, у края плашка не вылезает, новый размер плеера — новая ширина", async () => {
+	const long = phraseLike((text) => text.length > 78);
+	const short = phraseLike((text) => text.length < 20);
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openBig(context, LINES, { box: { w: 0.3 } });
+		await showPhrase(page, short);
+		expect((await plateLook(page)).width).toBeCloseTo(1360 * 0.3, 0);
+		await showPhrase(page, long);
+		const own = await plateLook(page);
+		expect(own.rows).toHaveLength(2);
+		expect(own.width).toBeGreaterThan(1360 * 0.5);
+
+		// Плеер стал у́же (окно, выход из полного экрана) — та же фраза, но плашка внутри него.
+		await playerSize(page, 900, 506);
+		await expect
+			.poll(async () => (await plateLook(page)).width)
+			.toBeLessThanOrEqual(900 * 0.92 + 1);
+		await playerSize(page, 1360, 723);
+		await expect
+			.poll(async () => Math.abs((await plateLook(page)).width - own.width))
+			.toBeLessThan(3);
+
+		// У левого края места — 40 % плеера: шире нельзя, даже если строк больше двух.
+		await storeSettings(context, {
+			"words-ex:subtitle-style": { ...BIG, place: { x: 0.2, y: 0.3 } },
+		});
+		await expect
+			.poll(async () => (await plateLook(page)).width)
+			.toBeLessThanOrEqual(1360 * 0.4 + 1);
+		expect((await plateLook(page)).left).toBeGreaterThanOrEqual(-1);
+	});
+});
+
+test("Э36, Claude: фраза модели шире двух строк — две части, у каждой свой перевод, запрос на деление один", async () => {
+	const divided: number[] = [];
+	await withExtension(BUILD_DIR, async (context, id) => {
+		await fakeClaudeApi(context, {
+			asrWords: 20,
+			onDivide: (sentences) => divided.push(sentences),
+		});
+		await chooseProvider(context, id, "anthropic", TEST_KEY);
+		const { page, logs } = await openFakeYoutube(context, true, ASR);
+		await expect
+			.poll(() => logs.join("\n"))
+			.toContain("перевод youtube:e2asr:en.asr: из кэша 0, переведено 2");
+		expect(divided).toEqual([1]);
+		await setTime(page, 1500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("So we went down there");
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("claude 1.1");
+		await page.keyboard.press("ArrowRight");
+		await expect(cueText(page)).toHaveText(/^and then nobody came back/);
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toHaveText("claude 1.2");
 	});
 });
 

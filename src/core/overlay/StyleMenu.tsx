@@ -37,7 +37,7 @@ export interface MenuAt {
 
 const EDGE = 12;
 
-/** Ширина плашки «по тексту»: потолок 80 % плеера (`.cue { max-width }`). */
+/** Где стоит ползунок, пока ширина — по тексту («Auto»). */
 const DEFAULT_WIDTH = 0.8;
 
 export const STYLE_MENU_CSS = `

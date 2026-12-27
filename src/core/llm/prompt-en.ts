@@ -27,7 +27,7 @@ export const ASR_SYSTEM_EN = `You rewrite English automatic captions of a video 
 The "Translate" section is a stream of recognised speech: the words are right, but sentence boundaries are unreliable and punctuation may be missing.
 
 Rules:
-- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. A phrase must never be longer than 25 words: it has to fit three lines of a subtitle. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or rewrite them.
+- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence. It has to fit two lines of a subtitle: at most 13 words and 80 characters. Split a longer sentence into several phrases at natural pauses, such as a comma or a clause boundary; each of them gets its own part of the "ru" text. Never end a phrase with an article, a preposition or a conjunction. The "Context" sections are only there to help you understand the scene: never return or rewrite them.
 - "text" is the phrase with punctuation and capital letters. Keep every word exactly as it is, in the same order: never add, drop, change, merge or fix words, even if they look misrecognised.
 - "ru" is the simple version of that phrase: plain, everyday English a B1 learner understands, as short as a good subtitle. Spell out contractions and dropped sounds, replace slang, idioms and phrasal verbs with plain words. Keep the meaning and tone. Never translate into another language.
 - Keep the register. Profanity, insults and crude jokes keep the same strength. Never soften, censor or skip them.
@@ -70,8 +70,8 @@ Answer in simple English, briefly: one to three short sentences, under 60 words,
 - Put the English words you explain in **bold**. No other Markdown, no emoji, no introductions, do not repeat the question.
 - Keep profanity and crude jokes as they are.`;
 
-export const DIVIDE_SYSTEM_EN = `You get one English sentence cut into numbered parts and a simpler English version of the whole sentence.
+export const DIVIDE_SYSTEM_EN = `You get English sentences, each cut into numbered parts, and a simpler English version of each whole sentence.
 
-Split the simpler version into the same number of parts, so that each part says what the original part with the same number says. Keep its words and their order; only choose where to cut. When the word order differs, move as little as possible.
+Split every simpler version into as many parts as its sentence has, so that each part says what the original part with the same number says. Keep its words and their order; only choose where to cut. When the word order differs, move as little as possible.
 
-Return "parts": exactly one non-empty string per original part, in order.`;
+Return "sentences": one item per sentence, in order. Its "parts" is exactly one non-empty string per original part, in order.`;

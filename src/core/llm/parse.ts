@@ -129,8 +129,13 @@ export function parseAsrBatch(
 		value: aligned.phrases.flatMap(({ id, text: whole, index }) => {
 			const phrase = phrases[index];
 			const [from = 0, to = 0] = wordRange(id) ?? [];
-			// Перевод у частей пока один: его разделит отдельный запрос (`divideRu`).
-			return splitLong({ from, to, text: whole }).map((part) => ({
+			// Идиому рез не рвёт: иначе она пропала бы в обеих частях.
+			const glued = (phrase?.idioms ?? []).flatMap(({ expr }) => {
+				const tokens = locateExpr(whole, expr);
+				return tokens ? [tokens] : [];
+			});
+			// Перевод у частей пока один: его разделит отдельный запрос (`divideRuns`).
+			return splitLong({ from, to, text: whole }, glued).map((part) => ({
 				id: asrCueId(part.from, part.to),
 				en: part.text,
 				ru: phrase?.ru.trim() ?? "",
@@ -200,18 +205,32 @@ export function parsePrep(text: string): Parsed<Prep> {
 	};
 }
 
-const DivideSchema = v.object({ parts: v.array(v.string()) });
+const DivideSchema = v.object({
+	sentences: v.array(v.object({ parts: v.array(v.string()) })),
+});
 
-/** Перевод по частям: годен, только если частей столько же и все непустые. */
-export function parseDivide(text: string, count: number): Parsed<string[]> {
+/**
+ * Переводы по частям, предложение за предложением: `counts` — сколько в каждом частей. Не то число
+ * частей или пустая — у этого предложения `null`, остальные годны.
+ */
+export function parseDivide(
+	text: string,
+	counts: readonly number[],
+): Parsed<(string[] | null)[]> {
 	const raw = json(text);
 	if (!raw.ok) return raw;
 	const parsed = v.safeParse(DivideSchema, raw.value);
 	if (!parsed.success) return { ok: false, reason: "не по схеме" };
-	const parts = parsed.output.parts.map((part) => part.trim());
-	if (parts.length !== count || parts.some((part) => !part))
-		return { ok: false, reason: "не те части" };
-	return { ok: true, value: parts };
+	const { sentences } = parsed.output;
+	if (sentences.length !== counts.length)
+		return { ok: false, reason: "не те предложения" };
+	return {
+		ok: true,
+		value: sentences.map((sentence, i) => {
+			const parts = sentence.parts.map((part) => part.trim());
+			return parts.length === counts[i] && parts.every(Boolean) ? parts : null;
+		}),
+	};
 }
 
 const LookupSchema = v.object({ lemma: v.string(), meaning: v.string() });

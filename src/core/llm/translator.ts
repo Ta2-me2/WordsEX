@@ -101,7 +101,6 @@ export type LlmAsk = (
 const LOOKUP_MAX_TOKENS = 1024;
 const EXPLAIN_MAX_TOKENS = 1024;
 const CHAT_MAX_TOKENS = 1024;
-const DIVIDE_MAX_TOKENS = 1024;
 
 export function createLlmTranslator(
 	info: TranslatorInfo,
@@ -147,36 +146,49 @@ export function createLlmTranslator(
 		return answer.ok ? parse(answer.text) : answer;
 	};
 
-	// Модель вернула фразу длиннее потолка, мы её разрезали: перевод делит короткий запрос (п. 150).
+	// Модель вернула фразы длиннее двух строк, мы их разрезали: переводы делит короткий запрос
+	// (п. 150) — один на пачку, иначе у бесплатных тарифов кончился бы лимит в минуту (этап 36).
 	// Не вышло — у частей остаётся общий перевод: это хуже, но не повод терять пачку.
-	const divideRun = async (
-		run: BatchItem[],
+	const divideRuns = async (
+		runs: BatchItem[][],
 		videoKey?: string,
 		signal?: AbortSignal,
 	): Promise<void> => {
-		const ru = run[0]?.ru ?? "";
+		if (!runs.length) return;
 		try {
 			const answer = await parsed(
 				{
 					system: P.divide,
 					text: divideText(
-						run.map((item) => item.en ?? ""),
-						ru,
+						runs.map((run) => ({
+							parts: run.map((item) => item.en ?? ""),
+							ru: run[0]?.ru ?? "",
+						})),
 					),
 					schema: DIVIDE_SCHEMA,
-					maxTokens: DIVIDE_MAX_TOKENS,
 					meta: { kind: "batch", videoKey },
 				},
-				(text) => parseDivide(text, run.length),
+				(text) =>
+					parseDivide(
+						text,
+						runs.map((run) => run.length),
+					),
 				signal,
 			);
 			if (!answer.ok) throw new Error(answer.reason);
-			run.forEach((item, i) => {
-				item.ru = answer.value[i] ?? ru;
+			runs.forEach((run, k) => {
+				const parts = answer.value[k];
+				if (!parts)
+					console.warn(
+						`[Words EX] перевод фразы ${run[0]?.id} не разделился: не те части`,
+					);
+				run.forEach((item, i) => {
+					item.ru = parts?.[i] ?? item.ru;
+				});
 			});
 		} catch (error) {
 			signal?.throwIfAborted();
-			console.warn("[Words EX] перевод длинной фразы не разделился", error);
+			console.warn("[Words EX] переводы длинных фраз не разделились", error);
 		}
 	};
 
@@ -218,12 +230,7 @@ export function createLlmTranslator(
 					),
 				signal,
 			);
-			if (asr)
-				await Promise.all(
-					splitRuns(items).map((run) =>
-						divideRun(run, context?.videoKey, signal),
-					),
-				);
+			if (asr) await divideRuns(splitRuns(items), context?.videoKey, signal);
 			if (failed.length)
 				console.warn(
 					`[Words EX] ${info.label ?? info.provider} не перевёл фразы: ${failed.map((f) => `${f.id} (${f.reason})`).join(", ")}`,

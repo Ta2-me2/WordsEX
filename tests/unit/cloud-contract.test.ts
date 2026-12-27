@@ -761,7 +761,7 @@ describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
 		]);
 	});
 
-	// Одна фраза на 30 слов, запятая после 15-го: модель нарушила потолок.
+	// Одна фраза на 30 слов, запятая после 15-го: модель нарушила потолок в две строки.
 	const longPhrase = (sent: Sent) => {
 		const words = (
 			sent.text.split("Translate:\n")[1]?.split("\n\nContext after")[0] ?? ""
@@ -771,14 +771,16 @@ describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
 			phrases: [{ text, ru: "Первая часть, вторая часть.", idioms: [] }],
 		});
 	};
-	const isDivide = (sent: Sent) => sent.text.startsWith("Parts:");
+	const isDivide = (sent: Sent) => sent.text.startsWith("Sentence 1\nParts:");
+	const divided = (...sentences: string[][]) =>
+		JSON.stringify({ sentences: sentences.map((parts) => ({ parts })) });
 
 	it("длинная фраза: части и по запросу свой перевод, usage `batch`", async () => {
 		const usage = vi.fn<OnUsage>();
 		const { translator, sent } = stand.make(
 			(s) =>
 				isDivide(s)
-					? JSON.stringify({ parts: [" Первая часть, ", " вторая часть. "] })
+					? divided([" Первая часть, ", " вторая часть. "])
 					: longPhrase(s),
 			usage,
 		);
@@ -801,7 +803,9 @@ describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
 
 	it.each<[string, Reply]>([
 		["мусор", "не JSON"],
-		["не то число частей", JSON.stringify({ parts: ["всё"] })],
+		["не то число частей", divided(["всё"])],
+		["пустая часть", divided(["всё", " "])],
+		["не то число предложений", divided(["Раз,", "два."], ["Три,", "четыре."])],
 		["отказ", { refusal: true }],
 	])(
 		"перевод не разделился (%s) — общий у частей, пачка цела",
@@ -817,6 +821,30 @@ describe.each([claude, gemini])("$name: автосубтитры", (stand) => {
 			]);
 		},
 	);
+
+	it("этап 36: две длинные фразы в пачке — запрос на деление один, сбой одной не портит другую", async () => {
+		const { translator, sent } = stand.make((s) => {
+			if (isDivide(s)) return divided(["Раз,", "два."], ["всё"]);
+			const words = s.text.match(/\bw\d+/g) ?? [];
+			const phrase = (from: number) =>
+				`${words.slice(from, from + 15).join(" ")}, ${words.slice(from + 15, from + 30).join(" ")}.`;
+			return JSON.stringify({
+				phrases: [
+					{ text: phrase(0), ru: "Раз, два.", idioms: [] },
+					{ text: phrase(30), ru: "Три, четыре.", idioms: [] },
+				],
+			});
+		});
+		const out = await translator.translateBatch(asrCuesOf(20));
+		expect(sent).toHaveLength(2);
+		expect(sent[1]?.text).toContain("Sentence 2\nParts:\n1. w30 ");
+		expect(out.items.map((i) => [i.id, i.ru])).toEqual([
+			["0-14", "Раз,"],
+			["15-29", "два."],
+			["30-44", "Три, четыре."],
+			["45-59", "Три, четыре."],
+		]);
+	});
 
 	it("соседние фразы с одним переводом, но короткие — запроса нет", async () => {
 		const { translator, sent } = stand.make(() =>

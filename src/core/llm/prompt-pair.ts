@@ -1,6 +1,7 @@
 import {
 	isGendered,
 	isLatinScript,
+	type LangCode,
 	type LangPair,
 	langName,
 } from "../languages";
@@ -12,7 +13,10 @@ import {
 //
 // Любая правка здесь — повод поднять `PAIR_PROMPT_VERSION`: кэш этих пар переводился другим промптом.
 
-/** Версия шаблонов: у пар по шаблону — своя, а не версия провайдера (ключ кэша — с хвостом языка). */
+/**
+ * Версия шаблонов: у пар по шаблону — своя, а не версия провайдера (ключ кэша — с хвостом языка).
+ * Потолок автофраз в две строки (этап 36) её не поднял нарочно — см. `ASR_SYSTEM`.
+ */
 export const PAIR_PROMPT_VERSION = 1;
 
 /** Пара идёт шаблоном: всё, кроме проверенных `en → ru` и `en → en`. */
@@ -94,7 +98,12 @@ ${targetRules(pair).join("\n")}
 ${idiomRule(dst, "subtitle")}`;
 }
 
-const ASR_SPLIT = `- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence; split a long sentence (over about 15 words) at a natural pause, such as a comma or a clause boundary. A phrase must never be longer than 25 words: it has to fit three lines of a subtitle. Never end a phrase in the middle of a clause. The "Context" sections are only there to help you understand the scene: never return or translate them.
+// Две строки субтитров: у иероглифов и хангыля знак вдвое шире, а слова считать нечем.
+const WIDE_SIGNS: ReadonlySet<LangCode> = new Set<LangCode>(["ja", "zh", "ko"]);
+
+const asrSplit = (
+	from: LangCode,
+) => `- Split the whole "Translate" section into subtitle phrases, in order, covering every word. A phrase is one sentence. It has to fit two lines of a subtitle: at most ${WIDE_SIGNS.has(from) ? "40 characters" : "13 words and 80 characters"}. Split a longer sentence into several phrases at natural pauses, such as a comma or a clause boundary; each of them gets its own part of the "ru" text. Never end a phrase with an article, a preposition or a conjunction. The "Context" sections are only there to help you understand the scene: never return or translate them.
 - "text" is the phrase with punctuation and capital letters. Keep every word exactly as it is, in the same order: never add, drop, change, merge or fix words, even if they look misrecognised.`;
 
 /** Автосубтитры: модель режет поток на фразы и переводит (или пересказывает) каждую. */
@@ -120,7 +129,7 @@ export function asrSystem(pair: LangPair): string {
 The "Translate" section is a stream of recognised speech: the words are right, but sentence boundaries are unreliable and punctuation may be missing.
 
 Rules:
-${ASR_SPLIT}
+${asrSplit(pair.from)}
 ${rules.join("\n")}`;
 }
 
@@ -128,13 +137,13 @@ ${rules.join("\n")}`;
 export function divideSystem(pair: LangPair): string {
 	const { src, dst, simple } = names(pair);
 	const version = simple
-		? `a simpler ${dst} version of the whole sentence`
-		: `its ${dst} translation`;
-	return `You get one ${src} sentence cut into numbered parts and ${version}.
+		? `a simpler ${dst} version of each whole sentence`
+		: `the ${dst} translation of each whole sentence`;
+	return `You get ${src} sentences, each cut into numbered parts, and ${version}.
 
-Split the ${simple ? "simpler version" : "translation"} into the same number of parts, so that each part says what the original part with the same number says. Keep its words and their order; only choose where to cut. When the word order differs, move as little as possible.
+Split every ${simple ? "simpler version" : "translation"} into as many parts as its sentence has, so that each part says what the original part with the same number says. Keep its words and their order; only choose where to cut. When the word order differs, move as little as possible.
 
-Return "parts": exactly one non-empty string per original part, in order.`;
+Return "sentences": one item per sentence, in order. Its "parts" is exactly one non-empty string per original part, in order.`;
 }
 
 // Слой 2 попапа и чаты (Я4b, F5, F13, F16): значение в сцене, объяснение, мини-чат и чат игры.

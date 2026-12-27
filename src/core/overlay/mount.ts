@@ -16,6 +16,7 @@ import type { SubtitleStyleControl } from "../subtitle-style";
 import type { TranslationControl } from "../translate-runner";
 import { type Display, type Idiom, translationView } from "../translation";
 import { COMPANION_STYLE } from "./Companion";
+import { fitCue } from "./fit";
 import { followFullscreen } from "./fullscreen";
 import { Overlay } from "./Overlay";
 import { createPopup, NO_IDIOMS, type PopupWords } from "./popup";
@@ -28,15 +29,15 @@ const STYLE = `
    Видна панель плеера — плашка над ней (--controls — высота панели от адаптера сайта), иначе
    на своём месте: ползунок и кнопки остаются под мышью.
    Ширина — по тексту, не больше половины плеера; у края видео плашка сжимается симметрично
-   (27j): центр в --x, ширина не больше удвоенного расстояния до ближнего края. Иначе ширину
-   резал бы сам left (место справа от него), и справа плашка сжималась бы раньше края. */
+   (27j): центр в --x, ширина не больше удвоенного расстояния до ближнего края (--room). Иначе
+   ширину резал бы сам left (место справа от него), и справа плашка сжималась бы раньше края. */
 .cue {
-	--x: 50%; --letter-outline: 0 0 #0000;
+	--x: 50%; --room: calc(2 * min(var(--x), 100% - var(--x))); --letter-outline: 0 0 #0000;
 	position: absolute; left: var(--x); bottom: max(8%, calc(var(--controls, 0px) + 12px));
 	transform: translateX(-50%); pointer-events: auto;
 	transition: bottom 0.35s ease, left 0.35s ease;
 	width: max-content; box-sizing: border-box;
-	max-width: min(50%, calc(2 * min(var(--x), 100% - var(--x))));
+	max-width: min(50%, var(--room));
 	padding: 0.2em 0.6em; border-radius: 4px;
 	background: rgba(8, 8, 8, 0.75); color: var(--cue-color, #fff); text-align: center;
 	font: 500 var(--cue-size, 28px) / 1.3 var(--cue-font, system-ui, sans-serif);
@@ -50,7 +51,13 @@ const STYLE = `
 .cue[data-plate="outline"] .busy { text-shadow: none; }
 .cue[data-plate="black"] { background: #000; }
 /* Размер плашки (27j): ширина — шире строки, буквы те же; высота — вверх, текст у низа. */
-.cue[data-wide] { width: var(--cue-w); max-width: calc(2 * min(var(--x), 100% - var(--x))); }
+.cue[data-wide] { width: var(--cue-w); max-width: var(--room); }
+/* Не выше двух строк (этап 36): длинной фразе ширину подбирает fit.ts. Потолок — строка в 42 знака,
+   норма субтитров; своя ширина (--cue-w) может быть и больше. */
+.cue[data-fit] { max-width: var(--room); }
+.cue[data-fit="most"] { width: max(var(--cue-w, 0px), min(92%, 42ch + 1.2em)); }
+.cue[data-fit="set"] { width: var(--fit); min-width: min-content; }
+.lines, .ru { text-wrap: balance; }
 .cue[data-tall] {
 	min-height: var(--cue-h); box-sizing: border-box;
 	display: flex; flex-direction: column; justify-content: flex-end;
@@ -260,6 +267,14 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	hideNative.textContent = options.nativeCss;
 
 	followFullscreen(host, () => container);
+
+	// Плеер сменил размер или страница догрузила шрифт («Netflix Sans») — ширина плашки заново.
+	const refit = () => {
+		const cue = root.querySelector<HTMLElement>(".cue");
+		if (cue) fitCue(cue);
+	};
+	new ResizeObserver(refit).observe(host);
+	document.fonts.addEventListener("loadingdone", refit);
 
 	return {
 		/** Сайт заменил контейнер плеера: оверлей переезжает в новый. */
