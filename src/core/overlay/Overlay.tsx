@@ -10,6 +10,7 @@ import {
 	clampBox,
 	FONTS,
 	fontWeight,
+	idiomColor,
 	type SubtitleStyle,
 	type SubtitleStyleControl,
 	withoutLayout,
@@ -94,7 +95,7 @@ function Word({
 	token: Token;
 	hover?: WordHover;
 	spoken?: ReadonlySignal<number | null>;
-	/** Слово входит в идиому: подчёркнуто пунктиром (этап 16). */
+	/** Слово входит в идиому (этап 16): золотое (этап 34). */
 	idiom?: boolean;
 	/** Слова выражения под мышью, подсвеченные вместе. */
 	lit?: ReadonlySignal<ReadonlySet<number>>;
@@ -173,8 +174,8 @@ function CueLines({
 				const to = from + line.length;
 				offset = to + 1;
 				const parts: ComponentChildren[] = dialogue ? ["– "] : [];
-				// Слова отрезка идиомы и пробелы между ними — в одной подложке (этап 16): без зазоров
-				// и скруглений на стыках слов.
+				// Слова отрезка идиомы и пробелы между ними — в одном `.idiom` (этап 16): по нему слова
+				// золотые (этап 34).
 				let group: { seg: number; items: ComponentChildren[] } | null = null;
 				const flush = () => {
 					if (group)
@@ -311,6 +312,7 @@ function cueStyle(style: SubtitleStyle | undefined) {
 		"--cue-font": FONTS[style.cue.font].family,
 		"--cue-weight": fontWeight(style.cue.font),
 		"--cue-color": style.cue.color,
+		"--idiom": idiomColor(style.cue.color),
 		"--ru-size": `${style.ru.size}px`,
 		"--ru-font": FONTS[style.ru.font].family,
 		"--ru-weight": fontWeight(style.ru.font),
@@ -370,7 +372,7 @@ export function Overlay({
 	/** Сколько слов показанной фразы уже сказано; `null` — подсветки нет. */
 	spoken?: ReadonlySignal<number | null>;
 	translation: ReadonlySignal<TranslationView | null>;
-	/** Идиомы показанной реплики (F2): подчёркнуты при любом способе показа перевода. */
+	/** Идиомы показанной реплики (F2): золотые при любом способе показа перевода. */
 	idioms: ReadonlySignal<readonly Idiom[]>;
 	zone?: CueZone;
 	popup?: {

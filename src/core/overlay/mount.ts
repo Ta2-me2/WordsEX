@@ -31,7 +31,7 @@ const STYLE = `
    (27j): центр в --x, ширина не больше удвоенного расстояния до ближнего края. Иначе ширину
    резал бы сам left (место справа от него), и справа плашка сжималась бы раньше края. */
 .cue {
-	--x: 50%;
+	--x: 50%; --letter-outline: 0 0 #0000;
 	position: absolute; left: var(--x); bottom: max(8%, calc(var(--controls, 0px) + 12px));
 	transform: translateX(-50%); pointer-events: auto;
 	transition: bottom 0.35s ease, left 0.35s ease;
@@ -42,11 +42,11 @@ const STYLE = `
 	font: 500 var(--cue-size, 28px) / 1.3 var(--cue-font, system-ui, sans-serif);
 	white-space: pre-wrap;
 }
-/* Фон плашки (27f): без фона, обводка букв, полупрозрачный (по умолчанию), чёрный. */
+/* Фон плашки (27f): без фона, обводка букв, полупрозрачный (по умолчанию), чёрный. Обводка — в
+   переменной: свечение слов и вспышка «+» рисуются вместе с ней, а не вместо неё (этап 34). */
 .cue[data-plate="none"], .cue[data-plate="outline"] { background: transparent; }
-.cue[data-plate="outline"] .lines, .cue[data-plate="outline"] .ru {
-	text-shadow: 0 0 3px #000, 0 0 2px #000, 0 1px 3px #000, 0 0 1px #000;
-}
+.cue[data-plate="outline"] { --letter-outline: 0 0 3px #000, 0 0 2px #000, 0 1px 3px #000, 0 0 1px #000; }
+.cue[data-plate="outline"] .lines, .cue[data-plate="outline"] .ru { text-shadow: var(--letter-outline); }
 .cue[data-plate="outline"] .busy { text-shadow: none; }
 .cue[data-plate="black"] { background: #000; }
 /* Размер плашки (27j): ширина — шире строки, буквы те же; высота — вверх, текст у низа. */
@@ -121,17 +121,19 @@ const STYLE = `
 .w:hover { background: rgba(37, 99, 235, 0.45); }
 /* Автосубтитры (этап 11c): ещё не сказанное слово приглушено, его знаки препинания — вместе с ним. */
 .w[data-ahead], .mark[data-ahead] { opacity: 0.45; }
-/* Идиомы от LLM (F2): тёплая подложка цвета перевода под всем отрезком, как подсветка под мышью. */
-.idiom { background: rgba(255, 233, 168, 0.42); border-radius: 4px; }
 /* Слова выражения под мышью (F5): подсвечены вместе, как слово под мышью. */
 .w[data-lit] { background: rgba(37, 99, 235, 0.45); }
-/* Сохранённые слова (F2, этап 17): зелёный текст, по всем сериям. */
-.w[data-saved] { color: #39ff8a; }
-/* Только что сохранили: слово загорается той же вспышкой, что и ✓. */
+/* Выделенные слова (этап 34) — цветом текста и мягким свечением. Идиомы от LLM (F2) — золотые, цвет
+   даёт idiomColor; свечение теплее текста: того же цвета оно на чёрном уходит в хаки. Сохранённые
+   слова (этап 17) — зелёные по всем сериям, и внутри идиомы тоже. */
+.idiom .w { color: var(--idiom, #ffc83d); --glow: rgb(255, 180, 40); }
+.w[data-saved] { color: #39ff8a; --glow: rgba(57, 255, 138, 0.9); }
+.idiom .w, .w[data-saved] { text-shadow: var(--letter-outline), 0 0 0.5em var(--glow); }
+/* Только что сохранили: слово загорается той же вспышкой, что и ✓. Идиома сама не вспыхивает: она
+   известна заранее, а вспышка — ответ на «+». */
 .w[data-saved][data-fresh] { animation: word-saved 0.9s ease-out; }
 @keyframes word-saved {
-	from { color: #fff; text-shadow: 0 0 16px rgba(57, 255, 138, 0.95); }
-	to { color: #39ff8a; text-shadow: 0 0 0 rgba(57, 255, 138, 0); }
+	from { color: #fff; text-shadow: var(--letter-outline), 0 0 16px rgba(57, 255, 138, 0.95); }
 }
 /* Жирность — у текста, а не у плашки (этап 33): попап слова живёт в плашке и стал бы жирным. */
 .lines { font-weight: var(--cue-weight, 500); user-select: none; -webkit-user-select: none; }

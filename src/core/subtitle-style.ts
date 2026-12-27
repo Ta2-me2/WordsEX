@@ -213,6 +213,16 @@ export function hexToHsv(hex: string): Hsv {
 	return { h, s: max ? d / max : 0, v: max };
 }
 
+/**
+ * Цвет идиомы в реплике (этап 34): золото. У жёлтых субтитров оно слилось бы с остальным текстом —
+ * там оранжевый.
+ */
+export function idiomColor(cue: string): string {
+	const { h, s, v } = hexToHsv(cue);
+	const yellow = h >= 40 && h <= 70 && s > 0.4 && v > 0.5;
+	return yellow ? "#ff8a1f" : "#ffc83d";
+}
+
 export interface SubtitleStyleControl {
 	style: ReadonlySignal<SubtitleStyle>;
 	/** Меняет сразу на вкладке; в хранилище — чуть погодя, чтобы ползунок не писал на каждый пиксель. */

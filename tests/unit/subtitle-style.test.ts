@@ -5,6 +5,7 @@ import {
 	diskToSv,
 	hexToHsv,
 	hsvToHex,
+	idiomColor,
 	loadSubtitleStyle,
 	parseStyle,
 	SUBTITLE_STYLE_KEY,
@@ -53,6 +54,28 @@ describe("стиль субтитров", () => {
 		expect(hsvToHex({ h: 240, s: 0.5, v: 1 })).toBe("#8080ff");
 		for (const hex of ["#ffe9a8", "#39ff8a", "#123456", "#ffffff"])
 			expect(hsvToHex(hexToHsv(hex))).toBe(hex);
+	});
+
+	it("цвет выражения (этап 34) — золото; у жёлтых субтитров — оранжевый, иначе сольётся", () => {
+		for (const cue of [
+			"#ffffff",
+			"#cccccc",
+			"#000000",
+			"#ffe9a8",
+			"#ff8a1f",
+			"#39ff8a",
+			"#4f7cff",
+		])
+			expect(idiomColor(cue), cue).toBe("#ffc83d");
+		for (const cue of [
+			"#ffff00",
+			"#ffe45c",
+			"#ffd84d",
+			"#f5c518",
+			"#ffc83d",
+			"#ffb300",
+		])
+			expect(idiomColor(cue), cue).toBe("#ff8a1f");
 	});
 
 	it("правка — сразу на вкладке, в хранилище — одной записью после паузы", async () => {

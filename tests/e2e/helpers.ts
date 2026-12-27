@@ -692,7 +692,11 @@ async function fakeCloudApi(
 			for (let i = 0; i < words.length; i += 10) {
 				const said = words.slice(i, i + 10).join(" ");
 				const en = `${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
-				phrases.push({ text: en, ru: `${wire.prefix}: ${en}`, idioms: [] });
+				phrases.push({
+					text: en,
+					ru: `${wire.prefix}: ${en}`,
+					idioms: options.idioms?.(en) ?? [],
+				});
 			}
 			text = JSON.stringify({
 				phrases: options.misalign

@@ -86,7 +86,7 @@ Small things you might not find on your own.
 | Hover over a blurred translation | It becomes readable. To always show or hide it, go to **Settings → Subtitles** |
 | Select several words with the mouse | Translate the whole phrase |
 | Click the AI's answer | Ask a follow-up question about the line |
-| Look for words with a warm background | These are idioms. Hover to see what the whole expression means |
+| Look for golden words | These are idioms. Hover to see what the whole expression means |
 
 **In the side panel**
 

@@ -7,6 +7,14 @@ import { unzipSync } from "fflate";
 import { UI_LANGS } from "../../src/core/i18n";
 import { deckFullName } from "../../src/core/outbox";
 import type { PracticeRow } from "../../src/core/practice/memory";
+import {
+	DEFAULT_STYLE,
+	FONTS,
+	type FontId,
+	PLATES,
+	type PlateId,
+	SUBTITLE_STYLE_KEY,
+} from "../../src/core/subtitle-style";
 import { syntheticSnapshot } from "../../tools/fake-bridge/snapshot";
 import {
 	AUTOPLAY,
@@ -2754,6 +2762,122 @@ const idiomWords = (page: Page) =>
 	page.locator("#words-ex-overlay .w[data-idiom]");
 const litWords = (page: Page) => page.locator("#words-ex-overlay .w[data-lit]");
 
+// Этап 34: выражение — золотой текст, сохранённое слово — зелёный; оба светятся.
+const GOLD = "rgb(255, 200, 61)";
+const WHITE = "rgb(255, 255, 255)";
+const GOLD_WORD = { color: GOLD, glow: "rgb(255, 180, 40)" };
+const GREEN_WORD = {
+	color: "rgb(57, 255, 138)",
+	glow: "rgba(57, 255, 138, 0.9)",
+};
+
+/**
+ * Как нарисовано слово: цвет, цвет свечения (`null` — не светится) и сколько у букв чёрных теней —
+ * обводка фона «Outline», их четыре.
+ */
+function lookOf(color: string, textShadow: string) {
+	const shadows = textShadow.match(/rgba?\([^)]*\)/g) ?? [];
+	return {
+		color,
+		glow: shadows.find((c) => !/^rgba?\(0, 0, 0/.test(c)) ?? null,
+		outline: shadows.filter((c) => c === "rgb(0, 0, 0)").length,
+	};
+}
+const wordLook = async (page: Page, text: string) => {
+	const [color = "", shadow = ""] = await word(page, text).evaluate((el) => {
+		const style = getComputedStyle(el);
+		return [style.color, style.textShadow];
+	});
+	return lookOf(color, shadow);
+};
+
+/** Оформление субтитров, как из меню по ПКМ: фон плашки, шрифт и цвет реплики. */
+async function chooseLook(
+	context: BrowserContext,
+	page: Page,
+	{
+		plate = DEFAULT_STYLE.plate,
+		font = DEFAULT_STYLE.cue.font,
+		color = DEFAULT_STYLE.cue.color,
+	}: { plate?: PlateId; font?: FontId; color?: string },
+) {
+	await storeSettings(context, {
+		[SUBTITLE_STYLE_KEY]: {
+			...DEFAULT_STYLE,
+			plate,
+			cue: { ...DEFAULT_STYLE.cue, font, color },
+		},
+	});
+	await expect
+		.poll(() =>
+			page
+				.getByTestId("cue")
+				.evaluate((el) => [
+					el.dataset.plate,
+					el.style.getPropertyValue("--cue-font"),
+					el.style.getPropertyValue("--cue-color"),
+				]),
+		)
+		.toEqual([plate, FONTS[font].family, color]);
+}
+
+// Вспышки слов реплики пишет сама страница, вместе с видом слова в их первый миг: до следующей
+// команды теста вспышка могла бы кончиться.
+type Flash = { word: string; color: string; shadow: string };
+const recordFlashes = (page: Page) =>
+	page.evaluate(() => {
+		const log: Flash[] = [];
+		(window as unknown as { __flashes: Flash[] }).__flashes = log;
+		document
+			.querySelector("#words-ex-overlay")
+			?.shadowRoot?.addEventListener("animationstart", (e) => {
+				const el = e.target as Element;
+				if (!el.matches(".w, .idiom")) return;
+				for (const animation of el.getAnimations()) animation.currentTime = 0;
+				const { color, textShadow } = getComputedStyle(el);
+				log.push({ word: el.textContent ?? "", color, shadow: textShadow });
+			});
+	});
+const flashes = async (page: Page) =>
+	(
+		await page.evaluate(
+			() => (window as unknown as { __flashes: Flash[] }).__flashes,
+		)
+	).map(({ word, color, shadow }) => ({ word, ...lookOf(color, shadow) }));
+
+/** Доля точек цвета `rgb` в рамке каждого слова реплики, по скриншоту `png` плашки. */
+const inkOf = (page: Page, png: Buffer, rgb: number[]) =>
+	page.getByTestId("cue").evaluate(
+		async (cue, { src, rgb }) => {
+			const image = new Image();
+			image.src = src;
+			await image.decode();
+			const ctx = new OffscreenCanvas(image.width, image.height).getContext(
+				"2d",
+			);
+			if (!ctx) throw new Error("нет холста");
+			ctx.drawImage(image, 0, 0);
+			const from = cue.getBoundingClientRect();
+			const share: Record<string, number> = {};
+			for (const el of cue.querySelectorAll(".w")) {
+				const r = el.getBoundingClientRect();
+				const { data } = ctx.getImageData(
+					r.x - Math.floor(from.x),
+					r.y - Math.floor(from.y),
+					r.width,
+					r.height,
+				);
+				let same = 0;
+				for (let k = 0; k < data.length; k += 4)
+					if (rgb.every((c, n) => Math.abs((data[k + n] ?? 0) - c) < 40))
+						same++;
+				share[el.textContent ?? ""] = same / (data.length / 4);
+			}
+			return share;
+		},
+		{ src: `data:image/png;base64,${png.toString("base64")}`, rgb },
+	);
+
 async function openIdiomsWithClaude(
 	context: BrowserContext,
 	id: string,
@@ -2776,18 +2900,15 @@ async function peekIdiomCue(page: Page, index: number) {
 	await expectPausedAtEnd(page, index);
 }
 
-test("идиомы на тёплой подложке: сплошная — одним отрезком, разорванная — без слова в разрыве; перезагрузка — из кэша, 0 запросов", async () => {
+test("идиомы золотые, без подложки: сплошная — одним отрезком, разорванная — без слова в разрыве; перезагрузка — из кэша, 0 запросов", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { api, page, logs } = await openIdiomsWithClaude(context, id);
 		await peekIdiomCue(page, 0);
 		await expect(idiomWords(page)).toHaveText(["pull", "it", "off"]);
 		const pieces = page.locator("#words-ex-overlay .idiom");
 		await expect(pieces).toHaveText(["pull it off"]);
-		expect(
-			await pieces
-				.first()
-				.evaluate((el) => getComputedStyle(el).backgroundColor),
-		).toBe("rgba(255, 233, 168, 0.42)");
+		await expect(pieces).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await expect(word(page, "it")).toHaveCSS("color", GOLD);
 		await peekIdiomCue(page, 1);
 		await expect(idiomWords(page)).toHaveText(["gave", "up"]);
 		await expect(pieces).toHaveText(["gave up"]);
@@ -2829,6 +2950,171 @@ test("наведение на «it» в «pull it off» показывает в�
 		await expect(page.getByTestId("idiom")).toHaveCount(0);
 		await expect(litWords(page)).toHaveCount(0);
 		expect(api).toMatchObject({ lookup: 0, explain: 0 });
+	});
+});
+
+// Скриншоты — в `.output/e2e-shots/34/`.
+const SHOTS_34 = resolve(".output/e2e-shots/34");
+
+test("Э34: золото одинаково видно на всех шрифтах и фонах; у жёлтых субтитров выражение оранжевое", async () => {
+	test.setTimeout(120_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openIdiomsWithClaude(context, id);
+		await peekIdiomCue(page, 0);
+		await expect(idiomWords(page)).toHaveText(["pull", "it", "off"]);
+		await page.mouse.move(5, 5);
+		const cue = page.getByTestId("cue");
+		// Те же слова без вида выражения — белые: золота должно быть столько же, сколько белого.
+		const plain = (on: boolean) =>
+			cue.evaluate((el, on) => {
+				const root = el.getRootNode() as ShadowRoot;
+				root.querySelector("#plain")?.remove();
+				if (!on) return;
+				const style = document.createElement("style");
+				style.id = "plain";
+				style.textContent =
+					".idiom .w { color: #fff !important; text-shadow: inherit !important; }";
+				root.append(style);
+			}, on);
+		const weak: string[] = [];
+		for (const [frame, back] of [
+			["dark", "#0b0b10"],
+			["light", "#86b4dc"],
+		] as const) {
+			await cue.evaluate((el, b) => {
+				const { host } = el.getRootNode() as ShadowRoot;
+				(host as HTMLElement).style.background = b;
+			}, back);
+			for (const plate of PLATES)
+				for (const font of Object.keys(FONTS) as FontId[]) {
+					await chooseLook(context, page, { plate, font });
+					const name = `${frame}-${plate}-${font}`;
+					const gold = await inkOf(
+						page,
+						await cue.screenshot({ path: `${SHOTS_34}/${name}.png` }),
+						[255, 200, 61],
+					);
+					await plain(true);
+					const white = await inkOf(
+						page,
+						await cue.screenshot(),
+						[255, 255, 255],
+					);
+					await plain(false);
+					for (const text of ["pull", "it", "off"]) {
+						const share = (gold[text] ?? 0) / (white[text] ?? 0);
+						if (!(share > 0.9 && share < 2))
+							weak.push(`${name} ${text}: ${share}`);
+					}
+					if (gold.We || gold.can) weak.push(`${name}: золото у «We can»`);
+				}
+		}
+		expect(weak).toEqual([]);
+
+		await chooseLook(context, page, { color: "#ffd84d" });
+		expect(await wordLook(page, "pull")).toEqual({
+			...GOLD_WORD,
+			color: "rgb(255, 138, 31)",
+			outline: 0,
+		});
+	});
+});
+
+test("Э34: выражение светится само, без вспышки; «+» — вспышка и зелёное свечение, ✓ — снова золото; обводка «Outline» на месте всё время", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openIdiomsWithClaude(context, id);
+		await recordFlashes(page);
+		const gold = { ...GOLD_WORD, outline: 4 };
+		const green = { ...GREEN_WORD, outline: 4 };
+		await peekIdiomCue(page, 0);
+		await chooseLook(context, page, { plate: "outline" });
+		for (const text of ["pull", "it", "off"])
+			expect(await wordLook(page, text)).toEqual(gold);
+		expect(await wordLook(page, "We")).toEqual({
+			color: WHITE,
+			glow: null,
+			outline: 4,
+		});
+		// Вторая фраза с выражением подряд.
+		await page.keyboard.press("Space");
+		await peekIdiomCue(page, 1);
+		await expect(idiomWords(page)).toHaveText(["gave", "up"]);
+		expect(await wordLook(page, "gave")).toEqual(gold);
+		expect(await flashes(page)).toEqual([]);
+
+		await word(page, "up").hover();
+		await expect(page.getByTestId("idiom")).toBeVisible(DICT_LOAD);
+		await add(page).click();
+		await expect(savedWords(page)).toHaveText(["gave", "up"]);
+		// Первый миг вспышки: слово белое, ореол зелёный, обводка букв не пропала.
+		const flash = {
+			color: WHITE,
+			glow: "rgba(57, 255, 138, 0.95)",
+			outline: 4,
+		};
+		await expect
+			.poll(() => flashes(page))
+			.toEqual([
+				{ word: "gave", ...flash },
+				{ word: "up", ...flash },
+			]);
+		await expect.poll(() => wordLook(page, "gave")).toEqual(green);
+		await expect.poll(() => wordLook(page, "up")).toEqual(green);
+
+		await added(page).click();
+		await expect(savedWords(page)).toHaveCount(0);
+		expect(await wordLook(page, "gave")).toEqual(gold);
+		expect(await flashes(page)).toHaveLength(2);
+	});
+});
+
+test("Э34: слово из Words внутри выражения — зелёное, остальные золотые; под мышью — синяя подложка; ещё не сказанное приглушено", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await importKnownPack(panel, wordsPack([{ term: "pull" }]));
+		await panel.close();
+		const { page } = await openIdiomsWithClaude(context, id, {
+			idioms: (line) =>
+				line.startsWith("So we")
+					? [{ expr: "went down", meaning: "спустились" }]
+					: IDIOM_TABLE(line),
+		});
+		await peekIdiomCue(page, 0);
+		await expect(savedWords(page)).toHaveText(["pull"], DICT_LOAD);
+		const gold = { ...GOLD_WORD, outline: 0 };
+		const look = async () => [
+			await wordLook(page, "pull"),
+			await wordLook(page, "it"),
+			await wordLook(page, "off"),
+		];
+		const both = [{ ...GREEN_WORD, outline: 0 }, gold, gold];
+		expect(await look()).toEqual(both);
+		await word(page, "it").hover();
+		await expect(litWords(page)).toHaveText(["pull", "it", "off"]);
+		for (const text of ["pull", "it", "off"])
+			await expect(word(page, text)).toHaveCSS(
+				"background-color",
+				"rgba(37, 99, 235, 0.45)",
+			);
+		expect(await look()).toEqual(both);
+		await page.close();
+
+		// Автосубтитры: «went» сказано в 1600 мс, «down» — в 1900 мс.
+		const asr = await openFakeYoutube(context, false, ASR);
+		await setPower(asr.page, true, "always");
+		await expect
+			.poll(() => asr.logs.join("\n"))
+			.toContain("перевод youtube:e2asr:en.asr: из кэша 0, переведено 2");
+		await asr.page
+			.locator("video")
+			.evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(asr.page, 1750);
+		await expect(idiomWords(asr.page)).toHaveText(["went", "down"]);
+		await expect(word(asr.page, "down")).toHaveCSS("opacity", "0.45");
+		await expect(word(asr.page, "went")).toHaveCSS("opacity", "1");
+		expect(await wordLook(asr.page, "went")).toEqual(gold);
+		expect(await wordLook(asr.page, "down")).toEqual(gold);
 	});
 });
 
