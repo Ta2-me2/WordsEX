@@ -823,14 +823,535 @@ test("↑ в «на слух»: перевод показанной фразы, 
 	});
 });
 
-test("↑ в «на слух» без показанной фразы ничего не делает и сайту не уходит", async () => {
+// Этап 35: подсказка по ↑ «на слух». Обещание — фильм не останавливается: считаем паузы и
+// перемотки самого `<video>`, а не то, что думает расширение.
+// Кадр показывают чуть раньше, чем до него дойдёт `currentTime`: 5999 вместо 6000.
+const FRAME_MS = 50;
+const watchVideo = (page: Page) =>
+	page.locator("video").evaluate(async (v: HTMLVideoElement) => {
+		// Событие `seeking` от `setTime` приходит позже самой перемотки: его не считаем.
+		while (v.seeking) await new Promise((done) => setTimeout(done, 10));
+		const seen = { pauses: 0, seeks: 0 };
+		(window as unknown as { __film: typeof seen }).__film = seen;
+		v.addEventListener("pause", () => seen.pauses++);
+		v.addEventListener("seeking", () => seen.seeks++);
+	});
+const film = (page: Page) =>
+	page.evaluate(
+		() =>
+			(window as unknown as { __film: { pauses: number; seeks: number } })
+				.__film,
+	);
+
+// Что говорят сейчас — серая строка под прошлой фразой.
+const liveText = (page: Page) => page.getByTestId("live");
+// Верх прошлой фразы на экране: её читают, она не должна прыгать.
+const topOf = (page: Page) =>
+	cueText(page).evaluate((el) => el.getBoundingClientRect().top);
+// Карусель доехала: фраза на месте, уехавшей больше нет.
+const settled = async (page: Page) => {
+	await expect(
+		page.locator("#words-ex-overlay :is([data-moving], [data-ghost])"),
+	).toHaveCount(0);
+};
+// Пока перевод готовится, под ним полоса: с ней плашка выше. Место меряем после.
+const translatedAll = (logs: string[], n: number) =>
+	expect
+		.poll(() => logs.join("\n"), { timeout: 30_000 })
+		.toContain(`переведено ${n}`);
+
+test("Э35, ↑: прошлая фраза с переводом, под ней — что говорят сейчас; прошлая стоит на месте; ни паузы, ни перемотки; фраза в дневнике", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await translatedAll(logs, 5);
+		await setTime(page, 6200);
+		await watchVideo(page);
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText(["Second line."]);
+		await expect(ruText(page)).toHaveText(["ru: Second line."]);
+		await expect(liveText(page)).toHaveCount(0);
+		const top = await topOf(page);
+		for (const [text, ms] of [
+			["Third line.", 7000],
+			["Fourth line.", 10_000],
+		] as const) {
+			await expect(liveText(page)).toHaveText([text], { timeout: 10_000 });
+			expect((await state(page)).ms).toBeGreaterThanOrEqual(ms - FRAME_MS);
+			// Вторую читают на том же месте; перевод — только у неё.
+			await expect(cueText(page)).toHaveText(["Second line."]);
+			await expect(ruText(page)).toHaveText(["ru: Second line."]);
+			expect(await topOf(page)).toBeCloseTo(top, 0);
+		}
+		// Срок вышел, а четвёртую ещё говорят: текст уходит после неё.
+		await expect(cueText(page)).toHaveCount(0, { timeout: 10_000 });
+		await expect(liveText(page)).toHaveCount(0);
+		const after = await state(page);
+		expect(after.ms).toBeGreaterThanOrEqual(12_000 - FRAME_MS);
+		expect(after.paused).toBe(false);
+		expect(await film(page)).toEqual({ pauses: 0, seeks: 0 });
+		expect(await siteKeys(page)).not.toContain("ArrowUp");
+
+		await expect.poll(() => peekCounts(context)).toEqual({ "Second line.": 1 });
+		const panel = await openEpisodePanel(context, id, "youtube:e2e");
+		await expect(panel.getByTestId("peek-text")).toHaveText(["Second line."]);
+	});
+});
+
+test("Э35, ↑ посреди фразы: крупно прошлая; ещё раз ↑ — фраза раньше вместо неё; ↓ — к той, что говорят сейчас; ← — подсмотр с паузой", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await translatedAll(logs, 5);
+		await setTime(page, 7300);
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText(["Second line."]);
+		await expect(liveText(page)).toHaveText(["Third line."]);
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText(["First line."]);
+		await expect(ruText(page)).toHaveText(["ru: First line."]);
+		await expect(liveText(page)).toHaveText(["Third line."]);
+		await page.keyboard.press("ArrowDown");
+		await expect(cueText(page)).toHaveText(["Third line."]);
+		await expect(ruText(page)).toHaveText(["ru: Third line."]);
+		await expect(liveText(page)).toHaveCount(0);
+		expect((await state(page)).paused).toBe(false);
+		await page.keyboard.press("ArrowUp");
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText(["First line."]);
+		await page.keyboard.press("ArrowLeft");
+		await expectPausedAtEnd(page, 0);
+		await expect(cueText(page)).toHaveText(["First line."]);
+		await expect(ruText(page)).toHaveText(["ru: First line."]);
+		await expect(liveText(page)).toHaveCount(0);
+	});
+});
+
+// Где фразы в середине пути: анимации останавливаем на `ms` и смотрим центры — px от центра плеера.
+const midway = (page: Page, ms: number) =>
+	page.evaluate((at) => {
+		const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+		const player = document.getElementById("movie_player");
+		if (!root || !player) throw new Error("нет плеера");
+		for (const a of root.getAnimations())
+			if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) {
+				a.pause();
+				a.currentTime = at;
+			}
+		const box = player.getBoundingClientRect();
+		const x = (el: Element | null | undefined) => {
+			if (!el) return null;
+			const { left, width } = el.getBoundingClientRect();
+			return Math.round(left + width / 2 - box.left - box.width / 2);
+		};
+		const seen = {
+			comes: x(root.querySelector(".cue:not([data-ghost]) .lines")),
+			leaves: x(root.querySelector(".cue[data-ghost] .lines")),
+			live: x(root.querySelector(".live")),
+		};
+		for (const a of root.getAnimations())
+			if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition))
+				a.finish();
+		return seen;
+	}, ms);
+
+test("Э35, карусель: ↑ — фраза уезжает вправо, ранняя приезжает слева; ↓ — уезжает влево; строка под ней стоит", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await translatedAll(logs, 5);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 7300);
+		// Замедляем движение: иначе на занятой машине карусель доедет до замера.
+		const cdp = await context.newCDPSession(page);
+		await cdp.send("Animation.enable");
+		const pace = (playbackRate: number) =>
+			cdp.send("Animation.setPlaybackRate", { playbackRate });
+		await pace(0.05);
+		const turn = async (key: string) => {
+			await page.keyboard.press(key);
+			await expect(page.locator("#words-ex-overlay [data-moving]")).toHaveCount(
+				1,
+			);
+			return midway(page, 120);
+		};
+		// Первое ↑: прошлая приезжает слева, уезжать нечему.
+		const first = await turn("ArrowUp");
+		expect(first.comes).toBeLessThan(-30);
+		expect(first.leaves).toBeNull();
+		expect(first.live).toBe(0);
+		await settled(page);
+		const back = await turn("ArrowUp");
+		expect(back.comes).toBeLessThan(-30);
+		expect(back.leaves).toBeGreaterThan(30);
+		expect(back.live).toBe(0);
+		await settled(page);
+		await expect(cueText(page)).toHaveText(["First line."]);
+		// ↓: прежняя — влево, а та, что говорят сейчас, поднимается снизу и вбок не едет.
+		const forward = await turn("ArrowDown");
+		expect(forward.comes).toBe(0);
+		expect(forward.leaves).toBeLessThan(-30);
+		await settled(page);
+		await expect(cueText(page)).toHaveText(["Third line."]);
+		await pace(1);
+		// Нажали быстро несколько раз: в конце одна фраза на своём месте.
+		for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowUp");
+		await settled(page);
+		await expect(cueText(page)).toHaveText(["First line."]);
+		expect((await midway(page, 0)).comes).toBe(0);
+	});
+});
+
+/** Летящие слова: верх и кегль на глаз — px экрана. */
+const flying = (page: Page) =>
+	page.evaluate(() => {
+		const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+		const box = (el: Element | null | undefined) =>
+			el?.getBoundingClientRect() ?? null;
+		const words = [
+			...(root?.querySelectorAll(
+				".cue[data-ghost] > :is(.lines, .live) > span",
+			) ?? []),
+		];
+		const first = box(words[0]?.querySelector(".w"));
+		const seen = (el: Element | null | undefined) =>
+			el ? Number(getComputedStyle(el).opacity) : null;
+		return {
+			text: words.map((w) => w.textContent),
+			first: first && {
+				left: first.left,
+				top: first.top,
+				height: first.height,
+			},
+			big: seen(root?.querySelector(".cue:not([data-ghost]) .lines")),
+			small: seen(root?.querySelector(".cue:not([data-ghost]) .live")),
+		};
+	});
+const firstWord = (page: Page, row: ".lines" | ".live") =>
+	page.evaluate((selector) => {
+		const word = document
+			.querySelector("#words-ex-overlay")
+			?.shadowRoot?.querySelector(`.cue:not([data-ghost]) ${selector} .w`);
+		if (!word) throw new Error("нет слова");
+		const { left, top, height } = word.getBoundingClientRect();
+		return { left, top, height };
+	}, row);
+
+test("Э35, ↓: нижняя строка поднимается на место крупной, ↑ — опускается обратно; слова не гаснут и не прыгают", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context);
+		await translatedAll(logs, 5);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 7300);
+		await page.keyboard.press("ArrowUp");
+		await settled(page);
+		const cdp = await context.newCDPSession(page);
+		await cdp.send("Animation.enable");
+		const pace = (playbackRate: number) =>
+			cdp.send("Animation.setPlaybackRate", { playbackRate });
+		const near = (
+			a: { left: number; top: number; height: number } | null,
+			b: { left: number; top: number; height: number },
+			px: number,
+		) => {
+			if (!a) throw new Error("слова не летят");
+			for (const side of ["left", "top", "height"] as const)
+				expect(Math.abs(a[side] - b[side]), side).toBeLessThan(px);
+		};
+		for (const [key, from, to] of [
+			["ArrowDown", ".live", ".lines"],
+			["ArrowUp", ".lines", ".live"],
+		] as const) {
+			const start = await firstWord(page, from);
+			await pace(0.01);
+			await page.keyboard.press(key);
+			const early = await flying(page);
+			expect(early.text).toEqual(["Third", "line", "."]);
+			near(early.first, start, 3);
+			// Настоящая строка на это время не видна: слово на экране одно.
+			expect(to === ".lines" ? early.big : early.small).toBe(0);
+			const end = await firstWord(page, to);
+			expect(Math.abs(end.top - start.top)).toBeGreaterThan(15);
+			// У самого конца летящее слово — ровно на своём месте.
+			await page.evaluate(() => {
+				const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+				for (const a of root?.getAnimations() ?? []) {
+					a.pause();
+					a.currentTime = Number(a.effect?.getComputedTiming().endTime) - 0.1;
+				}
+			});
+			near((await flying(page)).first, end, 1);
+			await page.evaluate(() => {
+				const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+				for (const a of root?.getAnimations() ?? []) a.finish();
+			});
+			await pace(1);
+			await settled(page);
+			const landed = await flying(page);
+			expect(landed.text).toEqual([]);
+			expect(landed.big).toBe(1);
+		}
+		await expect(cueText(page)).toHaveText(["Second line."]);
+		await expect(liveText(page)).toHaveText(["Third line."]);
+		// Нажали, пока летит: в конце всё на местах.
+		await page.keyboard.press("ArrowDown");
+		await page.keyboard.press("ArrowUp");
+		await page.keyboard.press("ArrowDown");
+		await settled(page);
+		await expect(cueText(page)).toHaveText(["Third line."]);
+		await expect(ruText(page)).toHaveText(["ru: Third line."]);
+		expect((await flying(page)).big).toBe(1);
+	});
+});
+
+test("Э35, ↑: слова нижней строки светлеют, когда их говорят, и без точных времён; прошлая вся светлая", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context);
-		await setTime(page, 2000);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 7050);
 		await page.keyboard.press("ArrowUp");
-		await expect(page.locator("#words-ex-overlay .cue")).toHaveCount(0);
-		expect(await siteKeys(page)).not.toContain("ArrowUp");
-		expect((await state(page)).paused).toBe(false);
+		await expect(liveText(page)).toHaveText("Third line.");
+		await expect(liveText(page).locator(".w[data-ahead]")).toHaveText(["line"]);
+		await expect(cueText(page).locator(".w[data-ahead]")).toHaveCount(0);
+		await setTime(page, 8000);
+		await expect(liveText(page).locator(".w[data-ahead]")).toHaveCount(0);
+	});
+});
+
+// Оформление со снимка пользователя (27.12.2026): Netflix 36 px без подложки, плеер 1075×605.
+// Первая проба в нём заняла 47 % высоты кадра и закрыла лицо.
+const SHOT_STYLE = {
+	cue: { size: 36, font: "netflix", color: "#ffffff" },
+	ru: { size: 17, font: "system", color: "#ffe9a8" },
+	plate: "outline",
+};
+/** Подсказка глазами: верх, низ и кегль каждого текста, плеер — px. */
+const hintLook = (page: Page) =>
+	page.evaluate(() => {
+		const root = document.querySelector("#words-ex-overlay")?.shadowRoot;
+		const player = document.getElementById("movie_player");
+		const look = (selector: string) => {
+			const el = root?.querySelector(selector);
+			if (!el) return null;
+			const { top, bottom, left, right } = el.getBoundingClientRect();
+			const { fontSize, lineHeight, paddingTop } = getComputedStyle(el);
+			const text = bottom - top - 2 * Number.parseFloat(paddingTop);
+			return {
+				...{ top, bottom, left, right, text: el.textContent },
+				size: Number.parseFloat(fontSize),
+				rows: Math.round(text / Number.parseFloat(lineHeight)),
+			};
+		};
+		const [asked, ru, live] = [look(".lines"), look(".ru"), look(".live")];
+		if (!asked || !ru || !live || !player) throw new Error("нет подсказки");
+		return { asked, ru, live, player: player.getBoundingClientRect().toJSON() };
+	});
+
+test("Э35, ↑: настоящие автосубтитры в оформлении пользователя — не выше четверти кадра, прошлая крупнее текущей и не прыгает", async () => {
+	test.setTimeout(90_000);
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [SUBTITLE_STYLE_KEY]: SHOT_STYLE });
+		const { page, logs } = await openFakeYoutube(context, false, LINES);
+		await page.setViewportSize({ width: 1200, height: 800 });
+		await playerSize(page, 1075, 605);
+		await setPower(page, true);
+		await translatedAll(logs, REAL_PHRASES.length);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		const last = REAL_PHRASES.length - 1;
+		for (let k = 1; k < last; k += 9) {
+			const [asked, live] = [REAL_PHRASES[k - 1], REAL_PHRASES[k]];
+			if (!asked || !live) throw new Error("нет фразы");
+			// Прошлую подсказку убирает перемотка.
+			await setTime(page, (live.startMs + 9000) % 18_000);
+			await expect(cueText(page)).toHaveCount(0);
+			await setTime(page, live.startMs + 4);
+			await expect
+				.poll(async () => Math.round((await state(page)).ms - live.startMs))
+				.toBe(4);
+			await page.keyboard.press("ArrowUp");
+			await expect(liveText(page)).toHaveText(live.text);
+			const look = await hintLook(page);
+			expect(look.asked.text).toBe(asked.text);
+			const { top, height, left, right, bottom } = look.player;
+			const share = (look.live.bottom - look.asked.top) / height;
+			expect(share, asked.text).toBeLessThan(0.25);
+			expect(look.asked.top - top, asked.text).toBeGreaterThan(height * 0.6);
+			expect(look.live.bottom).toBeLessThan(bottom);
+			// Порядок: прошлая, её перевод, текущая — и друг на друга не заходят.
+			expect(look.ru.top).toBeGreaterThanOrEqual(look.asked.bottom);
+			expect(look.live.top).toBeGreaterThan(look.ru.bottom);
+			expect(look.asked.size / look.live.size).toBeCloseTo(1.5, 1);
+			expect(look.asked.rows, asked.text).toBeLessThanOrEqual(2);
+			expect(look.live.rows, live.text).toBe(1);
+			expect(look.live.left).toBeGreaterThanOrEqual(left);
+			expect(look.live.right).toBeLessThanOrEqual(right);
+			// Пошла следующая: сменилась только нижняя строка.
+			const next = REAL_PHRASES[k + 1];
+			if (!next) continue;
+			await setTime(page, next.startMs + 4);
+			await expect(liveText(page)).toHaveText(next.text);
+			const then = await hintLook(page);
+			expect(then.asked.text).toBe(asked.text);
+			expect(then.asked.top).toBe(look.asked.top);
+			expect(then.live.top).toBe(look.live.top);
+		}
+	});
+});
+
+test("Э35, ↑: длинная текущая фраза в узком плеере — вниз второй строкой; прошлая стоит", async () => {
+	const size = (i: number) => REAL_PHRASES[i]?.text.length ?? 0;
+	const long = REAL_PHRASES.findIndex(
+		(_, i) => size(i) > 78 && size(i - 1) < 40,
+	);
+	const [asked, live] = [REAL_PHRASES[long - 2], REAL_PHRASES[long]];
+	const between = REAL_PHRASES[long - 1];
+	if (!asked || !live || !between) throw new Error("нет фразы");
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { [SUBTITLE_STYLE_KEY]: SHOT_STYLE });
+		const { page, logs } = await openFakeYoutube(context, false, LINES);
+		await playerSize(page, 640, 360);
+		await setPower(page, true);
+		await translatedAll(logs, REAL_PHRASES.length);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, between.startMs + 4);
+		await page.keyboard.press("ArrowUp");
+		await expect(liveText(page)).toHaveText(between.text);
+		const before = await hintLook(page);
+		await setTime(page, live.startMs + 4);
+		await expect(liveText(page)).toHaveText(live.text);
+		const after = await hintLook(page);
+		expect([before.live.rows, after.live.rows]).toEqual([1, 2]);
+		expect(after.asked.text).toBe(asked.text);
+		expect(after.asked.top).toBe(before.asked.top);
+		expect(after.live.top).toBe(before.live.top);
+		expect(after.live.bottom).toBeLessThanOrEqual(after.player.bottom);
+	});
+});
+
+test("Э35, ↑: мышь на словах прошлой и текущей фразы — пауза и перевод слова, ушла — фильм дальше", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await setTime(page, 3200);
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText("Tyler ran away.");
+		await expect(liveText(page)).toContainText("Is a test", {
+			timeout: 10_000,
+		});
+		const meaning = popup(page).locator(".ru-word").first();
+		await watchVideo(page);
+		await word(page, "ran").hover();
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(meaning).toHaveText("бегать");
+		// От прошлой фразы к текущей мышь идёт через щель между ними: фильм не дёргается.
+		const to = await word(page, "test").boundingBox();
+		if (!to) throw new Error("нет слова");
+		await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+			steps: 25,
+		});
+		// Слово текущей фразы: у неё свои номера слов, попап — её.
+		await expect(popup(page)).toHaveAttribute("data-word", "test");
+		await expect(popup(page)).toHaveAttribute("data-state", "words", DICT_LOAD);
+		await expect(meaning).not.toHaveText("бегать");
+		expect(await film(page)).toEqual({ pauses: 1, seeks: 0 });
+		// «+» сохраняет слово с его фразой, а не с прошлой.
+		await add(page).click();
+		await expect(added(page)).toBeVisible();
+		expect((await readWords(context))[0]).toMatchObject({
+			term: "test",
+			example: expect.stringContaining("Is a test."),
+		});
+		// Протяжка по текущей фразе выделяет её слова, а не слова прошлой с теми же номерами.
+		await word(page, "Is").hover();
+		await page.mouse.down();
+		await word(page, "test").hover();
+		await page.mouse.up();
+		await expect(popup(page)).toHaveAttribute("data-word", "Is a test");
+		await leaveCue(page);
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await expect(cueText(page)).toHaveCount(0, { timeout: 10_000 });
+	});
+});
+
+test("Э35, ↑ ещё раз: слова новой фразы живые — сохранённое зелёное; в серой строке цвета нет", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context, true, SAVED_VIDEO);
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await setTime(page, 6200);
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText("They run every day.");
+		await saveWord(page, "run");
+		await expect(savedWords(page)).toHaveText(["run"]);
+		await leaveCue(page);
+		await page.keyboard.press("ArrowUp");
+		await settled(page);
+		await expect(cueText(page)).toHaveText("Tyler ran away.");
+		await expect(liveText(page)).toHaveText("They run every day.");
+		await expect(savedWords(page)).toHaveText(["ran"]);
+		await word(page, "away").hover();
+		await expect(popup(page)).toHaveAttribute("data-word", "away");
+		// Мышь ушла на текущую фразу — цвет прошлой на месте.
+		await word(page, "every").hover();
+		await expect(popup(page)).toHaveAttribute("data-word", "every");
+		await expect(savedWords(page)).toHaveText(["ran"]);
+	});
+});
+
+test("Э35, ↑: плашку тащат — идёт за мышью, без прыжка на место строки под ней", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, true, WORDS_VIDEO);
+		await translatedAll(logs, 5);
+		// Двойник плеера низкий: плашка сразу у верха, вверх её не сдвинуть.
+		await page.locator("video").evaluate((v: HTMLVideoElement) => {
+			v.style.height = "560px";
+		});
+		await setTime(page, 3200);
+		await page.keyboard.press("ArrowUp");
+		await expect(ruText(page)).toBeVisible();
+		await settled(page);
+		const ru = await ruText(page).boundingBox();
+		if (!ru) throw new Error("нет перевода");
+		const [x, y] = [ru.x + ru.width / 2, ru.y + ru.height / 2];
+		// Мышь на тексте — фильм стоит, новых строк не будет.
+		await page.mouse.move(x, y);
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		const before = await cueBox(page);
+		await page.mouse.down();
+		await page.mouse.move(x - 100, y - 60, { steps: 8 });
+		await page.mouse.up();
+		await expect
+			.poll(async () => {
+				const now = await cueBox(page);
+				return [now.x - before.x, now.y - before.y].map(Math.round);
+			})
+			.toEqual([-100, -60]);
+	});
+});
+
+test("настройка «пауза после фразы»: снята в панели — ← ← повторяют с текстом только ту фразу, к которой пришли, фильм не встаёт", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { page } = await openFakeYoutube(context);
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await panel.getByRole("tab", { name: "Settings" }).click();
+		await expect(panel.getByTestId("phrase-pause")).toBeChecked();
+		await panel.getByTestId("phrase-pause").uncheck();
+		await waitStored(panel, { "words-ex:phrase-pause": false });
+		await panel.close();
+		await page.bringToFront();
+		await setTime(page, 8500);
+		await watchVideo(page);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Third line.");
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		// Третья — снова на слух, хотя мотали с неё.
+		await expect(cueText(page)).toHaveCount(0, { timeout: 10_000 });
+		await expect
+			.poll(async () => (await state(page)).ms, { timeout: 10_000 })
+			.toBeGreaterThan(10_500);
+		await expect(cueText(page)).toHaveCount(0);
+		expect(await film(page)).toEqual({ pauses: 0, seeks: 2 });
+		await expect
+			.poll(() => peekCounts(context))
+			.toEqual({ "Third line.": 1, "Second line.": 1 });
 	});
 });
 

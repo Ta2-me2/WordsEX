@@ -42,6 +42,8 @@ import {
 	loadDisplay,
 	loadHoverPause,
 	loadKnownHighlight,
+	loadPhrasePause,
+	PHRASE_PAUSE_KEY,
 } from "../core/display";
 import {
 	type EpisodeLang,
@@ -147,6 +149,9 @@ export default defineContentScript({
 		const hoverPause = loadHoverPause(extensionSettings(), (cb) =>
 			onSettingsChange([HOVER_PAUSE_KEY], cb),
 		);
+		const phrasePause = loadPhrasePause(extensionSettings(), (cb) =>
+			onSettingsChange([PHRASE_PAUSE_KEY], cb),
+		);
 		// Сохранённые слова: подсветка и ✓. Фон сообщает об изменениях ключом в storage.
 		const collection = createCollection({ store: db, lookup: db });
 		// Слова из Words (F10): только подсветка. Фон пишет KNOWN_KEY после импорта.
@@ -230,6 +235,7 @@ export default defineContentScript({
 			label: "YouTube, дорожка от людей или автосубтитры",
 			translation,
 			hoverPause,
+			phrasePause,
 			diary: db,
 			practice,
 			acceptKey: () => !practice.peek(),

@@ -214,8 +214,11 @@ export function lastEndedBefore(cues: readonly Cue[], ms: number): number {
 	return -1;
 }
 
-// Бинарный поиск: последняя фраза с `startMs ≤ ms`.
-function lastStartedAtOrBefore(cues: readonly Cue[], ms: number): number {
+/** Индекс последней фразы, начавшейся к моменту `ms` (`startMs ≤ ms`), или -1. Бинарный поиск. */
+export function lastStartedAtOrBefore(
+	cues: readonly Cue[],
+	ms: number,
+): number {
 	let lo = 0;
 	let hi = cues.length - 1;
 	let found = -1;

@@ -33,6 +33,26 @@ export function tokenTimes(
 	});
 }
 
+/** Сколько речи приходится на знак строки, если говорят неспешно. */
+const CHAR_MS = 90;
+/** Субтитр держится на экране чуть дольше речи. */
+const SPEECH_SHARE = 0.9;
+
+/**
+ * Время начала каждого токена на глаз — по месту слова в строке (этап 35). Точных времён нет у
+ * субтитров, написанных людьми: Netflix, часть YouTube. Короткую реплику, которая долго висит,
+ * договаривают раньше её конца.
+ */
+export function guessTimes({ text, startMs, endMs }: Cue): number[] {
+	const speech = Math.min(
+		(endMs - startMs) * SPEECH_SHARE,
+		text.length * CHAR_MS,
+	);
+	return tokenize(text).map(
+		(token) => startMs + (token.start / text.length) * speech,
+	);
+}
+
 /** Сколько токенов уже сказано к моменту `nowMs`: времена идут по порядку. */
 export function spokenCount(times: readonly number[], nowMs: number): number {
 	let n = 0;

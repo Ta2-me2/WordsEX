@@ -667,6 +667,52 @@ test("Netflix: ↑ в «на слух» показывает перевод фр
 	});
 });
 
+test("Netflix, Э35: ↑ — прошлая фраза с переводом и та, что говорят сейчас; плееру ни одной команды, фильм идёт", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeNetflix(context);
+		const live = page.getByTestId("live");
+		await expect.poll(() => logs.join("\n")).toContain("переведено 5");
+		await userSeek(page, 4300);
+		const seeks = (await pageValue<number[]>(page, "__apiSeeks")).length;
+		await page.locator("video").evaluate((v: HTMLVideoElement) => {
+			v.addEventListener("pause", () => v.setAttribute("data-paused", "1"));
+		});
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText("First line.");
+		await expect(live).toHaveText("Second line.");
+		await expect(live).toHaveText("Third line.", { timeout: 10_000 });
+		await expect(cueText(page)).toHaveText("First line.");
+		await expect(ruText(page)).toHaveText(["ru: First line."]);
+		await expect(cueText(page)).toHaveCount(0, { timeout: 10_000 });
+		expect((await state(page)).ms).toBeGreaterThanOrEqual(9000 - 50);
+		await expect(page.locator("video[data-paused]")).toHaveCount(0);
+		expect(await pageValue<number[]>(page, "__apiSeeks")).toHaveLength(seeks);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+		expect(await pageValue<string[]>(page, "__siteKeys")).not.toContain(
+			"ArrowUp",
+		);
+	});
+});
+
+test("Netflix, пауза после фразы выключена: ← через API плеера, в конце фразы не встаёт", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, { "words-ex:phrase-pause": false });
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		await page.keyboard.press("ArrowLeft");
+		await expect(cueText(page)).toHaveText("Second line.");
+		// Команда плееру идёт сообщением: текст появляется чуть раньше.
+		await expect
+			.poll(async () => (await pageValue<number[]>(page, "__apiSeeks")).at(-1))
+			.toBe(4000);
+		await expect(cueText(page)).toHaveCount(0, { timeout: 10_000 });
+		const { ms, paused } = await state(page);
+		expect(ms).toBeGreaterThanOrEqual(7000 - 50);
+		expect(paused).toBe(false);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
 test("Netflix: Claude переводит серию, ↑ показывает его перевод", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const api = await fakeClaudeApi(context);

@@ -62,6 +62,34 @@ export function loadHoverPause(
 	return enabled;
 }
 
+/**
+ * Пауза после фразы, к которой перешли ←, → или ↓ «на слух» (С1, этап 35): по умолчанию включена.
+ * Снята — фраза звучит ещё раз с текстом, и фильм идёт дальше сам.
+ */
+export const PHRASE_PAUSE_KEY = "words-ex:phrase-pause";
+
+/** Пауза после фразы включена, пока галочку не сняли явно. */
+export const isPhrasePause = (v: unknown) => v !== false;
+
+/** Настройка паузы после фразы на вкладке: сразу — включена, панель поменяла — на лету. */
+export function loadPhrasePause(
+	store: SettingsStore | null,
+	onChange?: (cb: () => void) => void,
+): ReadonlySignal<boolean> {
+	const enabled = signal(true);
+	if (!store) return enabled;
+	const read = () =>
+		store
+			.get(PHRASE_PAUSE_KEY)
+			.catch(() => undefined)
+			.then((saved) => {
+				enabled.value = isPhrasePause(saved);
+			});
+	void read();
+	onChange?.(() => void read());
+	return enabled;
+}
+
 /** Подсветка слов из Words зелёным (F10, 26.11.2026): в Words тысячи слов — почти всё зелёное. */
 export const KNOWN_HIGHLIGHT_KEY = "words-ex:known-highlight";
 

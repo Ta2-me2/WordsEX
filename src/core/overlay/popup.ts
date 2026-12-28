@@ -39,6 +39,7 @@ import {
 } from "../translation";
 import { wordCard } from "../word-card";
 import { aimsAt, type Point } from "./aim";
+import type { WordHover } from "./Overlay";
 import type { ChatLine, ChatView, ExplainView, PopupView } from "./WordPopup";
 
 /** Попап слова (F5): словарь фона, перевод слова без статьи и объяснение реплики. */
@@ -59,6 +60,14 @@ export interface PopupWords {
 	knownHighlight?: ReadonlySignal<boolean>;
 }
 
+/** Слова одной из фраз плашки: наведение и какие подсвечены. */
+export interface PopupRow {
+	hover: WordHover;
+	lit: ReadonlySignal<ReadonlySet<number>>;
+	marked: ReadonlySignal<ReadonlySet<number>>;
+	flashed: ReadonlySignal<ReadonlySet<number>>;
+}
+
 /** Где лежат слова и попап. */
 export interface PopupStage {
 	/** Ряд слов: в нём ищутся `.w[data-i]`. */
@@ -72,7 +81,8 @@ export interface PopupStage {
 
 /** Плашка субтитров. */
 const CUE_STAGE: PopupStage = {
-	row: (el) => el.closest(".cue"),
+	// В подсказке по ↑ (этап 35) две фразы, и у каждой свои номера слов.
+	row: (el) => el.closest("[data-cue]") ?? el.closest(".cue"),
 	frame: (el) => el.closest(".cue"),
 	pop: (el) => el.closest(".cue")?.querySelector(".pop") ?? null,
 	below: (el) => el.closest(".cue")?.hasAttribute("data-high") ?? false,
@@ -102,7 +112,12 @@ export function createPopup(
 	idioms: ReadonlySignal<readonly Idiom[]>,
 	ruOf: (id: string) => string | undefined,
 	stage: PopupStage = CUE_STAGE,
+	/** Навели на слово другой фразы подсказки (этап 35): `shown` — теперь она. */
+	pick?: (cue: Cue) => void,
 ) {
+	/** Слово не той фразы, с которой попап работает сейчас. */
+	const isOther = (cue: Cue | undefined): cue is Cue =>
+		cue !== undefined && cue.id !== shown.peek()?.id;
 	const hovered = signal<{ i: number; left: number; top: number } | null>(null);
 	const articles = signal<Record<string, DictEntry[]> | null>(null);
 	// Строки переводчика для слов без статьи — на всю вкладку: имена повторяются. Ключ — пара и слово.
@@ -230,21 +245,21 @@ export function createPopup(
 			return;
 		}
 		const id = cue.id;
+		articlesOf(cue).then((found) => {
+			if (cueId === id) articles.value = found;
+		});
+	}
+	function articlesOf(cue: Cue): Promise<Record<string, DictEntry[]>> {
 		const lang = foreign.peek();
-		words.lookup
+		return words.lookup
 			.lookupWords(
 				tokenize(cue.text).map((token) => token.text),
 				...(lang ? [lang] : []),
 			)
-			.then(
-				(found) => {
-					if (cueId === id) articles.value = found;
-				},
-				(error: unknown) => {
-					console.warn("[Words EX] словарь не ответил", error);
-					if (cueId === id) articles.value = {};
-				},
-			);
+			.catch((error: unknown) => {
+				console.warn("[Words EX] словарь не ответил", error);
+				return {};
+			});
 	}
 
 	const saveOf = (lemmas: string[]) => {
@@ -381,9 +396,11 @@ export function createPopup(
 	});
 
 	// Сохранённые слова показанной реплики (F2): ждут статьи реплики — по ним леммы токенов.
-	const marked = computed((): ReadonlySet<number> => {
-		const cue = shown.value;
-		const found = articles.value;
+	const marked = computed(() => marksOf(shown.value, articles.value));
+	const marksOf = (
+		cue: Cue | null,
+		found: Record<string, DictEntry[]> | null,
+	): ReadonlySet<number> => {
 		// Сохранённые (Я8a) и известные из Words (Я7b) — языка дорожки.
 		const saved = savedOfLang(
 			words.collection?.saved.value ?? [],
@@ -395,7 +412,7 @@ export function createPopup(
 				: knownOfLang(words.known?.value ?? [], foreign.value ?? "en");
 		if (!cue || !found || (!saved.length && !known.length)) return NO_TOKENS;
 		return savedTokens(tokenize(cue.text), found, litWords(saved, known));
-	});
+	};
 
 	// Слова нет в словаре — один запрос переводчику на слово и пару за вкладку.
 	const asked = new Set<string>();
@@ -573,11 +590,23 @@ export function createPopup(
 			expanded.value = false;
 		}, CLOSE_MS);
 	};
-	/** `at` — где мышь: целится в открытый попап — переключение с задержкой. Клик — без неё. */
-	const enter = (i: number, el: HTMLElement, pressed = false, at?: Point) => {
+	/**
+	 * `at` — где мышь: целится в открытый попап — переключение с задержкой. Клик — без неё. `cue` —
+	 * чьё слово, когда фраз две.
+	 */
+	const enter = (
+		i: number,
+		el: HTMLElement,
+		pressed = false,
+		at?: Point,
+		cue?: Cue,
+	) => {
 		keep();
 		const drag = dragging.peek();
+		const other = isOther(cue);
 		if (drag && pressed) {
+			// Протяжка — внутри одной фразы.
+			if (other) return;
 			batch(() => {
 				selected.value = null;
 				expanded.value = false;
@@ -588,12 +617,12 @@ export function createPopup(
 		if (drag) dragging.value = null; // кнопку отпустили за плашкой
 		const sel = selected.peek();
 		// Мышь внутри выделения — попап словосочетания остаётся.
-		if (sel && i >= sel.from && i <= sel.to) return;
+		if (sel && !other && i >= sel.from && i <= sel.to) return;
 		if (sel) {
 			selected.value = null;
 			expanded.value = false;
 		}
-		if (hovered.peek()?.i === i) return;
+		if (!other && hovered.peek()?.i === i) return;
 		const pop = stage.pop(el)?.getBoundingClientRect();
 		if (
 			hovered.peek() &&
@@ -603,13 +632,14 @@ export function createPopup(
 			aimsAt(lastPoint, at, pop, stage.below(el))
 		) {
 			switching = setTimeout(() => {
-				if (el.isConnected) show(i, el);
+				if (el.isConnected) show(i, el, cue);
 			}, SWITCH_MS);
 			return;
 		}
-		show(i, el);
+		show(i, el, cue);
 	};
-	const show = (i: number, el: HTMLElement) => {
+	const show = (i: number, el: HTMLElement, cue?: Cue) => {
+		if (isOther(cue)) pick?.(cue);
 		expanded.value = false;
 		since = performance.now();
 		// Координаты — от плашки (`.cue`): попап лежит в ней. Рамки, а не `offsetTop`: у строчного
@@ -760,7 +790,7 @@ export function createPopup(
 				console.warn("[Words EX] слово не убралось", error),
 			);
 	};
-	return {
+	const popup = {
 		view,
 		lit,
 		marked,
@@ -810,7 +840,9 @@ export function createPopup(
 				dragging.value = null;
 				if (drag && drag.from !== drag.to) {
 					const { from, to } = span(drag);
-					select(from, to, cueEl);
+					const id = shown.peek()?.id;
+					const rows = [...cueEl.querySelectorAll<HTMLElement>("[data-cue]")];
+					select(from, to, rows.find((el) => el.dataset.cue === id) ?? cueEl);
 				}
 			},
 			leave,
@@ -819,6 +851,36 @@ export function createPopup(
 		/** Чат открыт: попап закреплён, видео держим на паузе. */
 		holding: computed(() => chatting.value !== null),
 	};
+	/** Одна из фраз плашки: слово под мышью переводит попап к ней, подсветка — только её. */
+	const row = (cue: Cue): PopupRow => {
+		const { hover } = popup;
+		const found = signal<Record<string, DictEntry[]> | null>(null);
+		if (!chromeOnly.peek())
+			articlesOf(cue).then((own) => {
+				found.value = own;
+			});
+		const only = (tokens: ReadonlySignal<ReadonlySet<number>>) =>
+			computed(() => (shown.value?.id === cue.id ? tokens.value : NO_TOKENS));
+		return {
+			lit: only(lit),
+			marked: computed(() => marksOf(cue, found.value)),
+			flashed: only(flashed),
+			hover: {
+				...hover,
+				enter: (i, el, pressed, at) => enter(i, el, pressed, at, cue),
+				down(i) {
+					if (isOther(cue)) pick?.(cue);
+					hover.down(i);
+				},
+				click(i, el) {
+					// Нажали на одной фразе, отпустили на другой — ничего не выделяем.
+					if (isOther(cue)) dragging.value = null;
+					else hover.click(i, el);
+				},
+			},
+		};
+	};
+	return { ...popup, row };
 }
 
 const span = (s: { from: number; to: number }) => ({

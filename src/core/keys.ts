@@ -1,7 +1,14 @@
 import type { NavKey } from "./navigation";
 
-/** Клавиши расширения: навигация F3 и E — режимы только этого видео (этап 27). */
+/**
+ * Клавиши расширения: навигация F3, E — режимы только этого видео (этап 27).
+ */
 export type Key = NavKey | "KeyE";
+
+const CODES: Record<string, Key> = {
+	ShiftRight: "ShiftRight",
+	KeyE: "KeyE",
+};
 
 const KEYS: Record<string, NavKey> = {
 	ArrowLeft: "ArrowLeft",
@@ -29,15 +36,17 @@ function isTyping(event: KeyboardEvent): boolean {
  */
 export function listenKeys(handle: (key: Key) => boolean): void {
 	const held = new Set<string>();
+	// Автоповтор, который гасим без действия.
+	const idle = (event: KeyboardEvent, key: Key) => {
+		if (!event.repeat || !held.has(event.code)) return false;
+		// ↑ держат — это одно нажатие: иначе подсказка с каждым повтором уходила бы на фразу назад.
+		return key === "ArrowUp";
+	};
 	const swallow = (event: KeyboardEvent) => {
-		// E — по физической клавише: на русской раскладке `key` = «у».
+		// E — по физической клавише: на русской раскладке это «у».
 		// Правый Shift — пауза и продолжение: всё управление под правой рукой (F3).
 		const rightShift = event.code === "ShiftRight";
-		const key = rightShift
-			? "ShiftRight"
-			: event.code === "KeyE"
-				? event.code
-				: KEYS[event.key];
+		const key = CODES[event.code] ?? KEYS[event.key];
 		if (!key || event.ctrlKey || event.metaKey || event.altKey) return false;
 		if ((event.shiftKey && !rightShift) || isTyping(event)) return false;
 		return key;
@@ -46,7 +55,8 @@ export function listenKeys(handle: (key: Key) => boolean): void {
 		"keydown",
 		(event) => {
 			const key = swallow(event);
-			if (!key || !handle(key)) return;
+			if (!key) return;
+			if (!idle(event, key) && !handle(key)) return;
 			held.add(event.code);
 			event.preventDefault();
 			event.stopImmediatePropagation();

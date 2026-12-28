@@ -1,5 +1,5 @@
 import type { Cue } from "./cues";
-import type { NavKey, Step } from "./navigation";
+import type { Effect, NavKey, Step } from "./navigation";
 
 // Дневник «не расслышал» (F7): какая фраза получает +1 и что уже звучало в этом просмотре.
 
@@ -67,7 +67,8 @@ export type Heard = ReturnType<typeof createHeard>;
 
 /**
  * Какая фраза получает +1 от этого нажатия (F7). В подсмотр с перемоткой ведут только ←/→/↓
- * в «на слух». → не записывает фразу, которая в этом просмотре ещё не звучала.
+ * в «на слух». → не записывает фразу, которая в этом просмотре ещё не звучала. Подсказка по ↑
+ * (этап 35) — тоже «не расслышал», хотя перемотки нет.
  */
 export function diaryCue(
 	key: NavKey,
@@ -75,9 +76,13 @@ export function diaryCue(
 	cues: readonly Cue[],
 	heard: Pick<Heard, "has">,
 ): Cue | null {
-	if (step.state.kind !== "peek") return null;
-	if (!step.effects.some((effect) => effect.type === "seek")) return null;
-	const cue = cues[step.state.index];
+	const { state, effects } = step;
+	const did = (type: Effect["type"]) => effects.some((e) => e.type === type);
+	const again =
+		(state.kind === "peek" || state.kind === "replay") && did("seek");
+	const hinted = state.kind === "hint" && did("hint");
+	if (!again && !hinted) return null;
+	const cue = cues[state.index];
 	if (!cue) return null;
 	return key === "ArrowRight" && !heard.has(cue) ? null : cue;
 }

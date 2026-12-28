@@ -9,6 +9,7 @@ import {
 	type Clock,
 	clockFrame,
 	clockSeek,
+	guessTimes,
 	tokenTimes,
 } from "./highlight";
 import {
@@ -21,6 +22,7 @@ import {
 import { type Key, listenKeys } from "./keys";
 import {
 	type Effect,
+	isGlance,
 	type NavState,
 	OFF,
 	onCues,
@@ -29,8 +31,10 @@ import {
 	onKey,
 	onMode,
 	onPower,
+	onRelease,
 	onReplay,
 	onReset,
+	type Turn,
 } from "./navigation";
 import type { PlayerControl, SubtitleSource } from "./ports";
 import type { PowerState } from "./power-state";
@@ -47,6 +51,11 @@ export interface OverlayControl {
 	hide(): void;
 	/** ↑: показать или скрыть перевод показанной фразы (F3). */
 	toggleReveal(): void;
+	/**
+	 * Подсказка по ↑ (этап 35): прошлая фраза с переводом, под ней — что говорят сейчас.
+	 * `turn` — перелистнули клавишей: прошлая фраза приезжает сбоку.
+	 */
+	showHint?(asked: HintCue, live: HintCue | null, turn?: Turn): void;
 	/** Родные субтитры сайта: видны, пока расширение выключено. */
 	setNative(visible: boolean): void;
 	/** Мышь пришла на субтитры (`true`) или ушла с них вместе с попапом. */
@@ -55,6 +64,14 @@ export interface OverlayControl {
 	onHold?(cb: (holding: boolean) => void): void;
 	/** Фразы дорожки и чья она: соседи и `usage` для слоя 2 попапа (этап 15). */
 	setContext?(context: SceneContext | null): void;
+}
+
+/** Фраза подсказки; `raw` — как у `show`. */
+export interface HintCue {
+	cue: Cue;
+	/** Когда говорят каждое слово: у автосубтитров точно, у остальных — на глаз. */
+	times: number[];
+	raw?: string;
 }
 
 /** Дорожка на вкладке для слоя 2 попапа: фразы после очистки и перенарезки. */
@@ -89,6 +106,8 @@ export function startSession(deps: {
 	>;
 	/** Пауза при наведении на субтитры в «всегда» (С2 п. 2); нет — включена. */
 	hoverPause?: ReadonlySignal<boolean>;
+	/** Пауза после фразы, к которой перешли клавишей «на слух» (С1); нет — включена. */
+	phrasePause?: ReadonlySignal<boolean>;
 	/** Дневник «не расслышал» (F7); нет — ничего не пишем. */
 	diary?: DiaryStore;
 	/** Брать ли клавиши этого документа; нет — берём всегда (Л4b: кадр перестал быть главным). */
@@ -138,6 +157,14 @@ export function startSession(deps: {
 		overlay.tick?.(clock.ms);
 	};
 
+	const hintCue = (cue: Cue): HintCue => ({
+		cue,
+		times: (asr && tokenTimes(cue, asr.words)) ?? guessTimes(cue),
+		raw: raws.get(cue.id),
+	});
+
+	const phrasePause = () => deps.phrasePause?.peek() ?? true;
+
 	const apply = (effects: Effect[]): boolean => {
 		let ours = false;
 		for (const effect of effects) {
@@ -156,6 +183,11 @@ export function startSession(deps: {
 					asr && tokenTimes(effect.cue, asr.words),
 					raws.get(effect.cue.id),
 				);
+			} else if (effect.type === "hint") {
+				// Подсказка идёт поверх фильма: слова светлеют по его времени, а не по прежней перемотке.
+				if (!clock.seek) tick({ ms: player.currentMs(), seek: null });
+				const { asked, live, turn } = effect;
+				overlay.showHint?.(hintCue(asked), live && hintCue(live), turn);
 			} else if (effect.type === "hide") overlay.hide();
 			else if (effect.type === "reveal") overlay.toggleReveal();
 		}
@@ -273,17 +305,21 @@ export function startSession(deps: {
 			if (effect.type === "pause") player.pause();
 			else player.play();
 	};
-	overlay.onHover?.((inside) =>
+	// Мышь на тексте: подсказка под ней не исчезает, даже если пауза при наведении выключена.
+	let reading = false;
+	overlay.onHover?.((inside) => {
+		reading = inside;
 		hoverStep(
 			inside
 				? hoverEnter(hover, {
-						always: state.kind === "follow",
+						// Подсказка (этап 35) — тоже текст поверх идущего фильма, как во «всегда».
+						always: state.kind === "follow" || isGlance(state),
 						playing: !player.paused(),
 						enabled: deps.hoverPause?.peek() ?? true,
 					})
 				: hoverLeave(hover, { paused: player.paused() }),
-		),
-	);
+		);
+	});
 
 	const press = (key: Key): boolean => {
 		if (practice.peek()) return false;
@@ -295,7 +331,14 @@ export function startSession(deps: {
 			translation?.gesture();
 			return true;
 		}
-		const step = onKey(state, key, player.currentMs(), cues, player.paused());
+		const step = onKey(
+			state,
+			key,
+			player.currentMs(),
+			cues,
+			player.paused(),
+			phrasePause(),
+		);
 		note(diaryCue(key, step, cues, heard));
 		return run(step);
 	};
@@ -307,7 +350,7 @@ export function startSession(deps: {
 	player.onFrame((mediaMs) => {
 		heard.frame(mediaMs);
 		tick(clockFrame(clock, mediaMs, performance.now()));
-		const step = onFrame(state, mediaMs, cues);
+		const step = onFrame(state, mediaMs, cues, reading);
 		const pausing = step.effects.some((e) => e.type === "pause");
 		const cue = state.kind === "peek" ? cues[state.index] : undefined;
 		run(step);
@@ -410,11 +453,11 @@ export function startSession(deps: {
 		replay(key, startMs) {
 			if (practice.peek() || key !== videoKey) return;
 			hover = hoverExternal();
-			run(onReplay(state, startMs, cues));
+			run(onReplay(state, startMs, cues, phrasePause()));
 		},
 		release() {
 			hover = hoverExternal();
-			run(onExternal(state));
+			run(onRelease(state));
 		},
 		context: () => {
 			const current = subtitles.peek();

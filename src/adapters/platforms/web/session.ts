@@ -11,6 +11,8 @@ import {
 	loadDisplay,
 	loadHoverPause,
 	loadKnownHighlight,
+	loadPhrasePause,
+	PHRASE_PAUSE_KEY,
 } from "../../../core/display";
 import { missingText, watchEpisode } from "../../../core/episode-status";
 import { decodeSubtitleBytes } from "../../../core/formats/text";
@@ -176,6 +178,9 @@ export function startWebSession(deps: {
 	const hoverPause = loadHoverPause(extensionSettings(), (cb) =>
 		onSettingsChange([HOVER_PAUSE_KEY], cb),
 	);
+	const phrasePause = loadPhrasePause(extensionSettings(), (cb) =>
+		onSettingsChange([PHRASE_PAUSE_KEY], cb),
+	);
 	const collection = createCollection({ store: db, lookup: db });
 	const known = createKnown({ store: db });
 	onSettingsChange([KNOWN_KEY], () => void known.refresh());
@@ -319,6 +324,7 @@ export function startWebSession(deps: {
 		label: "любой сайт, английская дорожка",
 		translation,
 		hoverPause,
+		phrasePause,
 		diary: db,
 	});
 	listenReplay(session.replay);

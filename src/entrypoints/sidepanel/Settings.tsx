@@ -58,7 +58,9 @@ import {
 	isDisplay,
 	isHoverPause,
 	isKnownHighlight,
+	isPhrasePause,
 	KNOWN_HIGHLIGHT_KEY,
+	PHRASE_PAUSE_KEY,
 } from "../../core/display";
 import { t } from "../../core/i18n";
 import { Companion } from "../../core/overlay/Companion";
@@ -403,6 +405,7 @@ export function Settings() {
 	const [confirm, setConfirm] = useState(true);
 	const [display, setDisplay] = useState<Display>(DEFAULT_DISPLAY);
 	const [hoverPause, setHoverPause] = useState(true);
+	const [phrasePause, setPhrasePause] = useState(true);
 	const [knownHighlight, setKnownHighlight] = useState(true);
 	const [cleanSdh, setCleanSdh] = useState(true);
 	const [audioPrompt, setAudioPrompt] = useState(true);
@@ -424,8 +427,10 @@ export function Settings() {
 				CUSTOM_URL_KEY,
 				CUSTOM_MODEL_KEY,
 				CLEAN_SDH_KEY,
+				PHRASE_PAUSE_KEY,
 			].map((key) => store.get(key)),
-		).then(([p, m, f, c, d, h, r, k, cu, cm, sdh]) => {
+		).then(([p, m, f, c, d, h, r, k, cu, cm, sdh, pp]) => {
+			setPhrasePause(isPhrasePause(pp));
 			setCleanSdh(isCleanSdh(sdh));
 			if (typeof cu === "string") setCustomUrl(cu);
 			if (typeof cm === "string") setCustomModel(cm);
@@ -768,6 +773,12 @@ export function Settings() {
 					testId="hover-pause"
 					checked={hoverPause}
 					onChange={put(HOVER_PAUSE_KEY, setHoverPause)}
+				/>
+				<Toggle
+					label={t("Pause after a phrase (← → ↓)")}
+					testId="phrase-pause"
+					checked={phrasePause}
+					onChange={put(PHRASE_PAUSE_KEY, setPhrasePause)}
 				/>
 				<Toggle
 					label={t("Highlight words from Words")}

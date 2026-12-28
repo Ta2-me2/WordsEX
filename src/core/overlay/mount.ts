@@ -10,8 +10,8 @@ import { type RawView, rawView } from "../clean";
 import type { Cue } from "../cues";
 import { spokenCount } from "../highlight";
 import { followUiLang } from "../i18n";
-import type { Mode } from "../navigation";
-import type { SceneContext } from "../session";
+import type { Mode, Turn } from "../navigation";
+import type { HintCue, SceneContext } from "../session";
 import type { SubtitleStyleControl } from "../subtitle-style";
 import type { TranslationControl } from "../translate-runner";
 import { type Display, type Idiom, translationView } from "../translation";
@@ -22,9 +22,10 @@ import { Overlay } from "./Overlay";
 import { createPopup, NO_IDIOMS, type PopupWords } from "./popup";
 import { POPUP_STYLE } from "./popup-style";
 import { type MenuAt, STYLE_MENU_CSS } from "./StyleMenu";
+import { createSlide } from "./slide";
 
 const STYLE = `
-:host { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
+:host { position: absolute; inset: 0; pointer-events: none; z-index: 60; container-type: inline-size; }
 /* Плашка ловит мышь целиком (С2 п. 2): иначе в щелях между словами наведение мигает.
    Видна панель плеера — плашка над ней (--controls — высота панели от адаптера сайта), иначе
    на своём месте: ползунок и кнопки остаются под мышью.
@@ -32,24 +33,25 @@ const STYLE = `
    (27j): центр в --x, ширина не больше удвоенного расстояния до ближнего края (--room). Иначе
    ширину резал бы сам left (место справа от него), и справа плашка сжималась бы раньше края. */
 .cue {
-	--x: 50%; --room: calc(2 * min(var(--x), 100% - var(--x))); --letter-outline: 0 0 #0000;
+	--x: 50cqw; --room: calc(2 * min(var(--x), 100cqw - var(--x))); --most: 50%;
+	--letter-outline: 0 0 #0000;
 	position: absolute; left: var(--x); bottom: max(8%, calc(var(--controls, 0px) + 12px));
 	transform: translateX(-50%); pointer-events: auto;
 	transition: bottom 0.35s ease, left 0.35s ease;
 	width: max-content; box-sizing: border-box;
-	max-width: min(50%, var(--room));
+	max-width: min(var(--most), var(--room));
 	padding: 0.2em 0.6em; border-radius: 4px;
-	background: rgba(8, 8, 8, 0.75); color: var(--cue-color, #fff); text-align: center;
+	--plate: rgba(8, 8, 8, 0.75); background: var(--plate); color: var(--cue-color, #fff); text-align: center;
 	font: 500 var(--cue-size, 28px) / 1.3 var(--cue-font, system-ui, sans-serif);
 	white-space: pre-wrap;
 }
 /* Фон плашки (27f): без фона, обводка букв, полупрозрачный (по умолчанию), чёрный. Обводка — в
    переменной: свечение слов и вспышка «+» рисуются вместе с ней, а не вместо неё (этап 34). */
-.cue[data-plate="none"], .cue[data-plate="outline"] { background: transparent; }
+.cue[data-plate="none"], .cue[data-plate="outline"] { --plate: transparent; }
 .cue[data-plate="outline"] { --letter-outline: 0 0 3px #000, 0 0 2px #000, 0 1px 3px #000, 0 0 1px #000; }
 .cue[data-plate="outline"] .lines, .cue[data-plate="outline"] .ru { text-shadow: var(--letter-outline); }
 .cue[data-plate="outline"] .busy { text-shadow: none; }
-.cue[data-plate="black"] { background: #000; }
+.cue[data-plate="black"] { --plate: #000; }
 /* Размер плашки (27j): ширина — шире строки, буквы те же; высота — вверх, текст у низа. */
 .cue[data-wide] { width: var(--cue-w); max-width: var(--room); }
 /* Не выше двух строк (этап 36): длинной фразе ширину подбирает fit.ts. Потолок — строка в 42 знака,
@@ -62,6 +64,43 @@ const STYLE = `
 	min-height: var(--cue-h); box-sizing: border-box;
 	display: flex; flex-direction: column; justify-content: flex-end;
 }
+/* Реплика с переводом. В подсказке по ↑ это карточка карусели: фон едет вместе с ней. */
+.card { display: contents; }
+/* Подсказка по ↑ (этап 35): в плашке прошлая фраза — её читают, под плашкой мелкой строкой
+   та, что говорят сейчас: слова светлеют, когда их говорят. Место строки занято всегда, а длинная растёт вниз: прошлая не прыгает.
+   Строка свисает на 10px ниже обычного места субтитра: текст закрывает меньше кадра. */
+.cue[data-hint] {
+	--most: 76%; --live: max(14px, calc(var(--cue-size, 28px) * 0.52));
+	font-size: max(14px, calc(var(--cue-size, 28px) * 0.78));
+	margin-bottom: calc(var(--live) * 1.6 + 2px - 10px);
+	background: none;
+}
+.cue[data-hint] .card {
+	display: block; margin: -0.2em -0.6em; padding: 0.2em 0.6em; border-radius: inherit;
+	background: var(--plate);
+}
+.cue[data-hint][data-tall] .card { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; }
+/* Едет — мышь её не ловит: слова под стоящим курсором не открывают попап. */
+.card[data-moving], .card[data-moving] *, .cue[data-ghost], .cue[data-ghost] * { pointer-events: none; }
+.cue[data-hint] .lines { line-height: 1.2; }
+.cue[data-hint] .ru { font-size: min(var(--ru-size, 0.8em), 0.8em); }
+.live {
+	position: absolute; z-index: 2; top: calc(100% + 2px); left: 50%; transform: translateX(-50%);
+	width: max-content; max-width: min(92cqw, var(--room)); box-sizing: border-box;
+	padding: 0.15em 0.6em; border-radius: 4px; background: var(--plate); color: #fff;
+	font-size: var(--live); font-weight: 500; text-wrap: balance;
+	user-select: none; -webkit-user-select: none;
+}
+/* Ещё не сказанное: приглушён цвет, а не слово с тенью — иначе на светлом кадре оно пропадает. */
+.live :is(.w, .mark)[data-ahead] { opacity: 1; color: rgba(255, 255, 255, 0.58); }
+.cue[data-hint] .lines :is(.w, .mark)[data-ahead] { opacity: 0.65; }
+/* Без подложки строка читается только с тенью — на любом кадре. */
+.cue:is([data-plate="none"], [data-plate="outline"]) .live {
+	text-shadow: 0 0 0.12em #000, 0 0 0.3em rgba(0, 0, 0, 0.85), 0 0 0.7em rgba(0, 0, 0, 0.5);
+}
+/* Диалог двоих — в одну строку. */
+.live .line { display: inline; }
+.live .line + .line::before { content: " "; }
 /* Края плашки: потянуть — ширина (слева и справа, симметрично) или высота (сверху, снизу).
    Невидимы, как края окна macOS (27j): курсор меняется, а рамка плашки проступает, только когда
    мышь на краю и пока тянут — без фона видно, что тянется. */
@@ -173,13 +212,12 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	const shown = signal<Cue | null>(null);
 	// Текст показанной реплики до очистки (27k).
 	const shownRaw = signal<string | undefined>(undefined);
-	const raw = computed((): RawView | null => {
-		const cue = shown.value;
-		const text = shownRaw.value;
+	const rawOf = (cue: Cue | null, text: string | undefined): RawView | null => {
 		if (!cue || text === undefined || (options.cleanSdh?.value ?? true))
 			return null;
 		return rawView(text, cue.text);
-	});
+	};
+	const raw = computed(() => rawOf(shown.value, shownRaw.value));
 	// Подсветка автосубтитров (этап 11c): время токенов показанной фразы и время видео.
 	const times = signal<number[] | null>(null);
 	const now = signal(0);
@@ -220,22 +258,40 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 	// Подписи, попап и меню — по направлению языка интерфейса (30b); реплика — по своему языку.
 	followUiLang(mountPoint);
 	// Идиомы показанной реплики (F2): видны при любом способе показа перевода — это разметка оригинала.
-	const idioms = computed((): readonly Idiom[] => {
-		const cue = shown.value;
-		return (
-			(cue && t?.control.translations.value.get(cue.id)?.idioms) || NO_IDIOMS
-		);
+	const idiomsOf = (cue: Cue | null): readonly Idiom[] =>
+		(cue && t?.control.translations.value.get(cue.id)?.idioms) || NO_IDIOMS;
+	const idioms = computed(() => idiomsOf(shown.value));
+	// Подсказка по ↑ (этап 35): `shown` — прошлая фраза, здесь — та, что говорят сейчас.
+	const hint = signal<{ live: HintCue | null } | null>(null);
+	const hintView = computed(() => {
+		if (!hint.value) return null;
+		const { live } = hint.value;
+		return {
+			live: live && {
+				cue: live.cue,
+				raw: rawOf(live.cue, live.raw),
+				spoken: computed(() => spokenCount(live.times, now.value)),
+			},
+		};
 	});
+	const slide = createSlide(root);
+	// Попап работает с прошлой фразой, пока не навели на слово той, что звучит.
+	const picked = signal<Cue | null>(null);
+	const current = computed(() => picked.value ?? shown.value);
 	// Дорожка показанных реплик: из неё — соседи для слоя 2 и чья это серия.
 	const context = signal<SceneContext | null>(null);
 	const popup =
 		options.words &&
 		createPopup(
-			shown,
+			current,
 			context,
 			options.words,
-			idioms,
+			computed(() => idiomsOf(current.value)),
 			(id) => t?.control.translations.peek().get(id)?.ru,
+			undefined,
+			(cue) => {
+				picked.value = cue;
+			},
 		);
 	// Меню оформления по ПКМ (27f): пока открыто, видео стоит, как при чате.
 	const menu = signal<MenuAt | null>(null);
@@ -255,6 +311,8 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 			spoken,
 			translation,
 			idioms,
+			hint: hintView,
+			onTurn: slide.enter,
 			popup,
 			zone: hover.zone,
 			look: options.look,
@@ -270,7 +328,7 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 
 	// Плеер сменил размер или страница догрузила шрифт («Netflix Sans») — ширина плашки заново.
 	const refit = () => {
-		const cue = root.querySelector<HTMLElement>(".cue");
+		const cue = root.querySelector<HTMLElement>(".cue:not([data-ghost])");
 		if (cue) fitCue(cue);
 	};
 	new ResizeObserver(refit).observe(host);
@@ -288,6 +346,23 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 				times.value = cueTimes ?? null;
 				shownRaw.value = rawText;
 				shown.value = cue;
+				hint.value = null;
+				picked.value = null;
+			});
+			slide.clear();
+			host.dataset.state = "shown";
+		},
+		/** Подсказка по ↑ (этап 35): прошлая фраза с переводом и та, что говорят сейчас. */
+		showHint(asked: HintCue, live: HintCue | null, turn?: Turn) {
+			if (turn) slide.leave(turn, asked.cue.id, live?.cue.id);
+			else slide.settle();
+			batch(() => {
+				if (shown.peek()?.id !== asked.cue.id) picked.value = null;
+				reveal.value = true;
+				times.value = asked.times;
+				shownRaw.value = asked.raw;
+				shown.value = asked.cue;
+				hint.value = { live };
 			});
 			host.dataset.state = "shown";
 		},
@@ -304,6 +379,9 @@ export function mountOverlay(initial: HTMLElement, options: OverlayOptions) {
 		hide() {
 			reveal.value = false;
 			shown.value = null;
+			hint.value = null;
+			picked.value = null;
+			slide.clear();
 			host.dataset.state = "hidden";
 			// Плашка исчезла из-под мыши — `pointerleave` не придёт.
 			hover.zone.leave();

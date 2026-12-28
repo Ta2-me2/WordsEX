@@ -83,6 +83,31 @@ describe("listenKeys", () => {
 	});
 });
 
+describe("этап 35", () => {
+	it("V — клавиша сайта", () => {
+		expect(press({ key: "v", code: "KeyV" })).toEqual({
+			keys: [],
+			prevented: false,
+		});
+	});
+
+	it("↑ держат — одно нажатие, повторы гасятся; ← повторяется, как раньше", () => {
+		const up = { key: "ArrowUp", code: "ArrowUp" };
+		expect(press(up).keys).toEqual(["ArrowUp"]);
+		expect(press({ ...up, repeat: true })).toEqual({
+			keys: [],
+			prevented: true,
+		});
+		document.body.dispatchEvent(
+			new KeyboardEvent("keyup", { bubbles: true, ...up }),
+		);
+		expect(press(up).keys).toEqual(["ArrowUp"]);
+		const left = { key: "ArrowLeft", code: "ArrowLeft" };
+		press(left);
+		expect(press({ ...left, repeat: true }).keys).toEqual(["ArrowLeft"]);
+	});
+});
+
 describe("отпускание клавиши", () => {
 	function release(init: KeyboardEventInit) {
 		const event = new KeyboardEvent("keyup", {

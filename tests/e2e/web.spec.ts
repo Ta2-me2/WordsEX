@@ -1060,6 +1060,45 @@ test("Л4: клавиши в кадре: ← ↓ → ↑, правый Shift, П
 	});
 });
 
+test("Э35: на сайте ↑ — прошлая фраза с переводом и та, что говорят сейчас, видео идёт", async () => {
+	await withExtension(BUILD_DIR, async (context, id) => {
+		const { player } = await openL4(context, id, "/episode/l4", true);
+		await pauseAt(player, 7300);
+		// Клик по плееру даёт кадру фокус и запускает видео.
+		await player
+			.locator("#rootVideoEl_html5_api")
+			.click({ position: { x: 100, y: 100 } });
+		await player
+			.locator("video")
+			.first()
+			.evaluate((v: HTMLVideoElement) => v.play());
+		const keyboard = player.page().keyboard;
+		await keyboard.press("ArrowUp");
+		const live = player.getByTestId("live");
+		await expect(cueLines(player)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await expect(player.getByTestId("translation")).toHaveText(
+			"ru: What are you doing here with them?",
+		);
+		await expect(live).toHaveCount(0);
+		expect((await videoState(player)).paused).toBe(false);
+		await expect(live).toHaveText("I know we haven't made our first arrest.", {
+			timeout: 10_000,
+		});
+		await expect(cueLines(player)).toHaveText(
+			"What are you doing here with them?",
+		);
+		await expect(cueLines(player)).toHaveCount(0, { timeout: 10_000 });
+		const { ms, paused } = await videoState(player);
+		expect(ms).toBeGreaterThanOrEqual(11_300 - 50);
+		expect(paused).toBe(false);
+
+		const keys = await playerKeysOf(player);
+		expect(keys).not.toContain("ArrowUp");
+	});
+});
+
 test("Л4: неизвестный плеер — реплика плеера найдена и спрятана, кнопка плавающая", async () => {
 	await withExtension(BUILD_DIR, async (context, id) => {
 		const { player } = await openL4(context, id, "/episode/l4-plain");

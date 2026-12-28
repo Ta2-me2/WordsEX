@@ -1,6 +1,6 @@
 import { type ReadonlySignal, type Signal, useComputed } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { RawView } from "../clean";
 import { type Cue, type Token, tokenize } from "../cues";
 import { idiomSegments } from "../idioms";
@@ -17,6 +17,7 @@ import {
 } from "../subtitle-style";
 import type { Idiom, TranslationView } from "../translation";
 import { fitCue } from "./fit";
+import { NO_IDIOMS, type PopupRow } from "./popup";
 import { type MenuAt, StyleMenu } from "./StyleMenu";
 import { type PopupHandlers, type PopupView, WordPopup } from "./WordPopup";
 
@@ -293,6 +294,41 @@ function CloudOff() {
 	);
 }
 
+/** Фраза, которую говорят сейчас (этап 35). */
+export interface LivePhrase {
+	cue: Cue;
+	raw: RawView | null;
+	/** Сколько слов уже сказано. */
+	spoken: ReadonlySignal<number>;
+}
+
+/**
+ * Что говорят сейчас — под прошлой фразой: слова светлеют, когда их говорят. Зелёного и золотого
+ * здесь нет: взгляд должен оставаться на прошлой.
+ */
+function Live({
+	phrase: { cue, raw, spoken },
+	popup,
+}: {
+	phrase: LivePhrase;
+	popup?: { row(cue: Cue): PopupRow };
+}) {
+	// Ключ строки — id фразы: у компонента она всегда та же.
+	const words = useMemo(() => popup?.row(cue), []);
+	return (
+		<div class="live" data-testid="live" dir="auto" data-cue={cue.id}>
+			<CueLines
+				text={cue.text}
+				raw={raw}
+				hover={words?.hover}
+				spoken={spoken}
+				idioms={NO_IDIOMS}
+				lit={words?.lit}
+			/>
+		</div>
+	);
+}
+
 // Удержание на слове, после которого плашку можно тащить (27f); раньше сдвинули — это протяжка
 // по словам. Мимо слов (перевод, поля плашки) тащим сразу, как сдвинули на `MOVE_PX`.
 const HOLD_MS = 300;
@@ -320,7 +356,7 @@ function cueStyle(style: SubtitleStyle | undefined) {
 		"--ru-color": style.ru.color,
 	};
 	if (style.place) {
-		vars["--x"] = `${style.place.x * 100}%`;
+		vars["--x"] = `${style.place.x * 100}cqw`;
 		vars.bottom = `max(${style.place.y * 100}%, calc(var(--controls, 0px) + 12px))`;
 	}
 	// Размер (27j): ширина — от центра в обе стороны, высота — вверх (низ на месте).
@@ -362,6 +398,8 @@ export function Overlay({
 	spoken,
 	translation,
 	idioms,
+	hint,
+	onTurn,
 	popup,
 	zone,
 	look,
@@ -375,6 +413,10 @@ export function Overlay({
 	translation: ReadonlySignal<TranslationView | null>;
 	/** Идиомы показанной реплики (F2): золотые при любом способе показа перевода. */
 	idioms: ReadonlySignal<readonly Idiom[]>;
+	/** Подсказка по ↑ (этап 35): `shown` — прошлая фраза, `live` — что говорят сейчас. */
+	hint?: ReadonlySignal<{ live: LivePhrase | null } | null>;
+	/** Прошлая фраза подсказки сменилась, плашка уже нужной ширины: карусель едет. */
+	onTurn?: (plate: HTMLElement) => void;
 	zone?: CueZone;
 	popup?: {
 		view: ReadonlySignal<PopupView | null>;
@@ -386,6 +428,8 @@ export function Overlay({
 		marked: ReadonlySignal<ReadonlySet<number>>;
 		/** Номера только что сохранённых слов: вспышка. */
 		flashed: ReadonlySignal<ReadonlySet<number>>;
+		/** Слова одной из фраз плашки (этап 35). */
+		row(cue: Cue): PopupRow;
 	};
 	/** Оформление и место плашки (27f): тащить, двойной клик — на место, ПКМ — меню. */
 	look?: SubtitleStyleControl;
@@ -406,6 +450,18 @@ export function Overlay({
 	const cue = shown.value;
 	const view = translation.value;
 	const style = look?.style.value;
+	const hinted = Boolean(hint?.value);
+	const live = hint?.value?.live;
+	const asked = hinted ? cue?.id : undefined;
+	// После подбора ширины: путь карусели — по ней.
+	useLayoutEffect(() => {
+		if (asked !== undefined && plate.current) onTurn?.(plate.current);
+	}, [asked]);
+	// В подсказке две фразы, и у каждой свои номера слов: попап должен знать, чьё это слово.
+	const words = useMemo(
+		() => (hinted && cue ? popup?.row(cue) : popup),
+		[hinted, cue?.id],
+	);
 
 	/**
 	 * Новый размер по краю: ширина растёт вдвое от сдвига края (симметрично); высота — за верх
@@ -475,6 +531,7 @@ export function Overlay({
 			data-wide={style?.box?.w !== undefined ? "" : undefined}
 			data-tall={style?.box?.h !== undefined ? "" : undefined}
 			data-high={style?.place && style.place.y > HIGH ? "" : undefined}
+			data-hint={hinted ? "" : undefined}
 			style={cueStyle(style)}
 			onPointerDown={(e) => {
 				if (!look || e.button !== 0) return;
@@ -486,6 +543,8 @@ export function Overlay({
 				if (!host) return;
 				const box = el.getBoundingClientRect();
 				const frame = host.getBoundingClientRect();
+				// Подсказка стоит над своим местом: под ней строка того, что звучит. Тащим место.
+				const below = Number.parseFloat(getComputedStyle(el).marginBottom);
 				const edge = (target.closest(".edge") as HTMLElement | null)?.dataset
 					.edge as Grab["edge"];
 				const g: Grab = {
@@ -496,7 +555,7 @@ export function Overlay({
 					onWord: Boolean(target.closest(".w")),
 					active: false,
 					cx: box.left + box.width / 2 - frame.left,
-					bottom: frame.bottom - box.bottom,
+					bottom: frame.bottom - box.bottom - (below || 0),
 					w: frame.width,
 					h: frame.height,
 					cw: box.width,
@@ -572,59 +631,68 @@ export function Overlay({
 			)}
 			{popup && <WordPopup view={popup.view} on={popup.on} />}
 			{/* Реплика и перевод — по своему языку, а не по языку интерфейса (30b). */}
-			<div class="lines" dir="auto">
-				<CueLines
-					text={cue.text}
-					raw={raw?.value}
-					hover={popup?.hover}
-					spoken={spoken}
-					idioms={idioms.value}
-					lit={popup?.lit}
-					marked={popup?.marked}
-					flashed={popup?.flashed}
-				/>
-			</div>
-			{view && (
+			<div class="card">
 				<div
-					class="ru"
-					data-testid="translation"
-					data-look={view.look}
+					// У каждой фразы подсказки свой `words`: слова заводятся заново, а не со старым.
+					key={hinted ? cue.id : undefined}
+					class="lines"
 					dir="auto"
+					data-cue={hinted ? cue.id : undefined}
 				>
-					{view.progress === undefined ? (
-						view.text
-					) : (
-						<>
-							<span class="busy">{view.text}</span>
-							<span class="pct" data-testid="translation-pct">
-								{Math.floor(view.progress * 100)}%
-							</span>
-							<div
-								class="bar"
-								role="progressbar"
-								aria-valuemin={0}
-								aria-valuemax={100}
-								aria-valuenow={Math.floor(view.progress * 100)}
-							>
-								<div
-									class="fill"
-									style={{ width: `${view.progress * 100}%` }}
-								/>
-							</div>
-						</>
-					)}
-					{/* Запасной перевод — маленький значок, кто и почему — в своей подсказке:
-					    `title` над плеером Netflix не показывается. */}
-					{view.source && (
-						<span class="src" data-testid="fallback">
-							<CloudOff />
-							<span class="tip" data-testid="fallback-tip">
-								{view.source}
-							</span>
-						</span>
-					)}
+					<CueLines
+						text={cue.text}
+						raw={raw?.value}
+						hover={words?.hover}
+						spoken={spoken}
+						idioms={idioms.value}
+						lit={words?.lit}
+						marked={words?.marked}
+						flashed={words?.flashed}
+					/>
 				</div>
-			)}
+				{view && (
+					<div
+						class="ru"
+						data-testid="translation"
+						data-look={view.look}
+						dir="auto"
+					>
+						{view.progress === undefined ? (
+							view.text
+						) : (
+							<>
+								<span class="busy">{view.text}</span>
+								<span class="pct" data-testid="translation-pct">
+									{Math.floor(view.progress * 100)}%
+								</span>
+								<div
+									class="bar"
+									role="progressbar"
+									aria-valuemin={0}
+									aria-valuemax={100}
+									aria-valuenow={Math.floor(view.progress * 100)}
+								>
+									<div
+										class="fill"
+										style={{ width: `${view.progress * 100}%` }}
+									/>
+								</div>
+							</>
+						)}
+						{/* Запасной перевод — маленький значок, кто и почему — в своей подсказке:
+					    `title` над плеером Netflix не показывается. */}
+						{view.source && (
+							<span class="src" data-testid="fallback">
+								<CloudOff />
+								<span class="tip" data-testid="fallback-tip">
+									{view.source}
+								</span>
+							</span>
+						)}
+					</div>
+				)}
+			</div>
+			{live && <Live key={live.cue.id} phrase={live} popup={popup} />}
 		</div>
 	) : null;
 	const at = menu?.value;

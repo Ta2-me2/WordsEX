@@ -15,6 +15,7 @@ import {
 	CLOCK_WAIT_MS,
 	clockFrame,
 	clockSeek,
+	guessTimes,
 	spokenCount,
 	tokenTimes,
 } from "../../src/core/highlight";
@@ -33,6 +34,30 @@ const cue = (id: string, text: string) => ({
 	startMs: 0,
 	endMs: 0,
 	text,
+});
+
+describe("guessTimes: точных времён нет, слова светлеют на глаз", () => {
+	const at = (text: string, startMs: number, endMs: number) =>
+		guessTimes({ id: "x", text, startMs, endMs });
+
+	it("первое слово — сразу, остальные — по месту в строке, последнее — до конца фразы", () => {
+		const times = at("one two three four", 1000, 3000);
+		expect(times.map(Math.round)).toEqual([1000, 1360, 1720, 2260]);
+		expect(spokenCount(times, 999)).toBe(0);
+		expect(spokenCount(times, 1000)).toBe(1);
+		expect(spokenCount(times, 2300)).toBe(4);
+	});
+
+	it("короткая реплика висит долго — говорят её всё равно быстро", () => {
+		expect(at("Come on", 0, 7000).map(Math.round)).toEqual([0, 450]);
+	});
+
+	it("две строки диалога — подряд; пустой текст — ничего", () => {
+		const times = at("Hey.\nWhat now?", 0, 1500);
+		expect(times).toHaveLength(3);
+		expect([...times].sort((a, b) => a - b)).toEqual(times);
+		expect(at("", 0, 1000)).toEqual([]);
+	});
 });
 
 describe("tokenTimes", () => {
