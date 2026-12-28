@@ -20,8 +20,13 @@ export const LOCALES_DIR = "public/locales";
 /** `_locales` Chrome (30b): название, описание и команда в манифесте — на языке браузера. */
 export const CHROME_LOCALES_DIR = "public/_locales";
 
-/** Название не переводится: это имя расширения, как у Words. */
-export const EXT_NAME = "Words EX";
+/**
+ * Название в магазине и в списке расширений (п. 318): имя «Words EX» не переводится, пояснение после
+ * него — на языке браузера. Ключ — папка `_locales`.
+ */
+export const EXT_NAMES: Record<string, string> = JSON.parse(
+	readFileSync("store/names.json", "utf8"),
+);
 
 /**
  * Строки манифеста (30b): в `src` их нет, но переводить их нужно — для `_locales` и карточки
@@ -303,7 +308,7 @@ type Messages = Record<string, { message: string }>;
 
 /** `messages.json` языка: перевод из каталога, нет — английский (Chrome сам откатится к `en`). */
 export function chromeMessages(catalog: Catalog | null): Messages {
-	const out: Messages = { extName: { message: EXT_NAME } };
+	const out: Messages = {};
 	for (const [name, english] of Object.entries(MANIFEST_STRINGS)) {
 		const entry = catalog?.[english];
 		out[name] = { message: typeof entry === "string" ? entry : english };
@@ -311,14 +316,21 @@ export function chromeMessages(catalog: Catalog | null): Messages {
 	return out;
 }
 
+const named = (dir: string, messages: Messages): Messages => ({
+	extName: { message: EXT_NAMES[dir] ?? EXT_NAMES.en ?? "Words EX" },
+	...messages,
+});
+
 /** Все папки `_locales`: английская и по одной на каталог языка. */
 export function chromeLocales(): Record<string, Messages> {
-	const out: Record<string, Messages> = { en: chromeMessages(null) };
+	const out: Record<string, Messages> = {
+		en: named("en", chromeMessages(null)),
+	};
 	for (const lang of catalogLangs()) {
 		if (lang === "en") continue;
 		const messages = chromeMessages(readCatalog(lang));
 		for (const dir of chromeLocaleDirs(lang)) {
-			out[dir] = { ...messages };
+			out[dir] = named(dir, messages);
 			for (const [name, message] of Object.entries(FOLDER_STRINGS[dir] ?? {}))
 				out[dir][name] = { message };
 		}

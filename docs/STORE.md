@@ -17,7 +17,7 @@
 
 ## Store listing
 
-- **Название** — из манифеста: `Words EX`. YouTube и Netflix — только в описании.
+- **Название** — из манифеста, на языке браузера: `Words EX: Language Learning with Subtitles` и ещё 29 переводов в `store/names.json` (п. 318). YouTube и Netflix — только в описании.
 - **Краткое описание** — из манифеста (`extDescription`), на языке браузера.
 - **Полное описание** — `store/listing/<код>.txt` целиком; код файла = язык в дашборде (`en`, `pt_BR`, `zh_CN`…). Грузинского и казахского у магазина нет.
 - **Категория** — Education. **Язык** — English.

@@ -97,7 +97,12 @@ describe("_locales (30b)", () => {
 				[...(messages.extDescription?.message ?? "")].length,
 				dir,
 			).toBeLessThanOrEqual(132);
-			expect(messages.extName?.message).toBe("Words EX");
+			// Название (п. 318): «Words EX» и пояснение на своём языке, не длиннее 75 знаков.
+			const name = messages.extName?.message ?? "";
+			expect(name, dir).toMatch(/^Words EX ?: \S/);
+			expect([...name].length, dir).toBeLessThanOrEqual(75);
+			if (dir !== "en")
+				expect(name, dir).not.toBe(chromeLocales().en?.extName?.message);
 		}
 	});
 });

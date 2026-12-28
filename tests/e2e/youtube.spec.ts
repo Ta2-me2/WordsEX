@@ -10691,7 +10691,7 @@ test("Э30b: манифест берёт название и описание и
 	expect(manifest.name).toBe("__MSG_extName__");
 	expect(manifest.description).toBe("__MSG_extDescription__");
 	expect(manifest.default_locale).toBe("en");
-	expect(manifest.action.default_title).toBe("__MSG_extName__");
+	expect(manifest.action.default_title).toBe("Words EX");
 	expect(manifest.commands["collect-audio"]?.description).toBe(
 		"__MSG_collectAudio__",
 	);
@@ -10707,7 +10707,7 @@ test("Э30b: манифест берёт название и описание и
 			);
 		});
 		expect(messages).toEqual([
-			"Words EX",
+			"Words EX: Language Learning with Subtitles",
 			"Learn a language from YouTube and Netflix by ear: subtitles stay hidden until you need them. 31 languages, free, no account.",
 			"Collect phrase audio for Words",
 		]);

@@ -23,13 +23,15 @@ export default defineConfig({
 	manifest: () => ({
 		// Название, описание и команда — из `public/_locales` (30b, `npm run i18n`): на языке браузера.
 		name: "__MSG_extName__",
+		short_name: "Words EX",
 		description: "__MSG_extDescription__",
 		default_locale: "en",
 		minimum_chrome_version: "138",
 		// ID закрепляет ключ (dev, E2E, zip). Магазин поле не принимает — у него ID от `key.pem`
 		// первой загрузки (DECISIONS п. 302).
 		...(!STORE && { key: MANIFEST_KEY }),
-		action: { default_title: "__MSG_extName__" },
+		// Подсказка у значка — короткое имя, без пояснения из названия (п. 318).
+		action: { default_title: "Words EX" },
 		permissions: [
 			"sidePanel",
 			"storage",
