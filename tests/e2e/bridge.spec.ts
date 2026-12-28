@@ -171,10 +171,6 @@ test("27i-c: ключ Claude из «Settings» уходит в Words; сноск
 	await withBridge(
 		BUILD_DIR,
 		async (context, id, bridge) => {
-			writeFileSync(
-				join(bridge.dataDir, "features.json"),
-				JSON.stringify(["ai", "keys"]),
-			);
 			await chooseProvider(context, id, "anthropic", "sk-ant-e2e-keys");
 			await expect
 				.poll(() => keysOf(bridge.dataDir), { timeout: 15_000 })
@@ -196,7 +192,14 @@ test("27i-c: ключ Claude из «Settings» уходит в Words; сноск
 				"also saved in Words",
 			);
 		},
-		{ snapshot: syntheticSnapshot(10) },
+		{
+			snapshot: syntheticSnapshot(10),
+			before: (dataDir) =>
+				writeFileSync(
+					join(dataDir, "features.json"),
+					JSON.stringify(["ai", "keys"]),
+				),
+		},
 	);
 });
 
@@ -302,13 +305,7 @@ test("М9: ключ из Words приходит сам; провайдер пр�
 	await withBridge(
 		BUILD_DIR,
 		async (context, id, bridge) => {
-			const words = wordsSide(bridge.dataDir);
 			const logs = collectLogs(context);
-			words.share(true);
-			words.write([
-				{ ...CLAUDE, key: "SECRET-words-claude", changedAt: 1000 },
-				{ ...GROQ, model: "llama", key: "SECRET-words-groq", changedAt: 2000 },
-			]);
 			const panel = await openProbe(context, id);
 			await linked(panel);
 			await waitStored(panel, {
@@ -347,7 +344,22 @@ test("М9: ключ из Words приходит сам; провайдер пр�
 				readFileSync(join(bridge.dataDir, "log.jsonl"), "utf8"),
 			).not.toContain("SECRET");
 		},
-		{ snapshot: syntheticSnapshot(10) },
+		{
+			snapshot: syntheticSnapshot(10),
+			before: (dataDir) => {
+				const words = wordsSide(dataDir);
+				words.share(true);
+				words.write([
+					{ ...CLAUDE, key: "SECRET-words-claude", changedAt: 1000 },
+					{
+						...GROQ,
+						model: "llama",
+						key: "SECRET-words-groq",
+						changedAt: 2000,
+					},
+				]);
+			},
+		},
 	);
 });
 
@@ -356,8 +368,6 @@ test("М9: смена ключа в обе стороны; старое не з�
 		BUILD_DIR,
 		async (context, id, bridge) => {
 			const words = wordsSide(bridge.dataDir);
-			words.share(true);
-			words.write([{ ...CLAUDE, key: "sk-words-1", changedAt: 1000 }]);
 			const panel = await openProbe(context, id);
 			await linked(panel);
 			await waitStored(panel, { "words-ex:anthropic-key": "sk-words-1" });
@@ -384,7 +394,14 @@ test("М9: смена ключа в обе стороны; старое не з�
 			await waitStored(panel, { "words-ex:anthropic-key": "sk-words-3" });
 			expect(bridge.log().filter((l) => l.op === "keys.put")).toHaveLength(1);
 		},
-		{ snapshot: syntheticSnapshot(10) },
+		{
+			snapshot: syntheticSnapshot(10),
+			before: (dataDir) => {
+				const words = wordsSide(dataDir);
+				words.share(true);
+				words.write([{ ...CLAUDE, key: "sk-words-1", changedAt: 1000 }]);
+			},
+		},
 	);
 });
 
@@ -393,7 +410,6 @@ test("М9: удаление в обе стороны; удалённое не в
 		BUILD_DIR,
 		async (context, id, bridge) => {
 			const words = wordsSide(bridge.dataDir);
-			words.share(true);
 			const gemini = {
 				provider: "gemini",
 				address: "https://generativelanguage.googleapis.com/v1beta",
@@ -429,7 +445,13 @@ test("М9: удаление в обе стороны; удалённое не в
 				"words-ex:anthropic-key": "",
 			});
 		},
-		{ snapshot: syntheticSnapshot(10) },
+		{
+			snapshot: syntheticSnapshot(10),
+			before: (dataDir) => {
+				const words = wordsSide(dataDir);
+				words.share(true);
+			},
+		},
 	);
 });
 
@@ -438,7 +460,6 @@ test("М9: обмен выключен — ключи Words не приходя�
 		BUILD_DIR,
 		async (context, id, bridge) => {
 			const words = wordsSide(bridge.dataDir);
-			words.share(false);
 			await chooseProvider(context, id, "anthropic", "sk-ex");
 			await expect
 				.poll(() => words.read()[0]?.key, { timeout: 20_000 })
@@ -460,7 +481,13 @@ test("М9: обмен выключен — ключи Words не приходя�
 			await expect.poll(() => words.read()[0]?.removed).toBe(true);
 			await waitStored(panel, { "words-ex:keys-pending": [] });
 		},
-		{ snapshot: syntheticSnapshot(10) },
+		{
+			snapshot: syntheticSnapshot(10),
+			before: (dataDir) => {
+				const words = wordsSide(dataDir);
+				words.share(false);
+			},
+		},
 	);
 });
 
@@ -469,7 +496,6 @@ test("М9: Custom API — смена адреса прежний ключ не �
 		BUILD_DIR,
 		async (context, id, bridge) => {
 			const words = wordsSide(bridge.dataDir);
-			words.share(true);
 			await chooseProvider(context, id, "custom", "sk-ex", {
 				url: "https://llm.example.test/v1",
 			});
@@ -510,7 +536,13 @@ test("М9: Custom API — смена адреса прежний ключ не �
 				"gsk-words",
 			);
 		},
-		{ snapshot: syntheticSnapshot(10) },
+		{
+			snapshot: syntheticSnapshot(10),
+			before: (dataDir) => {
+				const words = wordsSide(dataDir);
+				words.share(true);
+			},
+		},
 	);
 });
 

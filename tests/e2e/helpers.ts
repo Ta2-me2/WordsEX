@@ -1092,6 +1092,11 @@ export async function withBridge(
 		args?: string[];
 		/** Записей на страницу `snapshot` (М8); нет — одной страницей, как Words 1.x. */
 		pageSize?: number;
+		/**
+		 * Что Words умеет и хранит — до запуска браузера: первая сверка идёт сразу после него, и
+		 * записанное позже она может не застать.
+		 */
+		before?: (dataDir: string) => void;
 	} = {},
 ) {
 	const { installFakeBridge } = await import("../../tools/fake-bridge/install");
@@ -1105,6 +1110,7 @@ export async function withBridge(
 		);
 	if (options.pageSize)
 		writeFileSync(join(dataDir, "page-size.json"), String(options.pageSize));
+	options.before?.(dataDir);
 	const install = () =>
 		void installFakeBridge({
 			manifestDir: join(profile, "NativeMessagingHosts"),
