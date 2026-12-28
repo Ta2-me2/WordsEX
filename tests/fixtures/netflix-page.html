@@ -28,10 +28,10 @@
 	// Флаг живёт в мире страницы, но событие seeking видно из любого мира.
 	window.__directSeeks = 0;
 	window.__apiSeeks = [];
-	let apiSeeking = false;
+	// Цель последней перемотки через API: быстрые нажатия шлют seeking подряд, раньше чем придёт seeked.
+	let apiMs = Number.NaN;
 	const watchVideo = (v) => {
-		v.addEventListener("seeking", () => { if (!apiSeeking) window.__directSeeks++; });
-		v.addEventListener("seeked", () => { apiSeeking = false; });
+		v.addEventListener("seeking", () => { if (!(Math.abs(v.currentTime * 1000 - apiMs) < 50)) window.__directSeeks++; });
 	};
 	watchVideo(video);
 
@@ -91,7 +91,7 @@
 			window.__apiSeeks.push(ms);
 			if (postPlay) return;
 			// __seekLandOffsetMs: seeking приходит не в цель, а рядом (как изредка у живого Netflix).
-			const go = () => { apiSeeking = true; video.currentTime = (ms + (window.__seekLandOffsetMs || 0)) / 1000; };
+			const go = () => { apiMs = Math.max(0, ms + (window.__seekLandOffsetMs || 0)); video.currentTime = apiMs / 1000; };
 			if (!window.__seekDelayMs) return go();
 			const wasPlaying = !video.paused;
 			video.pause();

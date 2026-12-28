@@ -694,6 +694,29 @@ test("Netflix, Э35: ↑ — прошлая фраза с переводом и 
 	});
 });
 
+test("Netflix, < и >: на 5 с через API плеера; быстрые нажатия складываются", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeNetflix(context);
+		await userSeek(page, 5500);
+		const before = (await pageValue<number[]>(page, "__apiSeeks")).length;
+		// Перемотку зрителя двойник тоже ведёт через API: считаем только свои.
+		const seeks = async () =>
+			(await pageValue<number[]>(page, "__apiSeeks")).slice(before);
+		await page.keyboard.press("Comma");
+		await expect.poll(async () => (await seeks()).length).toBe(1);
+		const back = (await seeks())[0] ?? -1;
+		expect(back).toBeGreaterThanOrEqual(500);
+		expect(back).toBeLessThan(2500);
+		await page.keyboard.press("Period");
+		await page.keyboard.press("Period");
+		await expect.poll(async () => (await seeks()).length).toBe(3);
+		const [, first = 0, second = 0] = await seeks();
+		expect(second - first).toBeGreaterThan(4999);
+		expect(second - first).toBeLessThan(6000);
+		expect(await pageValue<number>(page, "__directSeeks")).toBe(0);
+	});
+});
+
 test("Netflix, пауза после фразы выключена: ← через API плеера, в конце фразы не встаёт", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		await storeSettings(context, { "words-ex:phrase-pause": false });

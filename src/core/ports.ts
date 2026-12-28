@@ -50,6 +50,8 @@ export interface PlayerControl {
 	/** Стоит ли видео: правый Shift ставит паузу или продолжает. */
 	paused(): boolean;
 	seek(ms: number): void;
+	/** Длина видео; нет или не число — неизвестна (прямой эфир). */
+	durationMs?(): number;
 	play(): void;
 	pause(): void;
 	/** Каждый кадр видео, пока оно играет или на паузе. */

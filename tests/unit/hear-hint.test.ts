@@ -24,7 +24,7 @@ import type { SubtitleSource } from "../../src/core/ports";
 import type { PowerState } from "../../src/core/power-state";
 import { startSession } from "../../src/core/session";
 
-// Этап 35: «на слух» без перемотки — подсказка по ↑, повтор без паузы.
+// Этап 35: «на слух» без перемотки — подсказка по ↑, повтор без паузы, `<` и `>`.
 
 const cue = (text: string, startMs: number, endMs: number): Cue => ({
 	id: text,
@@ -696,6 +696,7 @@ function start({
 	let play: (videoKey: string) => void = () => {};
 	const player = {
 		currentMs: () => now,
+		durationMs: () => 60_000,
 		paused: () => paused,
 		seek: vi.fn((ms: number) => {
 			now = ms;
@@ -726,8 +727,10 @@ function start({
 	const enabled = signal(on);
 	const modeNow = signal(mode);
 	const notePeek = vi.fn(async () => {});
+	const onSkip = vi.fn();
 	const session = startSession({
 		player,
+		onSkip,
 		source: {
 			onTrack: (cb: Parameters<SubtitleSource["onTrack"]>[0]) => {
 				play = (videoKey) => cb({ ...track, videoKey }, "abc");
@@ -750,6 +753,7 @@ function start({
 	return {
 		session,
 		player,
+		onSkip,
 		overlay,
 		enabled,
 		mode: modeNow,
@@ -837,5 +841,76 @@ describe("Э35: сессия", () => {
 		s.session.press("ArrowUp");
 		s.session.release();
 		expect(s.overlay.hide).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("< и >: перемотка на 5 с", () => {
+	it("назад и вперёд от текущего места; не раньше начала и не в самый конец", () => {
+		const s = start();
+		expect(s.session.press("Period")).toBe(true);
+		expect(s.player.seek).toHaveBeenLastCalledWith(8400);
+		s.frame(8400);
+		s.session.press("Comma");
+		expect(s.player.seek).toHaveBeenLastCalledWith(3400);
+		s.frame(3400);
+		s.session.press("Comma");
+		expect(s.player.seek).toHaveBeenLastCalledWith(0);
+		s.external();
+		s.frame(57_000);
+		s.session.press("Period");
+		expect(s.player.seek).toHaveBeenLastCalledWith(59_000);
+		// Ближе к концу — уже никуда, и точно не назад.
+		s.external();
+		s.frame(59_500);
+		s.session.press("Period");
+		expect(s.player.seek).toHaveBeenLastCalledWith(59_500);
+		expect(s.player.play).not.toHaveBeenCalled();
+	});
+
+	it("быстрые нажатия складываются, пока перемотка не дошла; на экране — сумма", () => {
+		const s = start();
+		// Как на Netflix: время плеера ещё старое.
+		s.player.seek.mockImplementation(() => {});
+		for (let i = 0; i < 3; i++) s.session.press("Period");
+		expect(s.player.seek.mock.calls).toEqual([[8400], [13_400], [18_400]]);
+		expect(s.onSkip.mock.calls).toEqual([[5], [10], [15]]);
+		s.session.press("Comma");
+		expect(s.player.seek).toHaveBeenLastCalledWith(13_400);
+		expect(s.onSkip).toHaveBeenLastCalledWith(-5);
+	});
+
+	it("убирает текст: подсказку, подсмотр и повтор; в дневник не пишет", () => {
+		for (const key of ["ArrowUp", "ArrowLeft"] as const) {
+			const s = start();
+			s.session.press(key);
+			s.notePeek.mockClear();
+			s.session.press("Period");
+			expect(s.overlay.hide).toHaveBeenCalledTimes(1);
+			expect(s.notePeek).not.toHaveBeenCalled();
+		}
+	});
+
+	it("стояли после фразы — фильм идёт дальше; паузу зрителя не снимает", () => {
+		const s = start();
+		s.session.press("ArrowLeft");
+		s.frame(1000);
+		s.frame(3000);
+		expect(s.player.paused()).toBe(true);
+		s.session.press("Comma");
+		expect(s.player.paused()).toBe(false);
+		s.frame(0);
+		s.session.press("ShiftRight");
+		expect(s.player.paused()).toBe(true);
+		s.session.press("Period");
+		expect(s.player.paused()).toBe(true);
+	});
+
+	it("«всегда» — тоже; выключено — клавиша сайту", () => {
+		const always = start({ mode: "always" });
+		expect(always.session.press("Period")).toBe(true);
+		expect(always.player.seek).toHaveBeenCalledWith(8400);
+		const off = start({ on: false });
+		expect(off.session.press("Period")).toBe(false);
+		expect(off.player.seek).not.toHaveBeenCalled();
 	});
 });

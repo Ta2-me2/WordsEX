@@ -85,6 +85,13 @@ export interface SceneContext {
 const rawTexts = (cues: readonly Cue[]) =>
 	new Map(cues.map((cue) => [cue.id, cue.text]));
 
+/** `<` и `>` перематывают на столько, как стрелки YouTube. */
+const SKIP_MS = 5000;
+/** Вперёд — не дальше: на самом конце сайт сразу включает следующее видео. */
+const SKIP_END_MS = 1000;
+/** Нажатия чаще складываются: «+5», «+10», «+15». */
+const SKIP_SUM_MS = 1000;
+
 /**
  * Циклы С1 и С2: источник субтитров, плеер и оверлей связываются навигацией. Сайта ядро не знает.
  * Отдаёт, что с субтитрами вкладки: это видит панель «Серия».
@@ -108,6 +115,8 @@ export function startSession(deps: {
 	hoverPause?: ReadonlySignal<boolean>;
 	/** Пауза после фразы, к которой перешли клавишей «на слух» (С1); нет — включена. */
 	phrasePause?: ReadonlySignal<boolean>;
+	/** Перемотали клавишами `<` `>` (F3): на сколько секунд — показать в плеере. */
+	onSkip?: (seconds: number) => void;
 	/** Дневник «не расслышал» (F7); нет — ничего не пишем. */
 	diary?: DiaryStore;
 	/** Брать ли клавиши этого документа; нет — берём всегда (Л4b: кадр перестал быть главным). */
@@ -321,8 +330,36 @@ export function startSession(deps: {
 		);
 	});
 
+	let skipped = { seconds: 0, at: Number.NEGATIVE_INFINITY };
+	// Перемотка по времени (F3): текст ведёт себя, как при перемотке сайта.
+	const skip = (side: 1 | -1): boolean => {
+		if (state.kind === "off") return false;
+		// Прошлая перемотка ещё не дошла — считаем от её цели, иначе быстрые нажатия потеряются.
+		const from = clock.seek?.ms ?? player.currentMs();
+		const end = (player.durationMs?.() ?? Number.NaN) - SKIP_END_MS;
+		let to = Math.max(0, from + side * SKIP_MS);
+		if (side > 0 && Number.isFinite(end))
+			to = Math.min(to, Math.max(from, end));
+		// Стоит из-за нашей паузы в конце фразы — фильм идёт дальше. Паузу зрителя не снимаем.
+		const resume =
+			state.kind === "peek" && !state.awaitingPause && player.paused();
+		run(onRelease(state));
+		player.seek(to);
+		tick(clockSeek(to, performance.now()));
+		if (resume) player.play();
+		const now = performance.now();
+		const goes = now - skipped.at < SKIP_SUM_MS && skipped.seconds * side > 0;
+		skipped = {
+			seconds: (goes ? skipped.seconds : 0) + (side * SKIP_MS) / 1000,
+			at: now,
+		};
+		deps.onSkip?.(skipped.seconds);
+		return true;
+	};
 	const press = (key: Key): boolean => {
 		if (practice.peek()) return false;
+		if (key === "Comma") return skip(-1);
+		if (key === "Period") return skip(1);
 		// Правый Shift трогает видео сам: пауза больше не от наведения.
 		if (key === "ShiftRight") hover = hoverExternal();
 		// E — цикл режимов только для этого видео (этап 27). Нажатие — жест: пакет Chrome можно качать.
@@ -345,6 +382,8 @@ export function startSession(deps: {
 	listenKeys((key) => (deps.acceptKey?.() ?? true) && press(key));
 	player.onExternal(() => {
 		hover = hoverExternal();
+		// Перемотал сайт: цель нашей прошлой перемотки больше не в счёт.
+		tick({ ms: player.currentMs(), seek: null });
 		run(onExternal(state));
 	});
 	player.onFrame((mediaMs) => {

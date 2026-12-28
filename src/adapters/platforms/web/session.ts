@@ -325,6 +325,7 @@ export function startWebSession(deps: {
 		translation,
 		hoverPause,
 		phrasePause,
+		onSkip: controls.skip,
 		diary: db,
 	});
 	listenReplay(session.replay);

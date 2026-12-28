@@ -94,6 +94,7 @@ export function createNetflixPlayer(
 		currentMs: () => video.currentTime * 1000,
 		// Чтение `<video>` безопасно; пауза и play — только через API плеера.
 		paused: () => video.paused,
+		durationMs: () => video.duration * 1000,
 		seek: (ms) => command("seek", ms),
 		play: () => command("play"),
 		pause: () => command("pause"),

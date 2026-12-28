@@ -1101,6 +1101,39 @@ test("Э35, ↓: нижняя строка поднимается на мест�
 	});
 });
 
+test("< и >: на 5 с назад и вперёд на любой раскладке, вспышка; Shift+> и выключенное расширение — сайту", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page } = await openFakeYoutube(context);
+		const flash = page.locator("#words-ex-controls").getByTestId("flash");
+		await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+		await expect(flash).toHaveCount(0, { timeout: 10_000 });
+		await setTime(page, 7300);
+		await page.keyboard.press("ArrowUp");
+		await expect(cueText(page)).toHaveText("Second line.");
+		await page.keyboard.press("Comma");
+		await expect(flash).toHaveText("−5 s");
+		await expect
+			.poll(async () => Math.round((await state(page)).ms))
+			.toBe(2300);
+		await expect(cueText(page)).toHaveCount(0);
+		await page.keyboard.press("Period");
+		await page.keyboard.press("Period");
+		await expect(flash).toHaveText("+10 s");
+		await expect
+			.poll(async () => Math.round((await state(page)).ms))
+			.toBe(12_300);
+		expect((await state(page)).paused).toBe(true);
+		expect(await siteKeys(page)).not.toContain(",");
+		expect(await siteKeys(page)).not.toContain(".");
+		await page.keyboard.press("Shift+Period");
+		expect(await siteKeys(page)).toContain(">");
+		await setPower(page, false);
+		await page.keyboard.press("Comma");
+		expect(await siteKeys(page)).toContain(",");
+		expect(Math.round((await state(page)).ms)).toBe(12_300);
+	});
+});
+
 test("Э35, ↑: слова нижней строки светлеют, когда их говорят, и без точных времён; прошлая вся светлая", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page } = await openFakeYoutube(context);

@@ -67,6 +67,7 @@ Press **+** and the word goes to [Words](https://github.com/Ta2-me2/Words), a fr
 | <kbd>→</kbd> | Next line, show it and pause | Next line |
 | <kbd>↑</kbd> | Show the last line with its translation while the video keeps playing. Again: one line earlier | Show or hide the translation |
 | <kbd>↓</kbd> | Repeat the line. After <kbd>↑</kbd>: jump to the line being spoken now | Repeat the line |
+| <kbd>&lt;</kbd> <kbd>&gt;</kbd> | 5 seconds back or forward | 5 seconds back or forward |
 | <kbd>Space</kbd> or <kbd>right Shift</kbd> | Hide the line and keep watching | Pause or play |
 | <kbd>E</kbd> | Switch the mode for this video | Switch the mode for this video |
 

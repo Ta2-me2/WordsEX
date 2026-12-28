@@ -48,6 +48,28 @@ describe("listenKeys", () => {
 		});
 	});
 
+	it("< и > — по месту на клавиатуре, при любой раскладке; с Shift — сайту", () => {
+		for (const key of [",", "б", ";"])
+			expect(press({ key, code: "Comma" })).toEqual({
+				keys: ["Comma"],
+				prevented: true,
+			});
+		expect(press({ key: "ю", code: "Period" }).keys).toEqual(["Period"]);
+		expect(press({ key: ">", code: "Period", shiftKey: true })).toEqual({
+			keys: [],
+			prevented: false,
+		});
+		expect(press({ key: ",", code: "Comma", metaKey: true }).keys).toEqual([]);
+		// Русская «б» на своей клавише, а не запятая с цифрового блока.
+		expect(press({ key: ",", code: "NumpadDecimal" }).keys).toEqual([]);
+	});
+
+	it("< держат: перемотка не чаще пяти раз в секунду, лишние повторы гаснут", () => {
+		press({ key: ",", code: "Comma" });
+		const again = press({ key: ",", code: "Comma", repeat: true });
+		expect(again).toEqual({ keys: [], prevented: true });
+	});
+
 	it("правый Shift — своя клавиша, левый — не наш", () => {
 		expect(press({ key: "Shift", code: "ShiftRight", shiftKey: true })).toEqual(
 			{

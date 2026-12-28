@@ -1047,8 +1047,18 @@ test("Л4: клавиши в кадре: ← ↓ → ↑, правый Shift, П
 			.toBe(false);
 		await expect(cueLines(player)).toHaveCount(0);
 
+		// < и > — на 5 с и на обычном сайте.
+		await keyboard.press("ShiftRight");
+		await expect.poll(async () => (await videoState(player)).paused).toBe(true);
+		const { ms } = await videoState(player);
+		await keyboard.press("Comma");
+		await expect
+			.poll(async () => Math.round((await videoState(player)).ms))
+			.toBe(Math.round(ms) - 5000);
+
 		const keys = await playerKeysOf(player);
 		for (const code of [
+			"Comma",
 			"ArrowLeft",
 			"ArrowRight",
 			"ArrowDown",

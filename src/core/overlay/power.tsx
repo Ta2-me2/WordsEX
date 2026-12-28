@@ -396,6 +396,7 @@ function Bars({
 }
 
 const FLASH_MS = 1500;
+const SKIP_FLASH_MS = 800;
 const NOTICE_MS = 4000;
 
 // Значок — логотип Words (этап 27): выключено — серый и приглушённый, включено — цветной,
@@ -488,6 +489,8 @@ export function mountPowerButton(
 	moveTo(container: HTMLElement): void;
 	/** Сообщение поверх плеера на 4 с (F1): субтитров нет или недоступны. */
 	notice(text: string): void;
+	/** Перемотали на столько секунд (F3): короткая вспышка, сообщений не перебивает. */
+	skip(seconds: number): void;
 	/**
 	 * Сколько пикселей над низом плеера заняли кнопки сайта справа (27j): панель, полоса лайков
 	 * YouTube на весь экран, «Следующая серия» Netflix. Плашки встают прямо над ними.
@@ -617,6 +620,14 @@ export function mountPowerButton(
 	button.addEventListener("click", onClick);
 	return {
 		button,
+		skip(seconds) {
+			if (touching || noticing) return;
+			flash.value = `${seconds < 0 ? "−" : "+"}${t("{seconds} s", { seconds: Math.abs(seconds) })}`;
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				flash.value = null;
+			}, SKIP_FLASH_MS);
+		},
 		notice(text) {
 			if (text === noticing || queue.includes(text)) return;
 			if (touching || noticing) queue.push(text);

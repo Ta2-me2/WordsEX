@@ -268,6 +268,7 @@ export default defineContentScript({
 			translation,
 			hoverPause,
 			phrasePause,
+			onSkip: controls.skip,
 			diary: db,
 		});
 		release = session.release;

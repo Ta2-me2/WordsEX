@@ -67,6 +67,7 @@ export function createHtml5Player(
 	const player: Html5PlayerControl = {
 		currentMs: () => video.currentTime * 1000,
 		paused: () => video.paused,
+		durationMs: () => video.duration * 1000,
 		seek(ms) {
 			ownSeekMs = ms;
 			video.currentTime = ms / 1000;

@@ -208,7 +208,7 @@ export default defineContentScript({
 			context: () => context(),
 			store: db,
 		});
-		const { button, notice, setAskSpace } = mountPowerButton(
+		const { button, notice, skip, setAskSpace } = mountPowerButton(
 			container,
 			tab,
 			translation,
@@ -236,6 +236,7 @@ export default defineContentScript({
 			translation,
 			hoverPause,
 			phrasePause,
+			onSkip: skip,
 			diary: db,
 			practice,
 			acceptKey: () => !practice.peek(),
