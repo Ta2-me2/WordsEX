@@ -5,6 +5,7 @@ import type { WordRow } from "../../core/collection";
 import type { Cue } from "../../core/cues";
 import type { PeekRow } from "../../core/diary";
 import type { PlayerControl } from "../../core/ports";
+import { holdPlayer } from "../hold-player";
 import {
 	AUDIO_PROMPT_KEY,
 	extensionSettings,
@@ -47,8 +48,6 @@ export function attachAudioPrompt(deps: {
 }) {
 	let on = true;
 	let ad = false;
-	// Паузу поставили мы (мышь над плашкой): снимаем только её.
-	let held = false;
 	const settings = extensionSettings();
 	const read = () =>
 		void settings
@@ -67,15 +66,7 @@ export function attachAudioPrompt(deps: {
 		active: () => deps.enabled() && !ad,
 		context: deps.context,
 		siteEnd: deps.siteEnd,
-		hold: (on, resume = true) => {
-			if (on && !deps.player.paused()) {
-				deps.player.pause();
-				held = true;
-			} else if (!on && held) {
-				held = false;
-				if (resume) deps.player.play();
-			}
-		},
+		hold: holdPlayer(deps.player),
 		durationMs: () => {
 			const d = deps.video().duration;
 			return Number.isFinite(d) ? d * 1000 : undefined;

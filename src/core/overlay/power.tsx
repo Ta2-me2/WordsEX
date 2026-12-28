@@ -6,6 +6,7 @@ import { type AudioPrompt, leftText } from "../audio-prompt";
 import { followUiLang, mbText, plural, t, uiLang } from "../i18n";
 import { type LangPair, PACK_MB, pairName } from "../languages";
 import type { PowerState } from "../power-state";
+import type { RatePrompt } from "../rate-prompt";
 import type { PackState, TranslationControl } from "../translate-runner";
 import { CONFIRM_STYLE, ConfirmBar, confirmText } from "./confirm";
 import { followFullscreen } from "./fullscreen";
@@ -84,6 +85,16 @@ button {
 .chip .more button.yes:hover { background: #e8e8e8; }
 .chip .more button.close { padding: 2px 6px; background: none; opacity: 0.6; font-size: 15px; }
 .chip .more button.close:hover { opacity: 1; background: none; }
+.chip .star { width: 18px; height: 18px; fill: #ffcf4a; }
+.chip.rate.open .more { max-width: 640px; }
+/* Узкий плеер: вопрос и кнопки — в несколько строк. */
+:host { container-type: inline-size; }
+@container (max-width: 660px) {
+	.chip.rate.open { border-radius: 12px; }
+	.chip.rate.open .more {
+		flex-wrap: wrap; white-space: normal; max-width: min(300px, calc(100cqw - 70px)); padding: 8px 4px 8px 8px;
+	}
+}
 .chip .progress { opacity: 0.75; font-variant-numeric: tabular-nums; }
 .chip .bar {
 	position: relative; width: 64px; height: 3px; border-radius: 2px; flex: none;
@@ -172,20 +183,115 @@ function powerText(power: PowerState): string {
  */
 const HOVER_OPEN_MS = 150;
 
-function AudioChip({ prompt }: { prompt: AudioPrompt }) {
-	const view = prompt.view.value;
+/** Таблетка справа посередине: значок `mini` на месте, остальное выезжает влево. */
+function Chip(props: {
+	role: "status" | "alert" | "alertdialog";
+	testid: string;
+	/** Смена вида сворачивает закреплённое кликом. */
+	kind: string;
+	/** Раскрыта без наведения: подсказку, ошибку и итог надо прочитать. */
+	always?: boolean;
+	extra?: string;
+	mini: ((pin: () => void) => preact.ComponentChildren) | null;
+	onHover(inside: boolean): void;
+	children: preact.ComponentChildren;
+}) {
 	const [over, setOver] = useState(false);
 	const [pinned, setPinned] = useState(false);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	const kind = view?.kind;
-	// Новый вопрос — снова свёрнут.
 	useEffect(() => {
-		if (kind !== "ask" && kind !== "recording") setPinned(false);
-	}, [kind]);
+		if (props.always) setPinned(false);
+	}, [props.kind, props.always]);
 	useEffect(() => () => clearTimeout(timer.current), []);
+	const open = props.always || over || pinned;
+	return (
+		<div
+			class={`chip${open ? " open" : ""}${props.extra ?? ""}`}
+			role={props.role}
+			data-testid={props.testid}
+			data-open={String(Boolean(open))}
+			onPointerEnter={() => {
+				clearTimeout(timer.current);
+				timer.current = setTimeout(() => setOver(true), HOVER_OPEN_MS);
+				props.onHover(true);
+			}}
+			onPointerLeave={() => {
+				clearTimeout(timer.current);
+				setOver(false);
+				setPinned(false);
+				props.onHover(false);
+			}}
+		>
+			{props.mini?.(() => setPinned(true))}
+			<div class="more">{props.children}</div>
+		</div>
+	);
+}
+
+/**
+ * Просьба оценить (этап 37c): видео кончилось — звёздочка, вопрос выезжает при наведении. Места
+ * одно на двоих: пока висит плашка записи, звёздочки нет.
+ */
+function RateChip({ prompt }: { prompt: RatePrompt }) {
+	const videos = prompt.view.value;
+	if (videos === null) return null;
+	return (
+		<Chip
+			role="alertdialog"
+			testid="rate-prompt"
+			kind="ask"
+			extra=" rate"
+			mini={(pin) => (
+				<button
+					type="button"
+					class="mini"
+					aria-label={t("Rate Words EX")}
+					onClick={pin}
+				>
+					<svg class="star" viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z" />
+					</svg>
+				</button>
+			)}
+			onHover={prompt.hover}
+		>
+			<span>
+				{plural(
+					videos,
+					"{n} video with Words EX so far. Rate the extension?",
+					"{n} videos with Words EX so far. Rate the extension?",
+				)}
+			</span>
+			<button
+				type="button"
+				class="yes"
+				data-testid="rate-yes"
+				onClick={() => void prompt.rate()}
+			>
+				{t("Rate")}
+			</button>
+			<button
+				type="button"
+				data-testid="rate-later"
+				onClick={() => void prompt.later()}
+			>
+				{t("Later")}
+			</button>
+			<button
+				type="button"
+				data-testid="rate-never"
+				onClick={() => void prompt.never()}
+			>
+				{t("Don’t ask again")}
+			</button>
+		</Chip>
+	);
+}
+
+function AudioChip({ prompt }: { prompt: AudioPrompt }) {
+	const view = prompt.view.value;
 	if (!view) return null;
 	const foldable = view.kind === "ask" || view.kind === "recording";
-	const open = !foldable || over || pinned;
 	const wrap = view.kind === "shortcut" || view.kind === "error";
 	const close = (
 		<button
@@ -199,12 +305,11 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 			×
 		</button>
 	);
-	const pin = () => setPinned(true);
-	let mini: preact.ComponentChildren = null;
+	let mini: ((pin: () => void) => preact.ComponentChildren) | null = null;
 	let body: preact.ComponentChildren;
 	let role: "status" | "alert" | "alertdialog" = "status";
 	if (view.kind === "recording") {
-		mini = (
+		mini = (pin) => (
 			<button
 				type="button"
 				class="mini"
@@ -255,7 +360,7 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 	} else {
 		role = "alertdialog";
 		const n = view.phrases;
-		mini = (
+		mini = (pin) => (
 			<button
 				type="button"
 				class="mini"
@@ -320,26 +425,17 @@ function AudioChip({ prompt }: { prompt: AudioPrompt }) {
 			);
 	}
 	return (
-		<div
-			class={`chip${open ? " open" : ""}${wrap ? " wrap" : ""}`}
+		<Chip
 			role={role}
-			data-testid="audio-prompt"
-			data-open={String(open)}
-			onPointerEnter={() => {
-				clearTimeout(timer.current);
-				timer.current = setTimeout(() => setOver(true), HOVER_OPEN_MS);
-				prompt.hover(true);
-			}}
-			onPointerLeave={() => {
-				clearTimeout(timer.current);
-				setOver(false);
-				setPinned(false);
-				prompt.hover(false);
-			}}
+			testid="audio-prompt"
+			kind={view.kind}
+			always={!foldable}
+			extra={wrap ? " wrap" : ""}
+			mini={mini}
+			onHover={prompt.hover}
 		>
-			{mini}
-			<div class="more">{body}</div>
-		</div>
+			{body}
+		</Chip>
 	);
 }
 
@@ -484,6 +580,8 @@ export function mountPowerButton(
 	audioPrompt?: AudioPrompt,
 	/** Своя подпись кнопки-предложения (Л8); клавиши E у такой кнопки нет. */
 	ownLabel?: () => string,
+	/** Просьба оценить в конце видео (этап 37c). */
+	ratePrompt?: RatePrompt,
 ): {
 	button: HTMLButtonElement;
 	moveTo(container: HTMLElement): void;
@@ -600,6 +698,7 @@ export function mountPowerButton(
 			<>
 				{translation && <Bars power={power} translation={translation} />}
 				{audioPrompt && <AudioChip prompt={audioPrompt} />}
+				{ratePrompt && <RateChip prompt={ratePrompt} />}
 				{shown && (
 					<div class="flash" role="status" data-testid="flash">
 						{shown}

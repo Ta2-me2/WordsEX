@@ -1,5 +1,7 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
+import { browser } from "#imports";
 import { t } from "../../core/i18n";
+import { PANEL_KEY, type PanelState } from "../../core/panel-state";
 import { About } from "./About";
 import { BridgeProbe } from "./BridgeProbe";
 import { Episode } from "./Episode";
@@ -7,7 +9,7 @@ import { Settings } from "./Settings";
 import { WebProbe } from "./WebProbe";
 import { WordsStatus } from "./WordsStatus";
 
-type Tab = "episode" | "settings";
+type Tab = PanelState["tab"];
 
 const TABS = (): { id: Tab; label: string }[] => [
 	{ id: "episode", label: t("Episode") },
@@ -16,6 +18,11 @@ const TABS = (): { id: Tab; label: string }[] => [
 
 export function App() {
 	const [tab, setTab] = useState<Tab>("episode");
+	// Знакомство (этап 37) узнаёт отсюда, что панель открыли и нашли «Настройки».
+	useEffect(() => {
+		const state: PanelState = { tab, at: Date.now() };
+		void browser.storage.session.set({ [PANEL_KEY]: state });
+	}, [tab]);
 	return (
 		<main>
 			{/* Имя и логотип рисует заголовок боковой панели Chrome: своего заголовка нет (27g). */}

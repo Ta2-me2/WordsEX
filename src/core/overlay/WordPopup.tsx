@@ -135,7 +135,7 @@ function Answer({
 			class="say"
 			dir="auto"
 			data-testid={testid}
-			data-askable={askable ? "" : undefined}
+			data-askable={askable ? t("Ask a follow-up") : undefined}
 			{...(askable && {
 				role: "button",
 				tabIndex: -1,

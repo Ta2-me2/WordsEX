@@ -63,6 +63,9 @@ export const PAID_CONFIRM_KEY = "words-ex:paid-confirm";
  */
 export const AUDIO_PROMPT_KEY = "words-ex:audio-prompt";
 
+/** Просьба оценить (этап 37c): разные видео с готовым переводом и ответ человека. */
+export const RATE_KEY = "words-ex:rate";
+
 export const isAudioPrompt = (v: unknown) => v !== false;
 
 export const isProvider = (v: unknown): v is Provider =>

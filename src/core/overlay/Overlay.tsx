@@ -329,10 +329,13 @@ function Live({
 	);
 }
 
-// Удержание на слове, после которого плашку можно тащить (27f); раньше сдвинули — это протяжка
-// по словам. Мимо слов (перевод, поля плашки) тащим сразу, как сдвинули на `MOVE_PX`.
+// Удержание на слове, после которого плашку можно тащить вверх, вниз и наискось (27f). Раньше сдвинули
+// или повели вбок — это протяжка по словам, сколько бы ни держали (этап 37, DECISIONS п. 313).
+// Мимо слов (перевод, поля плашки) тащим сразу, как сдвинули на `MOVE_PX`.
 const HOLD_MS = 300;
 const MOVE_PX = 4;
+/** Вбок — сдвиг по горизонтали хотя бы вдвое больше, чем по вертикали. */
+const SIDEWAYS = 2;
 /** Ближе этого к середине плеера центр плашки прилипает к ней. */
 const SNAP_PX = 8;
 /** Плашку, упёртую в край, можно сжать до этой доли плеера с каждой стороны от центра. */
@@ -375,6 +378,8 @@ interface Grab {
 	x0: number;
 	y0: number;
 	onWord: boolean;
+	/** Слово продержали `HOLD_MS`: плашку можно тащить. */
+	held: boolean;
 	timer?: ReturnType<typeof setTimeout>;
 	active: boolean;
 	/** Центр и низ плашки в начале, размеры плеера и плашки — px. */
@@ -553,6 +558,7 @@ export function Overlay({
 					x0: e.clientX,
 					y0: e.clientY,
 					onWord: Boolean(target.closest(".w")),
+					held: false,
 					active: false,
 					cx: box.left + box.width / 2 - frame.left,
 					bottom: frame.bottom - box.bottom - (below || 0),
@@ -564,17 +570,21 @@ export function Overlay({
 				grab.current = g;
 				// За край — сразу размер, без порога сдвига.
 				if (edge) begin(el);
-				else if (g.onWord) g.timer = setTimeout(() => begin(el), HOLD_MS);
+				else if (g.onWord)
+					g.timer = setTimeout(() => {
+						g.held = true;
+					}, HOLD_MS);
 			}}
 			onPointerMove={(e) => {
 				zone?.move(e);
 				const g = grab.current;
 				if (!g || !look) return;
 				if (!g.active) {
-					const far = Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > MOVE_PX;
-					if (!far) return;
-					// Сдвинули с слова до удержания — это протяжка по словам, не наша.
-					if (g.onWord) {
+					const dx = Math.abs(e.clientX - g.x0);
+					const dy = Math.abs(e.clientY - g.y0);
+					if (Math.hypot(dx, dy) <= MOVE_PX) return;
+					// С слова — протяжка по словам, не наша: не держали или повели вбок.
+					if (g.onWord && (!g.held || dx >= dy * SIDEWAYS)) {
 						clearTimeout(g.timer);
 						grab.current = null;
 						return;

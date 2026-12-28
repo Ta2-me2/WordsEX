@@ -9,6 +9,12 @@
 - Скрипт сам проверяет пакет (`tools/store-check.ts`): нет `key`, коды `_locales` — из списка Chrome, название ≤ 75, описание ≤ 132, нет dev-страниц, `eval`, `new Function`.
 - Если магазин не принял `key.pem` или дал другой ID — новый ID добавить в `allowed_origins` посредника в Words (BRIDGE.md, правка в проекте Words).
 
+## Обновление
+
+1. [Кабинет разработчика](https://chrome.google.com/webstore/devconsole) → Words EX → **Package** → **Upload new package** → `.output/words-ex-<версия>-store.zip`.
+2. **Store listing**: выбрать язык, вставить описание из `store/listing/<код>.txt` (по кнопке — `../Posts/store/СКОПИРОВАТЬ ОПИСАНИЯ.html`), **Save draft**. Краткое описание приходит из пакета.
+3. **Submit for review**. После проверки Chrome обновит расширение у всех сам, обычно за несколько часов.
+
 ## Store listing
 
 - **Название** — из манифеста: `Words EX`. YouTube и Netflix — только в описании.

@@ -49,7 +49,7 @@ export const POPUP_STYLE = `/* Попап — над словами (z-index): �
 :is(.pop, .talk) .say[data-askable] { cursor: pointer; margin: -0.15em -0.35em; padding: 0.25em 0.35em 0.15em; border-radius: 6px; }
 :is(.pop, .talk) .say[data-askable]:hover { background: rgba(255, 255, 255, 0.12); }
 :is(.pop, .talk) .say[data-askable]:hover::after {
-	content: "Ask a follow-up ›"; display: block; margin-top: 0.2em; font-size: 12px; opacity: 0.75;
+	content: attr(data-askable) " ›"; display: block; margin-top: 0.2em; font-size: 12px; opacity: 0.75;
 }
 .pop[data-chat] { max-width: 24em; }
 :is(.pop, .talk) .q {

@@ -45,6 +45,7 @@ import { translateWord } from "../../../core/word-card";
 import { createDbClient } from "../../../db/messages";
 import { attachAudioPrompt } from "../../audio/audio-prompt-page";
 import { attachAudioCollect } from "../../audio/collect-page";
+import { attachRatePrompt } from "../../rate-prompt-page";
 import { listenReplay } from "../../replay";
 import {
 	extensionSettings,
@@ -167,6 +168,8 @@ export function startWebSession(deps: {
 		position: () => shifted.currentMs(),
 		retry: { online: () => navigator.onLine },
 		batchSize: batchSizeOverride(),
+		onSettled: (videoKey, share) =>
+			void ratePrompt.translated(videoKey, share).catch(() => undefined),
 	});
 	void loadUiStrings("content");
 	loadMeanings(extensionSettings(), (cb) =>
@@ -279,6 +282,14 @@ export function startWebSession(deps: {
 		accept,
 	});
 
+	// Конец видео — просьба оценить (этап 37c); место одно с плашкой записи, она важнее.
+	const ratePrompt = attachRatePrompt({
+		player,
+		video: () => video,
+		enabled: () => tab.enabled.peek() && !suspended.peek(),
+		videoKey: () => context().videoKey,
+		busy: () => audioPrompt.view.peek() !== null,
+	});
 	// Кнопка Words EX: в панели известного плеера или плавающая в углу (Л4).
 	const controls = mountPowerButton(
 		found.root,
@@ -287,6 +298,8 @@ export function startWebSession(deps: {
 		"60px",
 		false,
 		audioPrompt,
+		undefined,
+		ratePrompt,
 	);
 	const chrome = createWebChrome(found);
 	chrome.placeButton(controls.button);

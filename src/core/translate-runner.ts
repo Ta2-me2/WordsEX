@@ -493,6 +493,8 @@ export function createTranslation(deps: {
 	retry?: RetryDeps;
 	/** Размер пачки; задаёт только сборка E2E. */
 	batchSize?: number;
+	/** Проход по видео закончен, повтора не будет; `share` — доля фраз с переводом (этап 37c). */
+	onSettled?: (videoKey: string, share: number) => void;
 }): TranslationControl {
 	const { pack, store } = deps;
 	const status = signal<PackState>({ kind: "checking" });
@@ -596,6 +598,11 @@ export function createTranslation(deps: {
 				}
 				job = null;
 				settled.value = true;
+				if (target.videoKey && target.cues.length)
+					deps.onSettled?.(
+						target.videoKey,
+						translations.peek().size / target.cues.length,
+					);
 				// Критерий этапа 11: ≥ 90% из 20 случайных фраз не рвут предложение посередине.
 				if (import.meta.env.DEV && words)
 					logSample(

@@ -14,6 +14,7 @@ import {
 	type BridgeMessage,
 	createYoutubeSource,
 } from "../adapters/platforms/youtube/source";
+import { attachRatePrompt } from "../adapters/rate-prompt-page";
 import { listenReplay } from "../adapters/replay";
 import {
 	extensionSettings,
@@ -136,6 +137,8 @@ export default defineContentScript({
 			position: () => player.currentMs(),
 			retry: { online: () => navigator.onLine },
 			batchSize: batchSizeOverride(),
+			onSettled: (videoKey, share) =>
+				void ratePrompt.translated(videoKey, share).catch(() => undefined),
 		});
 		// Язык интерфейса (этап 27): панель поменяла — оверлей и кнопка перерисуются.
 		void loadUiStrings("content");
@@ -208,6 +211,14 @@ export default defineContentScript({
 			context: () => context(),
 			store: db,
 		});
+		// Конец видео — просьба оценить (этап 37c); место одно с плашкой записи, она важнее.
+		const ratePrompt = attachRatePrompt({
+			player,
+			video: () => video,
+			enabled: () => tab.enabled.peek() && !practice.peek(),
+			videoKey: () => context().videoKey,
+			busy: () => audioPrompt.view.peek() !== null,
+		});
 		const { button, notice, skip, setAskSpace } = mountPowerButton(
 			container,
 			tab,
@@ -215,6 +226,8 @@ export default defineContentScript({
 			"80px",
 			true,
 			audioPrompt,
+			undefined,
+			ratePrompt,
 		);
 		chrome.placeButton(button);
 		chrome.onControls(overlay.setControls);

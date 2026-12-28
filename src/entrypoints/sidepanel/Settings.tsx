@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { browser } from "#imports";
 import { COLLECT_COMMAND } from "../../adapters/audio/collect";
+import { GEMINI_KEY_PAGE } from "../../adapters/gemini-key";
 import {
 	ANTHROPIC_KEY,
 	AUDIO_PROMPT_KEY,
@@ -580,6 +581,17 @@ export function Settings() {
 							onChange={put(GEMINI_FREE_KEY, setFree)}
 						/>
 					</fieldset>
+					{!saved.gemini && (
+						<p class="footnote" data-testid="gemini-help">
+							<a href={GEMINI_KEY_PAGE} target="_blank" rel="noreferrer">
+								{t("Get a free key")} ↗
+							</a>{" "}
+							{t(
+								"Sign in to Google, press {button}, copy the key and paste it here.",
+								{ button: "Create API key" },
+							)}
+						</p>
+					)}
 					{free && (
 						<p class="footnote" role="note" data-testid="gemini-warning">
 							{t(

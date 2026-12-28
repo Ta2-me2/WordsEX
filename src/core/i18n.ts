@@ -116,6 +116,14 @@ export function t(key: string, vars?: Vars): string {
 	return fill(isPseudo(lang) ? pseudo(text) : text, vars);
 }
 
+/** Та же строка на другом языке (этап 37): учебный перевод — на языке значений, а не интерфейса. */
+export const textIn =
+	(lang: LangCode) =>
+	(key: string, vars?: Vars): string => {
+		const entry = entryOf(lang, key);
+		return fill(typeof entry === "string" ? entry : englishOf(key), vars);
+	};
+
 const rules = new Map<string, Intl.PluralRules>();
 
 const pluralRule = (lang: string, n: number): Intl.LDMLPluralRule => {

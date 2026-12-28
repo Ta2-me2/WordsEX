@@ -56,6 +56,7 @@ import {
 	TAB_SHARE,
 	translatedLines,
 	translatorStatus,
+	untranslatedEnglish,
 	useTone,
 	waitStored,
 	withBridge,
@@ -5458,6 +5459,29 @@ test("редактор субтитров: реплику тащат после 
 	});
 });
 
+test("Э37: слово держали и повели вбок — выделение слов, плашка на месте", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
+		await alwaysPaused(page, logs);
+		const before = await cueBox(page);
+		const from = await word(page, "Tyler").boundingBox();
+		const to = await word(page, "ran").boundingBox();
+		if (!from || !to) throw new Error("нет слова");
+		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+		await page.mouse.down();
+		await page.waitForTimeout(900);
+		await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+			steps: 10,
+		});
+		await page.mouse.up();
+		await expect(popup(page)).toHaveAttribute("data-phrase", "");
+		const after = await cueBox(page);
+		expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+		expect(Math.abs(after.y - before.y)).toBeLessThan(2);
+		expect((await readStyle(context))?.place).toBeUndefined();
+	});
+});
+
 test("редактор субтитров: ПКМ — меню; размер, шрифт и цвет реплики и перевода, видео стоит, Esc закрывает", async () => {
 	await withExtension(BUILD_DIR, async (context) => {
 		const { page, logs } = await openFakeYoutube(context, false, WORDS_VIDEO);
@@ -5961,6 +5985,148 @@ test("конец серии: настройка снята — плашки не
 		await expect(page.getByTestId("audio-prompt")).toHaveCount(0);
 	});
 });
+
+// Просьба оценить (этап 37c): 10 разных видео с готовым переводом, звёздочка — когда видео кончилось.
+const RATE = "words-ex:rate";
+const others = (n: number) =>
+	Array.from({ length: n }, (_, i) => `youtube:other${i}`);
+const rateStored = async (panel: Page) =>
+	(await panel.evaluate((key) => {
+		const { chrome } = globalThis as unknown as {
+			chrome: {
+				storage: {
+					local: { get(k: string): Promise<Record<string, unknown>> };
+				};
+			};
+		};
+		return chrome.storage.local.get(key).then((all) => all[key]);
+	}, RATE)) as { videos: string[]; next: number; done: boolean } | undefined;
+const toTheEnd = (page: Page) =>
+	page.locator("video").evaluate((v: HTMLVideoElement) => {
+		v.currentTime = v.duration;
+	});
+
+test("Э37c: девятое видео молчит, десятое — звёздочка в конце; «Later» и «Rate» помнятся", async () => {
+	test.setTimeout(150_000);
+	await withExtension(BUILD_DIR, async (context, id) => {
+		// Страницу магазина Chrome подменить не даёт, а в сеть тесты не ходят: ловим само открытие.
+		const worker = context.serviceWorkers()[0];
+		if (!worker) throw new Error("нет фона");
+		await worker.evaluate(() => {
+			const g = globalThis as unknown as {
+				chrome: { tabs: { create(o: { url: string }): Promise<object> } };
+				opened: string[];
+			};
+			g.opened = [];
+			g.chrome.tabs.create = async ({ url }) => {
+				g.opened.push(url);
+				return {};
+			};
+		});
+		const panel = await context.newPage();
+		await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+		await storeSettings(context, {
+			[RATE]: { videos: others(8), next: 10, shown: 0, done: false },
+		});
+		const count = async () => (await rateStored(panel))?.videos.length;
+
+		// Девятое: перевод готов, видео кончилось — тишина.
+		const nine = (await openFakeYoutube(context)).page;
+		await expect.poll(count).toBe(9);
+		await toTheEnd(nine);
+		await nine.waitForTimeout(3000);
+		await expect(nine.getByTestId("rate-prompt")).toHaveCount(0);
+		// То же видео ещё раз — не десятое.
+		await nine.reload();
+		await expect(nine.locator("#words-ex-button")).toBeVisible();
+		await nine.waitForTimeout(3000);
+		expect(await count()).toBe(9);
+		await nine.close();
+
+		// Десятое: пока видео идёт — ничего, кончилось — звёздочка, свёрнутая.
+		const ten = (await openFakeYoutube(context, true, WORDS_VIDEO)).page;
+		await expect.poll(count).toBe(10);
+		await ten.waitForTimeout(2500);
+		const star = ten.getByTestId("rate-prompt");
+		await expect(star).toHaveCount(0);
+		await toTheEnd(ten);
+		await expect(star).toBeVisible();
+		await expect(star).toHaveAttribute("data-open", "false");
+		await star.hover();
+		await expect(star).toHaveAttribute("data-open", "true");
+		await expect(star).toContainText(
+			"10 videos with Words EX so far. Rate the extension?",
+		);
+		await ten.waitForTimeout(400);
+		await ten.screenshot({ path: `${SHOTS}/rate-en.png` });
+		await ten.getByTestId("rate-later").click();
+		await expect(star).toHaveCount(0);
+		await expect
+			.poll(() => rateStored(panel))
+			.toMatchObject({ next: 20, done: false });
+		await ten.reload();
+		await expect(ten.locator("#words-ex-button")).toBeVisible();
+		await toTheEnd(ten);
+		await ten.waitForTimeout(3000);
+		await expect(star).toHaveCount(0);
+
+		// Ещё через десять — снова; «Rate» открывает отзывы и больше не спрашивает.
+		await storeSettings(context, {
+			[RATE]: { videos: others(20), next: 20, shown: 0, done: false },
+		});
+		await toTheEnd(ten);
+		await expect(star).toBeVisible();
+		await star.hover();
+		await ten.getByTestId("rate-yes").click();
+		await expect
+			.poll(() =>
+				worker.evaluate(
+					() => (globalThis as unknown as { opened: string[] }).opened,
+				),
+			)
+			.toEqual([`https://chromewebstore.google.com/detail/${id}/reviews`]);
+		await expect
+			.poll(() => rateStored(panel))
+			.toMatchObject({ videos: [], done: true });
+	});
+});
+
+for (const lang of ["de", "ar"] as const) {
+	test(`Э37c: вопрос на ${lang} влезает и в узкий плеер, английских строк нет`, async () => {
+		await withExtension(BUILD_DIR, async (context) => {
+			await storeSettings(context, {
+				"words-ex:ui-lang": lang,
+				[RATE]: { videos: others(12), next: 10, shown: 0, done: false },
+			});
+			const { page } = await openFakeYoutube(context);
+			await toTheEnd(page);
+			const star = page.getByTestId("rate-prompt");
+			await expect(star).toBeVisible();
+			const english = untranslatedEnglish(lang);
+			for (const width of [1280, 560]) {
+				await page.setViewportSize({ width, height: 700 });
+				await page.mouse.move(5, 5);
+				await expect(star).toHaveAttribute("data-open", "false");
+				await star.hover();
+				await expect(star).toHaveAttribute("data-open", "true");
+				await page.waitForTimeout(500);
+				await page.screenshot({ path: `${SHOTS}/rate-${lang}-${width}.png` });
+				expect(
+					await englishLeaks(page, ["#words-ex-controls"], english, []),
+				).toEqual([]);
+				const player = await page.locator("#movie_player").boundingBox();
+				for (const name of ["rate-yes", "rate-later", "rate-never"]) {
+					const box = await page.getByTestId(name).boundingBox();
+					if (!box || !player) throw new Error(`нет ${name} или плеера`);
+					expect(box.x).toBeGreaterThanOrEqual(player.x);
+					expect(box.x + box.width).toBeLessThanOrEqual(
+						player.x + player.width,
+					);
+				}
+			}
+		});
+	});
+}
 
 // Размер плашки (27j): края — ширина симметрично, верх и низ — высота отдельно; направляющие.
 test("редактор субтитров: края плашки — ширина в обе стороны, высота вверх и вниз; центр прилипает; двойной клик сбрасывает", async () => {
@@ -8072,7 +8238,9 @@ test("Д5: клик по слову — объяснение и чат, Esc за
 		await gameWord(page, 1).locator(".text").click();
 		const text = page.getByTestId("explanation-text");
 		await expect(text).toContainText("Объяснение (cats)");
-		await expect(text).toHaveAttribute("data-askable", "", { timeout: 15_000 });
+		await expect(text).toHaveAttribute("data-askable", /./, {
+			timeout: 15_000,
+		});
 		expect(api).toMatchObject({ explain: 1 });
 		const pop = await popup(page).boundingBox();
 		expect(pop?.y).toBeGreaterThanOrEqual(0);
@@ -10540,7 +10708,7 @@ test("Э30b: манифест берёт название и описание и
 		});
 		expect(messages).toEqual([
 			"Words EX",
-			"Watch English shows by ear and take the words to Words",
+			"Learn a language from YouTube and Netflix by ear: subtitles stay hidden until you need them. 31 languages, free, no account.",
 			"Collect phrase audio for Words",
 		]);
 	});
@@ -10550,32 +10718,6 @@ test("Э30b: манифест берёт название и описание и
 // перевод), вёрстка не ломается. de — самый частый, fi — самые длинные слова, ja — без
 // пробелов, ar — справа налево. Скриншоты — в
 // `.output/e2e-shots/30/`.
-type Entry = string | Record<string, string>;
-const readCatalog = (lang: string) =>
-	JSON.parse(
-		readFileSync(resolve("public/locales", `${lang}.json`), "utf8"),
-	) as Record<string, Entry>;
-const forms = (entry: Entry | undefined) =>
-	entry === undefined
-		? []
-		: typeof entry === "string"
-			? [entry]
-			: Object.values(entry);
-// Имена не переводятся: «Words» на экране — приложение, а не «слова».
-const NAMES = new Set(["Words", "Words EX", "Auto"]);
-function untranslatedEnglish(lang: string): string[] {
-	const en = readCatalog("en");
-	const catalog = readCatalog(lang);
-	const out = new Set<string>();
-	for (const [key, value] of Object.entries(en)) {
-		const local = new Set(forms(catalog[key]));
-		for (const text of forms(value))
-			if (!local.has(text) && !NAMES.has(text.trim()) && /[a-z]{2}/i.test(text))
-				out.add(text);
-	}
-	return [...out];
-}
-
 for (const lang of ["de", "fi", "ja", "ar"] as const)
 	test(`Э30c: интерфейс на ${lang} — ни одной английской строки, вёрстка цела`, async () => {
 		test.setTimeout(150_000);

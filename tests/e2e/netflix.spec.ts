@@ -1394,6 +1394,40 @@ test("Netflix: кнопка «Следующая серия» — сразу з�
 	});
 });
 
+// Просьба оценить (этап 37c): на Netflix видео не кончается — следующая серия включается сама.
+test("Э37c: Netflix показал «Следующая серия» — звёздочка; наведение держит паузу; «Don’t ask again» — навсегда", async () => {
+	await withExtension(BUILD_DIR, async (context) => {
+		await storeSettings(context, {
+			"words-ex:rate": {
+				videos: Array.from({ length: 10 }, (_, i) => `netflix:${i}`),
+				next: 10,
+				shown: 0,
+				done: false,
+			},
+		});
+		const { page } = await openFakeNetflix(context);
+		const star = page.getByTestId("rate-prompt");
+		await page.waitForTimeout(2500);
+		await expect(star).toHaveCount(0);
+		await page.evaluate(() => {
+			const button = document.createElement("button");
+			button.dataset.uia = "next-episode-seamless-button";
+			button.textContent = "Next Episode";
+			document.querySelector(".watch-video")?.append(button);
+		});
+		await expect(star).toBeVisible();
+		await page.keyboard.press("Space");
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await star.hover();
+		await expect.poll(async () => (await state(page)).paused).toBe(true);
+		await page.getByTestId("rate-never").click();
+		await expect(star).toHaveCount(0);
+		await expect.poll(async () => (await state(page)).paused).toBe(false);
+		await page.waitForTimeout(2500);
+		await expect(star).toHaveCount(0);
+	});
+});
+
 // Блок Я, этап Я2b: язык видео на Netflix (F17). Серия 1004 — в netflix-page.html: оригинал немецкий,
 // звучит английский дубляж (`?audio=de` — оригинал), немецкие субтитры — только CC.
 const LEARNING = "words-ex:learning";

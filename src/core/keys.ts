@@ -38,6 +38,18 @@ function isTyping(event: KeyboardEvent): boolean {
 	});
 }
 
+/** Клавиша Words EX или `null`: чужая, с модификатором или в поле ввода. */
+export function keyOf(event: KeyboardEvent): Key | null {
+	// E, `<` и `>` — по физической клавише: на русской раскладке это «у», «б» и «ю». С Shift `<` и `>`
+	// остаются сайту: у YouTube это скорость.
+	// Правый Shift — пауза и продолжение: всё управление под правой рукой (F3).
+	const rightShift = event.code === "ShiftRight";
+	const key = CODES[event.code] ?? KEYS[event.key];
+	if (!key || event.ctrlKey || event.metaKey || event.altKey) return null;
+	if ((event.shiftKey && !rightShift) || isTyping(event)) return null;
+	return key;
+}
+
 /**
  * Клавиши F3 в capture-фазе на window. `handle` возвращает true, если клавиша наша и её надо погасить.
  * Погашенная клавиша гасится и при отпускании: YouTube ставит паузу и play Пробелом по keyup
@@ -54,20 +66,10 @@ export function listenKeys(handle: (key: Key) => boolean): void {
 		// ↑ держат — это одно нажатие: иначе подсказка с каждым повтором уходила бы на фразу назад.
 		return key === "ArrowUp";
 	};
-	const swallow = (event: KeyboardEvent) => {
-		// E, `<` и `>` — по физической клавише: на русской раскладке это «у», «б» и «ю». С Shift `<` и `>`
-		// остаются сайту: у YouTube это скорость.
-		// Правый Shift — пауза и продолжение: всё управление под правой рукой (F3).
-		const rightShift = event.code === "ShiftRight";
-		const key = CODES[event.code] ?? KEYS[event.key];
-		if (!key || event.ctrlKey || event.metaKey || event.altKey) return false;
-		if ((event.shiftKey && !rightShift) || isTyping(event)) return false;
-		return key;
-	};
 	window.addEventListener(
 		"keydown",
 		(event) => {
-			const key = swallow(event);
+			const key = keyOf(event);
 			if (!key) return;
 			if (!idle(event, key)) {
 				if (!handle(key)) return;

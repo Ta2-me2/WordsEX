@@ -1464,3 +1464,30 @@ export async function englishLeaks(
 		{ roots, english, skip },
 	);
 }
+
+type Entry = string | Record<string, string>;
+const readCatalog = (lang: string) =>
+	JSON.parse(
+		readFileSync(resolve("public/locales", `${lang}.json`), "utf8"),
+	) as Record<string, Entry>;
+const forms = (entry: Entry | undefined) =>
+	entry === undefined
+		? []
+		: typeof entry === "string"
+			? [entry]
+			: Object.values(entry);
+// Имена не переводятся: «Words» на экране — приложение, а не «слова».
+const NAMES = new Set(["Words", "Words EX", "Auto"]);
+/** Английские строки каталога, у которых в `lang` перевод другой, — для `englishLeaks`. */
+export function untranslatedEnglish(lang: string): string[] {
+	const en = readCatalog("en");
+	const catalog = readCatalog(lang);
+	const out = new Set<string>();
+	for (const [key, value] of Object.entries(en)) {
+		const local = new Set(forms(catalog[key]));
+		for (const text of forms(value))
+			if (!local.has(text) && !NAMES.has(text.trim()) && /[a-z]{2}/i.test(text))
+				out.add(text);
+	}
+	return [...out];
+}

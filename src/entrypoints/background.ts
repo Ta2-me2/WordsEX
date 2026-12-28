@@ -4,6 +4,7 @@ import type { PublicPath } from "wxt/browser";
 import { browser, defineBackground } from "#imports";
 import { serveAudioCollect } from "../adapters/audio/collect-background";
 import { createLangDictionaries, dictLangsOf } from "../adapters/dictionaries";
+import { serveInstall } from "../adapters/install";
 import {
 	VIDEO_LANGS_KEY,
 	videoLangsOf,
@@ -11,6 +12,7 @@ import {
 import { serveWeb } from "../adapters/platforms/web/background";
 import { PINS_KEY, pinnedLangs } from "../adapters/platforms/web/pins";
 import { serveWebProbe } from "../adapters/platforms/web/probe-background";
+import { serveRate } from "../adapters/rate-prompt-page";
 import {
 	ANTHROPIC_KEY,
 	CUSTOM_KEY,
@@ -239,6 +241,8 @@ export default defineBackground(() => {
 	// Язык интерфейса (этап 27): ошибки фона видны в панели.
 	// Каталоги строк — контент-скриптам (30a): слушатель — до первого `await`.
 	serveCatalogs();
+	serveInstall();
+	serveRate();
 	void loadUiStrings("page");
 	// Язык значений (27h): пакет сбора и сверка с Words — по профилю этого языка.
 	loadMeanings(extensionSettings(), (cb) =>

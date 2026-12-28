@@ -16,6 +16,7 @@ import {
 import { createNetflixPlayer } from "../adapters/platforms/netflix/player";
 import { createNetflixSource } from "../adapters/platforms/netflix/source";
 import { netflixVideoId, watchVideoId } from "../adapters/platforms/video-url";
+import { attachRatePrompt } from "../adapters/rate-prompt-page";
 import { listenReplay } from "../adapters/replay";
 import {
 	extensionSettings,
@@ -149,6 +150,8 @@ export default defineContentScript({
 			position: () => player.currentMs(),
 			retry: { online: () => navigator.onLine },
 			batchSize: batchSizeOverride(),
+			onSettled: (videoKey, share) =>
+				void ratePrompt.translated(videoKey, share).catch(() => undefined),
 		});
 		// Язык интерфейса (этап 27): панель поменяла — оверлей и кнопка перерисуются.
 		void loadUiStrings("content");
@@ -220,6 +223,15 @@ export default defineContentScript({
 			siteEnd: netflixEndShown,
 			store: db,
 		});
+		// Конец видео — просьба оценить (этап 37c); место одно с плашкой записи, она важнее.
+		const ratePrompt = attachRatePrompt({
+			player,
+			video: () => video,
+			enabled: () => tab.enabled.peek(),
+			videoKey: () => context().videoKey,
+			siteEnd: netflixEndShown,
+			busy: () => audioPrompt.view.peek() !== null,
+		});
 		const controls = mountPowerButton(
 			container,
 			tab,
@@ -227,6 +239,8 @@ export default defineContentScript({
 			"max(14%, 110px)",
 			false,
 			audioPrompt,
+			undefined,
+			ratePrompt,
 		);
 		const chrome = createNetflixChrome(container);
 		chrome.placeButton(controls.button);

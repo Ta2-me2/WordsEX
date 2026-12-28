@@ -1,4 +1,5 @@
 import { browser } from "#imports";
+import { openWelcome } from "../../adapters/install";
 import { DICT_LANGS } from "../../core/dictionary";
 import { t, uiLang } from "../../core/i18n";
 import { langName } from "../../core/languages";
@@ -33,6 +34,19 @@ export function About() {
 						{version}
 					</span>
 				</div>
+				<button
+					type="button"
+					class="row link"
+					data-testid="about-welcome"
+					onClick={() => void openWelcome()}
+				>
+					<span>{t("How it works: a short tour")}</span>
+					<span class="value">
+						<span class="disclosure" aria-hidden="true">
+							›
+						</span>
+					</span>
+				</button>
 			</div>
 			<p class="footnote" data-testid="about-credits">
 				{t("Dictionaries: ")}
