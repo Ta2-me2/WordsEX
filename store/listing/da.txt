@@ -1,10 +1,11 @@
-Words EX gør YouTube, Netflix og andre videosider til lytteøvelse.
+Words EX gør YouTube, Netflix og andre videosider til lytteøvelse på 31 sprog. Gratis, open source, ingen konto.
 
 • Se efter gehør. Underteksterne er skjult, indtil du har brug for dem. Gik en replik tabt? Tryk på ←, så går udvidelsen tilbage til den forrige sætning og viser den.
-• Forstå ordene. Klik på et ord for at se oversættelsen fra den indbyggede ordbog og betydningen i netop den replik.
+• Forstå ordene. Hold musen over et ord for at se oversættelsen fra den indbyggede ordbog. Med en AI-nøgle forklarer et klik hele replikken.
 • Oversæt replikker med Chromes oversætter direkte på enheden eller med Gemini, Claude eller din egen server med din egen nøgle.
 • Practice: en YouTube-video bliver til diktat — lyt til en sætning, skriv det, du hørte, og se, hvad du gik glip af.
 • Gem ordene. Markerede ord sendes til appen Words til macOS sammen med replikken fra videoen og skuespillerens stemme. Ord, du allerede lærer, lyser grønt i underteksterne.
 • Eksportér undertekster som .srt eller transskription.
 
-Ingen konti, ingen analyse. Alt bliver i din browser.
+Ingen analyse. Alt bliver på din computer, medmindre du slår Gemini, Claude eller din egen server til: så sendes de replikker og ord, du oversætter, dertil.
+YouTube is a trademark of Google LLC.

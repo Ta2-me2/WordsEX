@@ -28,9 +28,18 @@ export const EXT_NAME = "Words EX";
  * Chrome Web Store (этап 31). Ключ — имя сообщения `__MSG_…__` в `wxt.config.ts`.
  */
 export const MANIFEST_STRINGS = {
-	extDescription: "Watch English shows by ear and take the words to Words",
+	extDescription:
+		"Learn a language from YouTube and Netflix by ear: subtitles stay hidden until you need them. 31 languages, free, no account.",
 	collectAudio: "Collect phrase audio for Words",
 } as const;
+
+/** Каталог португальского один (бразильский), а описание для Португалии — своё (п. 317). */
+const FOLDER_STRINGS: Record<string, Record<string, string>> = {
+	pt_PT: {
+		extDescription:
+			"Aprenda uma língua de ouvido com YouTube e Netflix: as legendas ficam escondidas até precisar delas. 31 línguas, grátis.",
+	},
+};
 
 /**
  * Коды `_locales`, которые знают Chrome и Chrome Web Store
@@ -308,7 +317,11 @@ export function chromeLocales(): Record<string, Messages> {
 	for (const lang of catalogLangs()) {
 		if (lang === "en") continue;
 		const messages = chromeMessages(readCatalog(lang));
-		for (const dir of chromeLocaleDirs(lang)) out[dir] = messages;
+		for (const dir of chromeLocaleDirs(lang)) {
+			out[dir] = { ...messages };
+			for (const [name, message] of Object.entries(FOLDER_STRINGS[dir] ?? {}))
+				out[dir][name] = { message };
+		}
 	}
 	return out;
 }

@@ -1,10 +1,11 @@
-A Words EX a YouTube-ot, a Netflixet és más videós oldalakat hallás utáni gyakorlássá alakítja.
+A Words EX a YouTube-ot, a Netflixet és más videós oldalakat hallás utáni gyakorlássá alakítja 31 nyelven. Ingyenes, nyílt forráskódú, fiók nélkül.
 
 • Nézze hallás után. A feliratok rejtve maradnak, amíg nincs rájuk szüksége. Elszalasztott egy mondatot? Nyomja meg a ← gombot, és a bővítmény visszaugrik az előző mondatra, és megmutatja.
-• Értse a szavakat. Kattintson egy szóra, és láthatja a beépített szótár fordítását és a szó jelentését az adott mondatban.
+• Értse a szavakat. Vigye az egeret egy szó fölé, és láthatja a beépített szótár fordítását. MI-kulccsal egy kattintás az egész mondatot elmagyarázza.
 • Fordítsa a mondatokat a Chrome fordítójával közvetlenül az eszközön, vagy a Geminivel, a Claude-dal vagy saját szerverével, saját kulccsal.
 • Practice: a YouTube-videóból diktálás lesz — meghallgat egy mondatot, beírja, amit hallott, és látja, mi maradt ki.
 • Vigye magával a szavakat. A megjelölt szavak a macOS-es Words alkalmazásba kerülnek a videó mondatával és a színész hangjával. A már tanult szavak zölden világítanak a feliratokban.
 • Feliratok exportálása .srt-be vagy átiratba.
 
-Nincs fiók, nincs analitika. Minden a böngészőjében marad.
+Nincs analitika. Minden a számítógépén marad, kivéve, ha bekapcsolja a Geminit, a Claude-ot vagy a saját szerverét: ekkor a fordítandó mondatokat és szavakat oda küldi a bővítmény.
+YouTube is a trademark of Google LLC.

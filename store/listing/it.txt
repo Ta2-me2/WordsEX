@@ -1,10 +1,11 @@
-Words EX trasforma YouTube, Netflix e altri siti video in un allenamento all'ascolto.
+Words EX trasforma YouTube, Netflix e altri siti video in un allenamento all'ascolto in 31 lingue. Gratis, open source, senza account.
 
 • Guarda a orecchio. I sottotitoli restano nascosti finché non ti servono. Ti è sfuggita una battuta? Premi ← e l'estensione torna alla frase precedente e la mostra.
-• Capisci le parole. Fai clic su una parola per vedere la traduzione del dizionario integrato e il suo significato in quella battuta.
+• Capisci le parole. Passa il mouse su una parola per vedere la traduzione del dizionario integrato. Con una chiave IA, un clic spiega tutta la battuta.
 • Traduci le battute con il traduttore di Chrome direttamente sul dispositivo, oppure con Gemini, Claude o un tuo server con la tua chiave.
 • Practice: un video di YouTube diventa un dettato — ascolti una frase, scrivi quello che hai sentito, vedi cosa ti è sfuggito.
 • Tieni le parole. Le parole segnate vanno nell'app Words per macOS con la battuta del video e la voce dell'attore. Le parole che stai già studiando si illuminano di verde nei sottotitoli.
 • Esporta i sottotitoli in .srt o come trascrizione.
 
-Nessun account, nessuna analisi. Tutto resta nel tuo browser.
+Nessuna analisi. Tutto resta sul tuo computer, a meno che tu non attivi Gemini, Claude o un tuo server: in quel caso le battute e le parole che traduci vengono inviate lì.
+YouTube is a trademark of Google LLC.

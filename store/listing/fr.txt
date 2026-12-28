@@ -1,10 +1,11 @@
-Words EX transforme YouTube, Netflix et d'autres sites vidéo en entraînement à la compréhension orale.
+Words EX transforme YouTube, Netflix et d'autres sites vidéo en entraînement à la compréhension orale dans 31 langues. Gratuit, open source, sans compte.
 
 • Regardez à l'oreille. Les sous-titres restent cachés jusqu'à ce que vous en ayez besoin. Une réplique vous a échappé ? Appuyez sur ← : l'extension revient à la phrase précédente et l'affiche.
-• Comprenez les mots. Cliquez sur un mot pour voir sa traduction dans le dictionnaire intégré et son sens dans cette réplique.
+• Comprenez les mots. Survolez un mot pour voir sa traduction dans le dictionnaire intégré. Avec une clé d'IA, un clic explique toute la réplique.
 • Traduisez les répliques avec le traducteur de Chrome directement sur l'appareil, ou avec Gemini, Claude ou votre propre serveur et votre propre clé.
 • Practice : une vidéo YouTube devient une dictée — écoutez une phrase, tapez ce que vous avez entendu, voyez ce qui vous a échappé.
 • Gardez les mots. Les mots marqués partent dans l'app Words pour macOS, avec la réplique de la vidéo et la voix de l'acteur. Les mots que vous apprenez déjà s'allument en vert dans les sous-titres.
 • Export des sous-titres en .srt ou en transcription.
 
-Pas de compte, pas d'analyse. Tout reste dans votre navigateur.
+Pas d'analyse. Tout reste sur votre ordinateur, sauf si vous activez Gemini, Claude ou votre propre serveur : les répliques et les mots que vous traduisez y sont alors envoyés.
+YouTube is a trademark of Google LLC.

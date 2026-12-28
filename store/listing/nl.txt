@@ -1,10 +1,11 @@
-Words EX maakt van YouTube, Netflix en andere videosites luistertraining.
+Words EX maakt van YouTube, Netflix en andere videosites luistertraining in 31 talen. Gratis, open source, zonder account.
 
 • Kijk op gehoor. Ondertitels blijven verborgen tot je ze nodig hebt. Een zin gemist? Druk op ← en de extensie gaat terug naar de vorige zin en toont hem.
-• Begrijp woorden. Klik op een woord voor de vertaling uit het ingebouwde woordenboek en de betekenis in deze zin.
+• Begrijp woorden. Beweeg de muis over een woord voor de vertaling uit het ingebouwde woordenboek. Met een AI-sleutel legt een klik de hele zin uit.
 • Vertaal zinnen met de vertaler van Chrome op je eigen apparaat, of met Gemini, Claude of je eigen server met je eigen sleutel.
 • Practice: een YouTube-video wordt een dictee — luister naar een zin, typ wat je hoorde en zie wat je miste.
 • Bewaar de woorden. Gemarkeerde woorden gaan naar de app Words voor macOS, met de zin uit de video en de stem van de acteur. Woorden die je al leert, lichten groen op in de ondertitels.
 • Exporteer ondertitels als .srt of transcript.
 
-Geen accounts, geen analyse. Alles blijft in je browser.
+Geen analyse. Alles blijft op je computer, tenzij je Gemini, Claude of je eigen server inschakelt: dan worden de zinnen en woorden die je vertaalt daarheen gestuurd.
+YouTube is a trademark of Google LLC.
